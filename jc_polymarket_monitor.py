@@ -25,6 +25,7 @@ JC_URLS = {
     "bf": "https://trade.500.com/jczq/index.php?playid=271",
 }
 GAMMA_EVENTS_URL = "https://gamma-api.polymarket.com/events"
+GAMMA_SEARCH_URL = "https://gamma-api.polymarket.com/public-search"
 CLOB_BOOK_URL = "https://clob.polymarket.com/book"
 
 HEADERS_500 = {
@@ -72,7 +73,12 @@ TEAM_NAME_MAP = {
 JQS_LABELS = ["0球", "1球", "2球", "3球", "4球", "5球", "6球", "7+球"]
 
 
-# ================= 历史快照 =================
+# ================= 工具函数 & 历史快照 =================
+def strip_accents(text: str) -> str:
+    """去除西语/德语/法语重音符号并转小写（如 Alavés -> alaves）"""
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+
+
 def load_snapshot() -> dict:
     if not os.path.exists(SNAPSHOT_FILE):
         return {}
@@ -240,8 +246,8 @@ def fetch_jc_today() -> tuple[list, str, str | None]:
     return today_matches, target_wk, None
 
 
-# ================= Polymarket 全玩法拉取 =================
-def fetch_polymarket_all_events(hours: int = 48) -> list:
+# ================= Polymarket 全玩法拉取 + 漏抓兜底搜索 =================
+def fetch_polymarket_all_events(hours: int = 168) -> list:
     now_utc = datetime.now(timezone.utc)
     end_min = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
     end_max = (now_utc + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -266,6 +272,27 @@ def fetch_polymarket_all_events(hours: int = 48) -> list:
     return [ev for ev in all_events if "vs" in ev.get("title", "").lower() and ev.get("markets")]
 
 
+def search_pm_fallback(h_en: str, a_en: str) -> list:
+    """批量列表未命中时，直接按英文队名调用 Polymarket 搜索接口兜底"""
+    try:
+        resp = requests.get(
+            GAMMA_SEARCH_URL,
+            params={"q": f"{h_en} {a_en}", "limit_per_type": 10},
+            timeout=12,
+        )
+        if resp.status_code != 200:
+            return []
+        events = resp.json().get("events") or []
+        return [
+            ev for ev in events
+            if not ev.get("closed")
+            and h_en in strip_accents(ev.get("title", ""))
+            and a_en in strip_accents(ev.get("title", ""))
+        ]
+    except Exception:
+        return []
+
+
 def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
     try:
         resp = requests.get(CLOB_BOOK_URL, params={"token_id": token_id}, timeout=8)
@@ -287,21 +314,18 @@ def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
     return {"bid_usd": round(bid_usd, 0), "obi": round(obi, 2)}
 
 
-def strip_accents(text: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
-
-
-def strip_accents(text: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
-
-
 def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
     h_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], ""))
     a_en = strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
     if not h_en or not a_en:
         return None
 
-    matched = [ev for ev in pm_events if h_en in strip_accents(ev.get("title", "")) and a_en in strip_accents(ev.get("title", ""))]
+    matched = [
+        ev for ev in pm_events
+        if h_en in strip_accents(ev.get("title", "")) and a_en in strip_accents(ev.get("title", ""))
+    ]
+    if not matched:
+        matched = search_pm_fallback(h_en, a_en)
     if not matched:
         return None
 
@@ -419,11 +443,9 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None) -> list[
 
 
 def build_clear_rule_analysis(item: dict) -> str:
-    """即使无 Gemini，也输出明确的【倾向 + 逻辑 + 比分参考 + 风险】结构化结论"""
     jc, pm = item["jc"], item["pm"]
     parts = []
 
-    # 1. 明确赛果倾向
     if jc["had"]:
         inv = [1.0 / o for o in jc["had"]]
         probs = [x / sum(inv) * 100 for x in inv]
@@ -441,9 +463,8 @@ def build_clear_rule_analysis(item: dict) -> str:
         top_i = max(range(3), key=lambda i: probs[i])
         parts.append(f"【倾向】深盘看{lbls[top_i]}（隐含概率{probs[top_i]:.0f}%）")
 
-    # 2. 水位与 PM 逻辑
     if item["anomalies"]:
-        parts.append(f"【异动】{'、'.join(item['anomalies'][:3])}")
+        parts.append(f"【逻辑】{'、'.join(item['anomalies'][:3])}")
     if pm and pm.get("1x2"):
         top_k = max(pm["1x2"], key=lambda k: pm["1x2"][k]["prob"])
         top_v = pm["1x2"][top_k]
@@ -452,7 +473,6 @@ def build_clear_rule_analysis(item: dict) -> str:
         elif top_v["obi"] > 0.2:
             parts.append(f"【资金】PM买盘托底强劲({top_k} OBI {top_v['obi']:+.2f})")
 
-    # 3. 热门比分参考
     if item["bf_top"]:
         sc_ref = "/".join(x[0] for x in item["bf_top"][:2])
         parts.append(f"【比分参考】{sc_ref}")
@@ -460,9 +480,8 @@ def build_clear_rule_analysis(item: dict) -> str:
     return "；".join(parts)
 
 
-# ================= 动态探测 Gemini 模型（根治 HTTP 404） =================
+# ================= 动态探测 Gemini 模型 =================
 def discover_gemini_models() -> list[str]:
-    """实时查询当前 API Key 可用的 Flash 模型列表，避免写死模型名导致 404"""
     url = f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
     try:
         resp = requests.get(url, timeout=15)
@@ -475,7 +494,6 @@ def discover_gemini_models() -> list[str]:
             methods = m.get("supportedGenerationMethods", [])
             if "generateContent" in methods and "flash" in name.lower() and "tts" not in name.lower() and "image" not in name.lower():
                 usable.append(name)
-        # 优先选不含 preview/exp 的稳定 flash 版本，其次选最新 flash
         usable.sort(key=lambda n: ("preview" in n or "exp" in n, "lite" in n, n))
         return usable[:4] if usable else ["gemini-2.5-flash"]
     except Exception:
@@ -488,7 +506,6 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
     if not items:
         return {}, "无比赛数据"
 
-    # 当期比赛精简后全部交给 AI 分析（通常 8~15 场）
     focus_items = items[:12]
     brief_list = []
     for it in focus_items:
@@ -549,7 +566,7 @@ def main():
     prev_matches = prev_snap.get("matches", {})
 
     jc_matches, target_wk, jc_err = fetch_jc_today()
-    pm_events = fetch_polymarket_all_events(hours=48) if jc_matches else []
+    pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
 
     items = []
     new_matches_snap = dict(prev_matches)
@@ -743,7 +760,7 @@ def main():
     with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=15) as server:
         server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
         server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
-    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | {ai_mode}")
+    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场，匹配 {matched_cnt} 场 | {ai_mode}")
 
 
 if __name__ == "__main__":
