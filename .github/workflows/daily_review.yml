@@ -1,0 +1,39 @@
+name: Daily Post-Match Review
+
+on:
+  schedule:
+    - cron: "30 2 * * *"   # 北京时间 10:30（次日自动结算昨日赛果）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Run daily review script
+        env:
+          QQ_EMAIL: ${{ secrets.QQ_EMAIL }}
+          QQ_AUTH_CODE: ${{ secrets.QQ_AUTH_CODE }}
+          TO_EMAIL: "1419589082@qq.com"
+        run: python daily_review.py
+
+      - name: Save settled CSV records
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add records.csv 2>/dev/null || true
+          git diff --staged --quiet || git commit -m "chore: settle match results in records.csv"
+          git push
