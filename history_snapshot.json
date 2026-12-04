@@ -1,5 +1,5 @@
 {
-  "_updated_at": "2026-12-04 16:27",
+  "_updated_at": "2026-12-04 16:56",
   "_odds_cache": {
     "leagues": {},
     "remaining": "481"
@@ -64,21 +64,21 @@
       },
       "prev": {
         "had": [
-          1.45,
-          4.3,
-          4.6
+          1.48,
+          4.2,
+          4.45
         ],
         "hhad": [
-          2.62,
+          2.72,
           3.2,
-          2.25
+          2.18
         ],
         "jqs": {
           "0球": 23.0,
-          "1球": 7.75,
-          "2球": 4.45,
+          "1球": 7.8,
+          "2球": 4.55,
           "3球": 3.4,
-          "4球": 4.25,
+          "4球": 4.15,
           "5球": 6.7,
           "6球": 10.5,
           "7+球": 12.0
@@ -117,115 +117,125 @@
           "负其它": 50.0
         },
         "pm": {
-          "total_vol": 30129.0,
+          "total_vol": 36889.0,
           "1x2": {
             "FC Tōkyō": {
-              "prob": 59.5,
-              "vol": 2089.0,
-              "bid": 13409.0,
-              "obi": -0.6
+              "prob": 58.5,
+              "vol": 2394.0,
+              "bid": 21400.0,
+              "obi": -0.48
             },
             "平局": {
               "prob": 22.5,
-              "vol": 1474.0,
-              "bid": 8702.0,
-              "obi": -0.06
+              "vol": 1495.0,
+              "bid": 10124.0,
+              "obi": -0.22
             },
             "Kawasaki Frontale": {
               "prob": 19.5,
-              "vol": 2148.0,
-              "bid": 6275.0,
-              "obi": -0.41
+              "vol": 5499.0,
+              "bid": 9122.0,
+              "obi": -0.37
             }
           },
           "totals": {
-            "O/U 0.5": {
+            "0.5球": {
+              "over_prob": 96.2,
+              "under_prob": 3.8,
               "prob": 96.2,
-              "vol": 42.0
+              "vol": 48.0
             },
-            "O/U 1.5": {
+            "1.5球": {
+              "over_prob": 84.5,
+              "under_prob": 15.5,
               "prob": 84.5,
               "vol": 599.0
             },
-            "O/U 2.5": {
-              "prob": 63.5,
-              "vol": 350.0
+            "2.5球": {
+              "over_prob": 64.5,
+              "under_prob": 35.5,
+              "prob": 64.5,
+              "vol": 357.0
             },
-            "O/U 3.5": {
-              "prob": 41.5,
-              "vol": 8365.0
+            "3.5球": {
+              "over_prob": 41.5,
+              "under_prob": 58.5,
+              "prob": 58.5,
+              "vol": 8368.0
             },
-            "O/U 4.5": {
-              "prob": 22.5,
-              "vol": 274.0
+            "4.5球": {
+              "over_prob": 23.5,
+              "under_prob": 76.5,
+              "prob": 76.5,
+              "vol": 378.0
             },
-            "O/U 5.5": {
-              "prob": 11.5,
-              "vol": 680.0
+            "5.5球": {
+              "over_prob": 11.5,
+              "under_prob": 88.5,
+              "prob": 88.5,
+              "vol": 696.0
             },
-            "O/U 7.5": {
-              "prob": 1.9,
-              "vol": 1.0
+            "6.5球": {
+              "over_prob": 5.5,
+              "under_prob": 94.5,
+              "prob": 94.5,
+              "vol": 48.0
             },
-            "1st Half O/U 0.5": {
-              "prob": 76.0,
-              "vol": 283.0
+            "7.5球": {
+              "over_prob": 1.9,
+              "under_prob": 98.1,
+              "prob": 98.1,
+              "vol": 44.0
             },
-            "1st Half O/U 1.5": {
-              "prob": 42.0,
-              "vol": 31.0
+            "8.5球": {
+              "over_prob": 0.9,
+              "under_prob": 99.1,
+              "prob": 99.1,
+              "vol": 71.0
             },
-            "1st Half O/U 2.5": {
-              "prob": 18.0,
+            "半场 stHalf 1球": {
+              "over_prob": 17.0,
+              "under_prob": 83.0,
+              "prob": 83.0,
               "vol": 1794.0
             },
-            "1st Half O/U 3.5": {
-              "prob": 7.0,
-              "vol": 526.0
-            },
-            "FC Tōkyō O/U 2.5": {
-              "prob": 37.0,
+            "FCTōkyō 2.5球": {
+              "over_prob": 35.5,
+              "under_prob": 64.5,
+              "prob": 64.5,
               "vol": 12.0
             },
-            "Kawasaki Frontale O/U 0.5": {
-              "prob": 68.5,
+            "KawasakiFrontale 0.5球": {
+              "over_prob": 69.5,
+              "under_prob": 30.5,
+              "prob": 69.5,
               "vol": 11.0
             },
-            "FC Tōkyō 1st Half O/U 0.5": {
-              "prob": 59.0,
+            "半场 FCTōkyōstHalf 1球": {
+              "over_prob": 61.0,
+              "under_prob": 39.0,
+              "prob": 61.0,
               "vol": 16.0
             }
           },
           "spreads": {
             "FC Tōkyō (-1.5)": {
               "prob": 35.5,
-              "vol": 90.0
+              "vol": 156.0
             },
             "Kawasaki Frontale (-1.5)": {
               "prob": 7.5,
               "vol": 294.0
-            },
-            "FC Tōkyō (-2.5)": {
-              "prob": 18.5,
-              "vol": 10.0
-            },
-            "Kawasaki Frontale (-2.5)": {
-              "prob": 2.3,
-              "vol": 10.0
-            },
-            "FC Tōkyō (-3.5)": {
-              "prob": 7.5,
-              "vol": 58.0
             }
           },
           "scores": {
             "0:0": {
-              "prob": 3.8,
+              "prob": 3.7,
               "vol": 1923.0
             },
             "0:1": {
-              "prob": 3.9,
-              "vol": 1693.0
+              "prob": 4.0,
+              "vol": 1796.0
             },
             "1:0": {
               "prob": 8.5,
@@ -233,15 +243,15 @@
             },
             "0:2": {
               "prob": 2.5,
-              "vol": 482.0
+              "vol": 489.0
             },
             "1:1": {
               "prob": 9.5,
-              "vol": 144.0
+              "vol": 382.0
             },
             "2:0": {
               "prob": 8.5,
-              "vol": 626.0
+              "vol": 965.0
             },
             "0:3": {
               "prob": 1.1,
@@ -249,15 +259,15 @@
             },
             "1:2": {
               "prob": 5.5,
-              "vol": 444.0
+              "vol": 646.0
             },
             "2:1": {
               "prob": 10.5,
-              "vol": 768.0
+              "vol": 1023.0
             },
             "3:0": {
               "prob": 5.9,
-              "vol": 31.0
+              "vol": 77.0
             },
             "1:3": {
               "prob": 2.1,
@@ -265,15 +275,15 @@
             },
             "2:2": {
               "prob": 6.5,
-              "vol": 460.0
+              "vol": 542.0
             },
             "3:1": {
               "prob": 6.5,
-              "vol": 392.0
+              "vol": 704.0
             },
             "2:3": {
-              "prob": 1.9,
-              "vol": 1088.0
+              "prob": 2.3,
+              "vol": 1094.0
             },
             "3:2": {
               "prob": 4.3,
@@ -281,7 +291,19 @@
             },
             "3:3": {
               "prob": 1.7,
-              "vol": 494.0
+              "vol": 830.0
+            },
+            "4:2": {
+              "prob": 1.1,
+              "vol": 347.0
+            },
+            "4:4": {
+              "prob": 0.4,
+              "vol": 238.0
+            },
+            "5:5": {
+              "prob": 2.5,
+              "vol": 28.0
             }
           }
         }
@@ -555,49 +577,55 @@
           "负其它": 125.0
         },
         "pm": {
-          "total_vol": 6943.0,
+          "total_vol": 6948.0,
           "1x2": {
             "DSC Arminia Bielefeld": {
               "prob": 52.5,
               "vol": 1102.0,
-              "bid": 7375.0,
-              "obi": -0.29
+              "bid": 6851.0,
+              "obi": -0.34
             },
             "平局": {
               "prob": 24.5,
               "vol": 3.0,
-              "bid": 4350.0,
-              "obi": 0.06
+              "bid": 4444.0,
+              "obi": 0.11
             },
             "SG Dynamo Dresden": {
               "prob": 23.5,
               "vol": 57.0,
-              "bid": 3152.0,
-              "obi": -0.21
+              "bid": 3163.0,
+              "obi": -0.29
             }
           },
           "totals": {
-            "O/U 1.5": {
+            "1.5球": {
+              "over_prob": 78.5,
+              "under_prob": 21.5,
               "prob": 78.5,
               "vol": 11.0
             },
-            "O/U 2.5": {
+            "2.5球": {
+              "over_prob": 55.5,
+              "under_prob": 44.5,
               "prob": 55.5,
               "vol": 264.0
             },
-            "O/U 5.5": {
-              "prob": 7.0,
+            "5.5球": {
+              "over_prob": 7.0,
+              "under_prob": 93.0,
+              "prob": 93.0,
               "vol": 21.0
             },
-            "1st Half O/U 0.5": {
+            "半场 stHalf 1球": {
+              "over_prob": 72.0,
+              "under_prob": 28.0,
               "prob": 72.0,
               "vol": 18.0
             },
-            "1st Half O/U 1.5": {
-              "prob": 36.5,
-              "vol": 5.0
-            },
-            "DSC Arminia Bielefeld O/U 1.5": {
+            "DSCArminiaBielefeld 1.5球": {
+              "over_prob": 52.5,
+              "under_prob": 47.5,
               "prob": 52.5,
               "vol": 2.0
             }
@@ -610,7 +638,7 @@
             },
             "1:0": {
               "prob": 10.0,
-              "vol": 13.0
+              "vol": 18.0
             },
             "0:2": {
               "prob": 3.1,
@@ -871,14 +899,14 @@
       },
       "prev": {
         "had": [
-          3.45,
-          4.8,
-          1.56
+          3.55,
+          4.85,
+          1.54
         ],
         "hhad": [
-          2.03,
-          3.62,
-          2.7
+          2.08,
+          3.55,
+          2.65
         ],
         "jqs": {
           "0球": 55.0,
@@ -924,85 +952,87 @@
           "负其它": 9.5
         },
         "pm": {
-          "total_vol": 14100.0,
+          "total_vol": 14286.0,
           "1x2": {
             "Molde FK": {
               "prob": 27.5,
               "vol": 53.0,
-              "bid": 2601.0,
-              "obi": -0.31
+              "bid": 3196.0,
+              "obi": -0.18
             },
             "平局": {
               "prob": 19.5,
               "vol": 133.0,
-              "bid": 2164.0,
-              "obi": -0.02
+              "bid": 2114.0,
+              "obi": -0.04
             },
             "Viking FK": {
               "prob": 52.5,
-              "vol": 3285.0,
-              "bid": 8571.0,
-              "obi": -0.18
+              "vol": 3335.0,
+              "bid": 8736.0,
+              "obi": -0.15
             }
           },
           "totals": {
-            "O/U 0.5": {
+            "0.5球": {
+              "over_prob": 98.6,
+              "under_prob": 1.4,
               "prob": 98.6,
               "vol": 1.0
             },
-            "O/U 2.5": {
+            "2.5球": {
+              "over_prob": 82.5,
+              "under_prob": 17.5,
               "prob": 82.5,
               "vol": 12.0
             },
-            "O/U 3.5": {
+            "3.5球": {
+              "over_prob": 65.5,
+              "under_prob": 34.5,
               "prob": 65.5,
               "vol": 3365.0
             },
-            "O/U 4.5": {
-              "prob": 46.5,
+            "4.5球": {
+              "over_prob": 46.5,
+              "under_prob": 53.5,
+              "prob": 53.5,
               "vol": 1319.0
             },
-            "O/U 5.5": {
-              "prob": 28.5,
+            "5.5球": {
+              "over_prob": 28.5,
+              "under_prob": 71.5,
+              "prob": 71.5,
               "vol": 96.0
             },
-            "O/U 6.5": {
-              "prob": 15.5,
+            "6.5球": {
+              "over_prob": 15.5,
+              "under_prob": 84.5,
+              "prob": 84.5,
               "vol": 107.0
             },
-            "O/U 7.5": {
-              "prob": 8.0,
+            "7.5球": {
+              "over_prob": 8.0,
+              "under_prob": 92.0,
+              "prob": 92.0,
               "vol": 210.0
             },
-            "1st Half O/U 0.5": {
-              "prob": 86.0,
-              "vol": 14.0
-            },
-            "1st Half O/U 1.5": {
+            "半场 stHalf 1球": {
+              "over_prob": 58.5,
+              "under_prob": 41.5,
               "prob": 58.5,
               "vol": 1208.0
             },
-            "Viking FK O/U 3.5": {
-              "prob": 25.5,
+            "VikingFK 3.5球": {
+              "over_prob": 25.5,
+              "under_prob": 74.5,
+              "prob": 74.5,
               "vol": 5.0
             }
           },
           "spreads": {
             "Viking FK (-1.5)": {
-              "prob": 33.5,
-              "vol": 183.0
-            },
-            "Molde FK (-2.5)": {
-              "prob": 6.5,
-              "vol": 1817.0
-            },
-            "Viking FK (-2.5)": {
-              "prob": 19.5,
-              "vol": 429.0
-            },
-            "Viking FK (-3.5)": {
-              "prob": 9.5,
-              "vol": 289.0
+              "prob": 34.5,
+              "vol": 188.0
             }
           },
           "scores": {
@@ -1171,49 +1201,61 @@
           "负其它": 30.0
         },
         "pm": {
-          "total_vol": 9712.0,
+          "total_vol": 9769.0,
           "1x2": {
             "Telstar 1963": {
               "prob": 30.5,
               "vol": 5.0,
-              "bid": 4351.0,
-              "obi": -0.21
+              "bid": 4279.0,
+              "obi": -0.25
             },
             "平局": {
               "prob": 25.5,
               "vol": 33.0,
-              "bid": 6311.0,
-              "obi": 0.24
+              "bid": 6344.0,
+              "obi": 0.16
             },
             "FC Groningen": {
               "prob": 44.5,
-              "vol": 293.0,
-              "bid": 11029.0,
-              "obi": -0.09
+              "vol": 343.0,
+              "bid": 10976.0,
+              "obi": -0.08
             }
           },
           "totals": {
-            "O/U 1.5": {
+            "1.5球": {
+              "over_prob": 82.5,
+              "under_prob": 17.5,
               "prob": 82.5,
               "vol": 52.0
             },
-            "O/U 2.5": {
+            "2.5球": {
+              "over_prob": 61.5,
+              "under_prob": 38.5,
               "prob": 61.5,
               "vol": 135.0
             },
-            "O/U 3.5": {
-              "prob": 39.5,
+            "3.5球": {
+              "over_prob": 39.5,
+              "under_prob": 60.5,
+              "prob": 60.5,
               "vol": 8278.0
             },
-            "O/U 4.5": {
-              "prob": 21.5,
+            "4.5球": {
+              "over_prob": 21.5,
+              "under_prob": 78.5,
+              "prob": 78.5,
               "vol": 82.0
             },
-            "1st Half O/U 0.5": {
+            "半场 stHalf 1球": {
+              "over_prob": 75.0,
+              "under_prob": 25.0,
               "prob": 75.0,
               "vol": 22.0
             },
-            "Telstar 1963 O/U 0.5": {
+            "Telstar 1963球": {
+              "over_prob": 75.0,
+              "under_prob": 25.0,
               "prob": 75.0,
               "vol": 2.0
             }
@@ -1222,10 +1264,6 @@
             "Telstar 1963 (-1.5)": {
               "prob": 14.0,
               "vol": 100.0
-            },
-            "Telstar 1963 (-2.5)": {
-              "prob": 5.5,
-              "vol": 616.0
             }
           },
           "scores": {
@@ -1305,23 +1343,23 @@
       },
       "prev": {
         "had": [
-          4.8,
-          4.4,
-          1.42
+          5.0,
+          4.55,
+          1.39
         ],
         "hhad": [
-          2.35,
+          2.43,
           3.47,
-          2.35
+          2.28
         ],
         "jqs": {
           "0球": 26.0,
-          "1球": 8.0,
-          "2球": 4.55,
+          "1球": 8.25,
+          "2球": 4.6,
           "3球": 3.5,
-          "4球": 4.2,
+          "4球": 4.05,
           "5球": 6.2,
-          "6球": 9.7,
+          "6球": 10.0,
           "7+球": 12.0
         },
         "bf": {
@@ -1358,59 +1396,69 @@
           "负其它": 16.0
         },
         "pm": {
-          "total_vol": 226.0,
+          "total_vol": 732.0,
           "1x2": {
             "TOP Oss": {
               "prob": 20.5,
               "vol": 23.0,
-              "bid": 840.0,
-              "obi": 0.17
+              "bid": 833.0,
+              "obi": -0.16
             },
             "平局": {
               "prob": 20.5,
               "vol": 0.0,
-              "bid": 886.0,
-              "obi": 0.27
+              "bid": 1311.0,
+              "obi": 0.45
             },
             "Almere City FC": {
-              "prob": 58.5,
-              "vol": 23.0,
-              "bid": 2152.0,
-              "obi": -0.32
+              "prob": 59.5,
+              "vol": 523.0,
+              "bid": 2174.0,
+              "obi": -0.35
             }
           },
           "totals": {
-            "O/U 1.5": {
+            "1.5球": {
+              "over_prob": 86.5,
+              "under_prob": 13.5,
               "prob": 86.5,
               "vol": 11.0
             },
-            "O/U 2.5": {
+            "2.5球": {
+              "over_prob": 66.5,
+              "under_prob": 33.5,
               "prob": 66.5,
               "vol": 7.0
             },
-            "O/U 3.5": {
-              "prob": 45.5,
+            "3.5球": {
+              "over_prob": 45.5,
+              "under_prob": 54.5,
+              "prob": 54.5,
               "vol": 12.0
             },
-            "O/U 5.5": {
-              "prob": 13.0,
+            "5.5球": {
+              "over_prob": 13.0,
+              "under_prob": 87.0,
+              "prob": 87.0,
               "vol": 34.0
             },
-            "1st Half O/U 0.5": {
+            "半场 stHalf 1球": {
+              "over_prob": 78.5,
+              "under_prob": 21.5,
               "prob": 78.5,
               "vol": 37.0
             }
           },
           "spreads": {
             "Almere City FC (-1.5)": {
-              "prob": 36.5,
+              "prob": 37.5,
               "vol": 10.0
             }
           },
           "scores": {
             "0:1": {
               "prob": 7.0,
-              "vol": 31.0
+              "vol": 38.0
             },
             "1:0": {
               "prob": 4.2,
@@ -1898,133 +1946,133 @@
           "负其它": 200.0
         },
         "pm": {
-          "total_vol": 217051.0,
+          "total_vol": 223291.0,
           "1x2": {
             "FC Bayern München": {
               "prob": 85.5,
-              "vol": 9433.0,
-              "bid": 109494.0,
-              "obi": -0.57
+              "vol": 9650.0,
+              "bid": 106730.0,
+              "obi": -0.58
             },
             "平局": {
               "prob": 9.5,
               "vol": 2080.0,
-              "bid": 13841.0,
-              "obi": -0.17
+              "bid": 13197.0,
+              "obi": -0.18
             },
             "SC Paderborn 07": {
               "prob": 5.1,
-              "vol": 39289.0,
-              "bid": 10193.0,
-              "obi": 0.0
+              "vol": 39369.0,
+              "bid": 10379.0,
+              "obi": -0.01
             }
           },
           "totals": {
-            "O/U 0.5": {
+            "0.5球": {
+              "over_prob": 98.8,
+              "under_prob": 1.2,
               "prob": 98.8,
               "vol": 4335.0
             },
-            "O/U 1.5": {
+            "1.5球": {
+              "over_prob": 93.5,
+              "under_prob": 6.5,
               "prob": 93.5,
-              "vol": 159.0
+              "vol": 5872.0
             },
-            "O/U 2.5": {
+            "2.5球": {
+              "over_prob": 82.5,
+              "under_prob": 17.5,
               "prob": 82.5,
               "vol": 480.0
             },
-            "O/U 3.5": {
+            "3.5球": {
+              "over_prob": 65.5,
+              "under_prob": 34.5,
               "prob": 65.5,
               "vol": 238.0
             },
-            "O/U 4.5": {
-              "prob": 45.5,
+            "4.5球": {
+              "over_prob": 45.5,
+              "under_prob": 54.5,
+              "prob": 54.5,
               "vol": 25670.0
             },
-            "O/U 5.5": {
-              "prob": 27.5,
+            "5.5球": {
+              "over_prob": 27.5,
+              "under_prob": 72.5,
+              "prob": 72.5,
               "vol": 893.0
             },
-            "O/U 6.5": {
-              "prob": 15.5,
+            "6.5球": {
+              "over_prob": 15.5,
+              "under_prob": 84.5,
+              "prob": 84.5,
               "vol": 107.0
             },
-            "O/U 7.5": {
-              "prob": 7.5,
+            "7.5球": {
+              "over_prob": 7.5,
+              "under_prob": 92.5,
+              "prob": 92.5,
               "vol": 312.0
             },
-            "1st Half O/U 0.5": {
+            "半场 stHalf 1球": {
+              "over_prob": 86.5,
+              "under_prob": 13.5,
               "prob": 86.5,
               "vol": 5.0
             },
-            "1st Half O/U 1.5": {
-              "prob": 58.5,
-              "vol": 5.0
-            },
-            "1st Half O/U 3.5": {
-              "prob": 13.0,
-              "vol": 1.0
-            },
-            "FC Bayern München O/U 0.5": {
+            "FCBayernMünchen 0.5球": {
+              "over_prob": 97.0,
+              "under_prob": 3.0,
               "prob": 97.0,
               "vol": 411.0
             },
-            "FC Bayern München O/U 2.5": {
+            "FCBayernMünchen 2.5球": {
+              "over_prob": 68.0,
+              "under_prob": 32.0,
               "prob": 68.0,
               "vol": 585.0
             },
-            "FC Bayern München O/U 3.5": {
-              "prob": 46.5,
+            "FCBayernMünchen 3.5球": {
+              "over_prob": 46.5,
+              "under_prob": 53.5,
+              "prob": 53.5,
               "vol": 105.0
             },
-            "FC Bayern München O/U 4.5": {
-              "prob": 28.0,
+            "FCBayernMünchen 4.5球": {
+              "over_prob": 28.0,
+              "under_prob": 72.0,
+              "prob": 72.0,
               "vol": 23.0
             },
-            "SC Paderborn 07 O/U 0.5": {
+            "SCPaderborn 07球": {
+              "over_prob": 59.5,
+              "under_prob": 40.5,
               "prob": 59.5,
               "vol": 6.0
             },
-            "SC Paderborn 07 O/U 1.5": {
-              "prob": 24.5,
-              "vol": 5.0
-            },
-            "FC Bayern München 1st Half O/U 0.5": {
+            "半场 1球": {
+              "over_prob": 75.0,
+              "under_prob": 25.0,
               "prob": 75.0,
               "vol": 17.0
             },
-            "SC Paderborn 07 1st Half O/U 0.5": {
-              "prob": 32.0,
+            "半场 SCPaderbornstHalf 07球": {
+              "over_prob": 32.0,
+              "under_prob": 68.0,
+              "prob": 68.0,
               "vol": 6.0
             }
           },
           "spreads": {
             "FC Bayern München (-1.5)": {
               "prob": 69.5,
-              "vol": 538.0
+              "vol": 674.0
             },
             "SC Paderborn 07 (-1.5)": {
               "prob": 1.4,
               "vol": 77623.0
-            },
-            "FC Bayern München (-2.5)": {
-              "prob": 49.5,
-              "vol": 1061.0
-            },
-            "SC Paderborn 07 (-2.5)": {
-              "prob": 0.5,
-              "vol": 485.0
-            },
-            "FC Bayern München (-3.5)": {
-              "prob": 31.5,
-              "vol": 2583.0
-            },
-            "SC Paderborn 07 (-3.5)": {
-              "prob": 0.3,
-              "vol": 13.0
-            },
-            "FC Bayern München (-4.5)": {
-              "prob": 20.5,
-              "vol": 112.0
             }
           },
           "scores": {
@@ -2086,7 +2134,7 @@
             },
             "4:0": {
               "prob": 8.0,
-              "vol": 112.0
+              "vol": 120.0
             },
             "0:5": {
               "prob": 0.3,
@@ -2629,102 +2677,116 @@
           "负其它": 40.0
         },
         "pm": {
-          "total_vol": 245966.0,
+          "total_vol": 247923.0,
           "1x2": {
             "Bologna FC 1909": {
               "prob": 20.5,
-              "vol": 27079.0,
-              "bid": 26656.0,
-              "obi": -0.15
+              "vol": 27142.0,
+              "bid": 26950.0,
+              "obi": -0.23
             },
             "平局": {
               "prob": 26.5,
               "vol": 18057.0,
-              "bid": 27222.0,
-              "obi": -0.15
+              "bid": 26974.0,
+              "obi": -0.37
             },
             "AS Roma": {
               "prob": 53.5,
-              "vol": 74069.0,
-              "bid": 61159.0,
-              "obi": -0.36
+              "vol": 75535.0,
+              "bid": 70099.0,
+              "obi": -0.33
             }
           },
           "totals": {
-            "O/U 0.5": {
+            "0.5球": {
+              "over_prob": 93.5,
+              "under_prob": 6.5,
               "prob": 93.5,
               "vol": 6733.0
             },
-            "O/U 1.5": {
+            "1.5球": {
+              "over_prob": 75.5,
+              "under_prob": 24.5,
               "prob": 75.5,
-              "vol": 237.0
+              "vol": 276.0
             },
-            "O/U 2.5": {
+            "2.5球": {
+              "over_prob": 51.5,
+              "under_prob": 48.5,
               "prob": 51.5,
-              "vol": 5662.0
+              "vol": 5915.0
             },
-            "O/U 3.5": {
-              "prob": 29.5,
+            "3.5球": {
+              "over_prob": 29.5,
+              "under_prob": 70.5,
+              "prob": 70.5,
               "vol": 546.0
             },
-            "O/U 4.5": {
-              "prob": 13.5,
+            "4.5球": {
+              "over_prob": 14.0,
+              "under_prob": 86.0,
+              "prob": 86.0,
               "vol": 345.0
             },
-            "O/U 5.5": {
-              "prob": 5.5,
-              "vol": 93.0
+            "5.5球": {
+              "over_prob": 5.5,
+              "under_prob": 94.5,
+              "prob": 94.5,
+              "vol": 154.0
             },
-            "O/U 7.5": {
-              "prob": 0.7,
+            "7.5球": {
+              "over_prob": 0.7,
+              "under_prob": 99.3,
+              "prob": 99.3,
               "vol": 251.0
             },
-            "1st Half O/U 0.5": {
+            "半场 stHalf 1球": {
+              "over_prob": 69.5,
+              "under_prob": 30.5,
               "prob": 69.5,
               "vol": 10.0
             },
-            "1st Half O/U 1.5": {
-              "prob": 33.5,
-              "vol": 10.0
-            },
-            "Bologna FC 1909 O/U 0.5": {
-              "prob": 63.0,
+            "BolognaFC 1909球": {
+              "over_prob": 63.5,
+              "under_prob": 36.5,
+              "prob": 63.5,
               "vol": 372.0
             },
-            "Bologna FC 1909 O/U 1.5": {
-              "prob": 26.5,
-              "vol": 17.0
-            },
-            "Bologna FC 1909 O/U 2.5": {
-              "prob": 7.5,
-              "vol": 8.0
-            },
-            "Bologna FC 1909 O/U 3.5": {
-              "prob": 4.0,
-              "vol": 5.0
-            },
-            "AS Roma O/U 0.5": {
+            "ASRoma 0.5球": {
+              "over_prob": 83.0,
+              "under_prob": 17.0,
               "prob": 83.0,
               "vol": 16.0
             },
-            "AS Roma O/U 1.5": {
+            "ASRoma 1.5球": {
+              "over_prob": 51.5,
+              "under_prob": 48.5,
               "prob": 51.5,
               "vol": 113.0
             },
-            "AS Roma O/U 2.5": {
-              "prob": 25.0,
+            "ASRoma 2.5球": {
+              "over_prob": 25.0,
+              "under_prob": 75.0,
+              "prob": 75.0,
               "vol": 7.0
             },
-            "AS Roma O/U 3.5": {
-              "prob": 10.5,
+            "ASRoma 3.5球": {
+              "over_prob": 10.5,
+              "under_prob": 89.5,
+              "prob": 89.5,
               "vol": 62.0
             },
-            "AS Roma O/U 4.5": {
-              "prob": 4.0,
+            "ASRoma 4.5球": {
+              "over_prob": 4.0,
+              "under_prob": 96.0,
+              "prob": 96.0,
               "vol": 36.0
             },
-            "AS Roma 1st Half O/U 0.5": {
-              "prob": 53.0,
+            "半场 ASRomastHalf 1球": {
+              "over_prob": 54.0,
+              "under_prob": 46.0,
+              "prob": 54.0,
               "vol": 72.0
             }
           },
@@ -2736,18 +2798,6 @@
             "AS Roma (-1.5)": {
               "prob": 29.5,
               "vol": 10207.0
-            },
-            "Bologna FC 1909 (-2.5)": {
-              "prob": 1.7,
-              "vol": 12.0
-            },
-            "AS Roma (-2.5)": {
-              "prob": 12.5,
-              "vol": 154.0
-            },
-            "AS Roma (-3.5)": {
-              "prob": 4.5,
-              "vol": 117.0
             }
           },
           "scores": {
@@ -2757,7 +2807,7 @@
             },
             "0:1": {
               "prob": 11.5,
-              "vol": 8275.0
+              "vol": 8280.0
             },
             "1:0": {
               "prob": 6.0,
@@ -2824,7 +2874,7 @@
               "vol": 4699.0
             },
             "5:1": {
-              "prob": 0.2,
+              "prob": 0.4,
               "vol": 178.0
             },
             "2:5": {
@@ -3360,90 +3410,110 @@
           "负其它": 15.0
         },
         "pm": {
-          "total_vol": 278351.0,
+          "total_vol": 279774.0,
           "1x2": {
             "Toulouse FC": {
               "prob": 13.5,
-              "vol": 2143.0,
-              "bid": 11553.0,
-              "obi": -0.25
+              "vol": 2201.0,
+              "bid": 11539.0,
+              "obi": -0.27
             },
             "平局": {
               "prob": 18.5,
               "vol": 129.0,
-              "bid": 15342.0,
-              "obi": -0.12
+              "bid": 16579.0,
+              "obi": -0.11
             },
             "Paris Saint-Germain FC": {
               "prob": 68.5,
-              "vol": 14704.0,
-              "bid": 83790.0,
-              "obi": -0.34
+              "vol": 14895.0,
+              "bid": 81093.0,
+              "obi": -0.35
             }
           },
           "totals": {
-            "O/U 0.5": {
+            "0.5球": {
+              "over_prob": 96.9,
+              "under_prob": 3.1,
               "prob": 96.9,
-              "vol": 1712.0
+              "vol": 1734.0
             },
-            "O/U 1.5": {
+            "1.5球": {
+              "over_prob": 86.5,
+              "under_prob": 13.5,
               "prob": 86.5,
-              "vol": 1165.0
+              "vol": 1223.0
             },
-            "O/U 2.5": {
+            "2.5球": {
+              "over_prob": 69.5,
+              "under_prob": 30.5,
               "prob": 69.5,
               "vol": 126.0
             },
-            "O/U 3.5": {
-              "prob": 47.5,
+            "3.5球": {
+              "over_prob": 47.5,
+              "under_prob": 52.5,
+              "prob": 52.5,
               "vol": 2861.0
             },
-            "O/U 4.5": {
-              "prob": 28.5,
+            "4.5球": {
+              "over_prob": 28.5,
+              "under_prob": 71.5,
+              "prob": 71.5,
               "vol": 110.0
             },
-            "O/U 5.5": {
-              "prob": 14.5,
+            "5.5球": {
+              "over_prob": 14.5,
+              "under_prob": 85.5,
+              "prob": 85.5,
               "vol": 380.0
             },
-            "1st Half O/U 0.5": {
+            "半场 stHalf 1球": {
+              "over_prob": 79.5,
+              "under_prob": 20.5,
               "prob": 79.5,
               "vol": 161.0
             },
-            "1st Half O/U 1.5": {
-              "prob": 46.5,
-              "vol": 36.0
-            },
-            "1st Half O/U 2.5": {
-              "prob": 21.0,
-              "vol": 23.0
-            },
-            "Toulouse FC O/U 0.5": {
+            "ToulouseFC 0.5球": {
+              "over_prob": 65.5,
+              "under_prob": 34.5,
               "prob": 65.5,
               "vol": 12.0
             },
-            "Toulouse FC O/U 1.5": {
-              "prob": 28.5,
+            "ToulouseFC 1.5球": {
+              "over_prob": 28.5,
+              "under_prob": 71.5,
+              "prob": 71.5,
               "vol": 8.0
             },
-            "Paris Saint-Germain FC O/U 0.5": {
+            "ParisSaintGermainFC 0.5球": {
+              "over_prob": 91.5,
+              "under_prob": 8.5,
               "prob": 91.5,
               "vol": 1.0
             },
-            "Paris Saint-Germain FC O/U 1.5": {
+            "ParisSaintGermainFC 1.5球": {
+              "over_prob": 71.5,
+              "under_prob": 28.5,
               "prob": 71.5,
               "vol": 93.0
             },
-            "Paris Saint-Germain FC O/U 2.5": {
-              "prob": 45.0,
+            "ParisSaintGermainFC 2.5球": {
+              "over_prob": 45.0,
+              "under_prob": 55.0,
+              "prob": 55.0,
               "vol": 127.0
             },
-            "Toulouse FC 1st Half O/U 0.5": {
-              "prob": 37.5,
+            "半场 ToulouseFCstHalf 1球": {
+              "over_prob": 38.0,
+              "under_prob": 62.0,
+              "prob": 62.0,
               "vol": 16.0
             },
-            "2nd Half O/U 2.5": {
-              "prob": 34.0,
+            "半场 ndHalf 2球": {
+              "over_prob": 34.0,
+              "under_prob": 66.0,
+              "prob": 66.0,
               "vol": 53.0
             }
           },
@@ -3454,15 +3524,7 @@
             },
             "Paris Saint-Germain FC (-1.5)": {
               "prob": 46.5,
-              "vol": 217.0
-            },
-            "Toulouse FC (-2.5)": {
-              "prob": 1.2,
-              "vol": 153309.0
-            },
-            "Paris Saint-Germain FC (-2.5)": {
-              "prob": 26.5,
-              "vol": 36.0
+              "vol": 317.0
             }
           },
           "scores": {
@@ -3531,7 +3593,7 @@
               "vol": 28.0
             },
             "其它比分": {
-              "prob": 4.3,
+              "prob": 4.2,
               "vol": 64512.0
             }
           }
@@ -3651,38 +3713,38 @@
           "负其它": 70.0
         },
         "pm": {
-          "total_vol": 3455.0,
+          "total_vol": 3484.0,
           "1x2": {
             "Sheffield United FC": {
               "prob": 31.5,
               "vol": 1908.0,
-              "bid": 12659.0,
-              "obi": -0.25
+              "bid": 12955.0,
+              "obi": -0.22
             },
             "平局": {
               "prob": 28.5,
               "vol": 27.0,
-              "bid": 17102.0,
-              "obi": -0.09
+              "bid": 17206.0,
+              "obi": -0.07
             },
             "West Ham United FC": {
               "prob": 40.5,
-              "vol": 1209.0,
-              "bid": 17866.0,
-              "obi": -0.09
+              "vol": 1238.0,
+              "bid": 17722.0,
+              "obi": -0.08
             }
           },
           "totals": {
-            "O/U 2.5": {
-              "prob": 49.5,
+            "2.5球": {
+              "over_prob": 49.5,
+              "under_prob": 50.5,
+              "prob": 50.5,
               "vol": 7.0
             },
-            "1st Half O/U 0.5": {
-              "prob": 70.5,
-              "vol": 3.0
-            },
-            "1st Half O/U 1.5": {
-              "prob": 32.5,
+            "半场 stHalf 1球": {
+              "over_prob": 32.5,
+              "under_prob": 67.5,
+              "prob": 67.5,
               "vol": 10.0
             }
           },
@@ -3690,10 +3752,6 @@
             "West Ham United FC (-1.5)": {
               "prob": 19.0,
               "vol": 30.0
-            },
-            "West Ham United FC (-2.5)": {
-              "prob": 7.0,
-              "vol": 5.0
             }
           },
           "scores": {
@@ -3826,66 +3884,74 @@
           "负其它": 200.0
         },
         "pm": {
-          "total_vol": 37950.0,
+          "total_vol": 38130.0,
           "1x2": {
             "Deportivo Alavés": {
               "prob": 50.5,
               "vol": 12281.0,
-              "bid": 130255.0,
-              "obi": -0.09
+              "bid": 129852.0,
+              "obi": -0.08
             },
             "平局": {
               "prob": 27.5,
               "vol": 3198.0,
-              "bid": 33925.0,
-              "obi": -0.12
+              "bid": 42475.0,
+              "obi": -0.08
             },
             "RCD Espanyol de Barcelona": {
               "prob": 22.5,
-              "vol": 4878.0,
-              "bid": 27764.0,
-              "obi": -0.19
+              "vol": 4942.0,
+              "bid": 27367.0,
+              "obi": -0.2
             }
           },
           "totals": {
-            "O/U 0.5": {
-              "prob": 90.5,
-              "vol": 105.0
-            },
-            "O/U 1.5": {
-              "prob": 69.5,
-              "vol": 61.0
-            },
-            "O/U 2.5": {
-              "prob": 43.5,
-              "vol": 29.0
-            },
-            "O/U 3.5": {
-              "prob": 22.5,
-              "vol": 3706.0
-            },
-            "O/U 4.5": {
-              "prob": 9.5,
-              "vol": 6.0
-            },
-            "O/U 5.5": {
-              "prob": 3.6,
-              "vol": 52.0
-            },
-            "1st Half O/U 0.5": {
-              "prob": 65.5,
-              "vol": 5.0
-            },
-            "1st Half O/U 1.5": {
-              "prob": 28.5,
-              "vol": 58.0
-            },
-            "RCD Espanyol de Barcelona O/U 0.5": {
+            "0.5球": {
+              "over_prob": 61.0,
+              "under_prob": 39.0,
               "prob": 61.0,
               "vol": 254.0
             },
-            "RCD Espanyol de Barcelona 1st Half O/U 0.5": {
-              "prob": 33.0,
+            "1.5球": {
+              "over_prob": 69.5,
+              "under_prob": 30.5,
+              "prob": 69.5,
+              "vol": 135.0
+            },
+            "2.5球": {
+              "over_prob": 43.5,
+              "under_prob": 56.5,
+              "prob": 56.5,
+              "vol": 29.0
+            },
+            "3.5球": {
+              "over_prob": 22.5,
+              "under_prob": 77.5,
+              "prob": 77.5,
+              "vol": 3706.0
+            },
+            "4.5球": {
+              "over_prob": 9.5,
+              "under_prob": 90.5,
+              "prob": 90.5,
+              "vol": 6.0
+            },
+            "5.5球": {
+              "over_prob": 3.6,
+              "under_prob": 96.4,
+              "prob": 96.4,
+              "vol": 52.0
+            },
+            "半场 stHalf 1球": {
+              "over_prob": 28.5,
+              "under_prob": 71.5,
+              "prob": 71.5,
+              "vol": 58.0
+            },
+            "半场 1球": {
+              "over_prob": 33.0,
+              "under_prob": 67.0,
+              "prob": 67.0,
               "vol": 6.0
             }
           },
@@ -3897,14 +3963,6 @@
             "RCD Espanyol de Barcelona (-1.5)": {
               "prob": 7.5,
               "vol": 5.0
-            },
-            "Deportivo Alavés (-2.5)": {
-              "prob": 9.5,
-              "vol": 11.0
-            },
-            "Deportivo Alavés (-3.5)": {
-              "prob": 2.9,
-              "vol": 51.0
             }
           },
           "scores": {
