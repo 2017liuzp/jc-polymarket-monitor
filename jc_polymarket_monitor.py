@@ -35,6 +35,13 @@ HEADERS_500 = {
     "Accept-Language": "zh-CN,zh;q=0.9",
 }
 
+HEADERS_ODDS_500 = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Referer": "https://odds.500.com/",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "zh-CN,zh;q=0.9",
+}
+
 BF_CODE_MAP = {
     "10": "1:0", "20": "2:0", "21": "2:1", "30": "3:0", "31": "3:1", "32": "3:2",
     "40": "4:0", "41": "4:1", "42": "4:2", "50": "5:0", "51": "5:1", "52": "5:2", "90": "胜其它",
@@ -102,12 +109,13 @@ def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str]:
     return entry, entry, ""
 
 
-# ================= 500彩票网抓取（修复欧赔与亚指嵌套表格解析） =================
-def fetch_html(session: requests.Session, url: str, retries: int = 3) -> tuple[str, str | None]:
+# ================= 500彩票网抓取（含欧亚诊断） =================
+def fetch_html(session: requests.Session, url: str, retries: int = 3, headers: dict = None) -> tuple[str, str | None]:
     last_err = None
+    req_headers = headers or HEADERS_500
     for i in range(retries):
         try:
-            resp = session.get(url, headers=HEADERS_500, timeout=20)
+            resp = session.get(url, headers=req_headers, timeout=18)
             resp.raise_for_status()
             resp.encoding = "gb18030"
             return resp.text, None
@@ -128,25 +136,17 @@ def extract_row_odds(row_html: str) -> list | None:
     return nums[:3] if len(nums) >= 3 else None
 
 
-def extract_main_page_euro(tr_body: str) -> str:
-    """兜底：直接从竞彩主页面提取平均欧赔"""
-    m_td = re.search(r'<td[^>]*class="[^"]*(?:oupei|peilv|avg)[^"]*"[^>]*>(.*?)</td>', tr_body, re.S)
-    if m_td:
-        nums = re.findall(r'\b\d{1,2}\.\d{2}\b', re.sub(r'<[^>]+>', ' ', m_td.group(1)))
-        if len(nums) >= 3:
-            return f"即 {nums[0]} / {nums[1]} / {nums[2]}"
-    return ""
-
-
-def fetch_500_euro_and_asian(session: requests.Session, fid: str, fallback_euro: str = "") -> tuple[str, str]:
-    """根据 500.com 比赛 fid 抓取平均欧赔(初→即)与主流亚指(初→即)"""
-    euro_str, asian_str = fallback_euro, ""
+def fetch_500_euro_and_asian(session: requests.Session, fid: str) -> tuple[str, str, str]:
+    """根据 fid 抓取平均欧赔与主流亚指，返回 (euro_str, asian_str, diag_note)"""
+    euro_str, asian_str, diag = "", "", ""
     if not fid:
-        return euro_str, asian_str
+        return "", "", "未提取到fid"
 
     # 1. 平均欧赔（ouzhi）
-    oz_html, _ = fetch_html(session, f"https://odds.500.com/fenxi/ouzhi-{fid}.shtml", retries=1)
-    if oz_html:
+    oz_html, oz_err = fetch_html(session, f"https://odds.500.com/fenxi/ouzhi-{fid}.shtml", retries=1, headers=HEADERS_ODDS_500)
+    if oz_err:
+        diag = f"ouzhi请求失败({oz_err[:40]})"
+    elif oz_html:
         def get_by_id(el_id: str) -> str:
             m = re.search(rf'id="{el_id}"[^>]*>\s*([\d.]+)\s*<', oz_html)
             return m.group(1) if m else ""
@@ -159,7 +159,6 @@ def fetch_500_euro_and_asian(session: requests.Session, fid: str, fallback_euro:
             else:
                 euro_str = f"即 {lw} / {ldr} / {ll}"
         else:
-            # 兜底：定位“平均值”附近提取 6 个欧赔数字
             idx = oz_html.find("平均值")
             if idx != -1:
                 clean = re.sub(r'<[^>]+>', ' ', oz_html[idx:idx + 1200])
@@ -168,11 +167,13 @@ def fetch_500_euro_and_asian(session: requests.Session, fid: str, fallback_euro:
                     euro_str = f"初 {nums[0]}/{nums[1]}/{nums[2]} → 即 {nums[3]}/{nums[4]}/{nums[5]}"
                 elif len(nums) >= 3:
                     euro_str = f"即 {nums[0]} / {nums[1]} / {nums[2]}"
+            if not euro_str:
+                diag = f"ouzhi页面已返回(len={len(oz_html)})但未匹配到均值"
 
     time.sleep(0.3)
 
-    # 2. 主流亚指（yazhi，绕开嵌套表格，按公司名向后切片精准提取）
-    yz_html, _ = fetch_html(session, f"https://odds.500.com/fenxi/yazhi-{fid}.shtml", retries=1)
+    # 2. 主流亚指（yazhi）
+    yz_html, yz_err = fetch_html(session, f"https://odds.500.com/fenxi/yazhi-{fid}.shtml", retries=1, headers=HEADERS_ODDS_500)
     if yz_html:
         pan_re = re.compile(
             r'(\d\.\d{2,3})\s+((?:受)?(?:平手/半球|半球/一球|一球/球半|球半/两球|两球/两球半|平/半|半/一|一/球半|平手|半球|一球|球半|两球半|两球|三球)[^\s\d]{0,4})\s+(\d\.\d{2,3})'
@@ -182,11 +183,9 @@ def fetch_500_euro_and_asian(session: requests.Session, fid: str, fallback_euro:
             pos = yz_html.find(comp)
             if pos == -1:
                 continue
-            chunk = re.sub(r'<[^>]+>', ' ', yz_html[pos:pos + 2800])
-            chunk = re.sub(r'\s+', ' ', chunk)
+            chunk = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', yz_html[pos:pos + 2800]))
             matches = pan_re.findall(chunk)
             if len(matches) >= 2:
-                # 500.com 亚指行左侧为即时盘，右侧为初盘
                 live_m, init_m = matches[0], matches[1]
                 asian_str = f"{comp}：初[{init_m[0]} {init_m[1]} {init_m[2]}] → 即[{live_m[0]} {live_m[1]} {live_m[2]}]"
                 break
@@ -194,8 +193,10 @@ def fetch_500_euro_and_asian(session: requests.Session, fid: str, fallback_euro:
                 live_m = matches[0]
                 asian_str = f"{comp}：即[{live_m[0]} {live_m[1]} {live_m[2]}]"
                 break
+    elif yz_err and not diag:
+        diag = f"yazhi请求失败({yz_err[:40]})"
 
-    return euro_str, asian_str
+    return euro_str, asian_str, diag
 
 
 def fetch_500_jqs(session: requests.Session) -> dict:
@@ -247,7 +248,7 @@ def fetch_500_bf(session: requests.Session) -> dict:
     return result
 
 
-def fetch_jc_today() -> tuple[list, str, str | None]:
+def fetch_jc_today() -> tuple[list, str, str | None, str]:
     now_bj = datetime.now(BJ_TZ)
     biz_dt = now_bj - timedelta(hours=10)
     target_wk = WEEKDAY_CN[biz_dt.weekday()]
@@ -255,7 +256,7 @@ def fetch_jc_today() -> tuple[list, str, str | None]:
     session = requests.Session()
     html, err = fetch_html(session, JC_URLS["main"], retries=3)
     if not html:
-        return [], target_wk, f"500彩票网主页面请求失败：{err}"
+        return [], target_wk, f"500彩票网主页面请求失败：{err}", ""
 
     time.sleep(1.2)
     jqs_map = fetch_500_jqs(session)
@@ -263,6 +264,8 @@ def fetch_jc_today() -> tuple[list, str, str | None]:
     bf_map = fetch_500_bf(session)
 
     today_matches = []
+    first_diag = ""
+
     for m in re.finditer(r'<tr[^>]*data-homesxname="([^"]+)"[^>]*>(.*?)</tr>', html, re.S):
         tr_tag, tr_body = m.group(0), m.group(2)
 
@@ -304,15 +307,16 @@ def fetch_jc_today() -> tuple[list, str, str | None]:
             elif len(all_sp) >= 3:
                 hhad_odds = all_sp[:3]
 
-        # 多重方式提取 500.com 比赛 fid
+        # 放宽 fid 提取规则（兼容所有 500.com 链接格式）
         fid_m = (
-            re.search(r'(?:data-fixtureid|data-fid|fid)="(\d+)"', tr_tag)
-            or re.search(r'fenxi/(?:shuju|ouzhi|yazhi)-(\d+)\.shtml', tr_body)
-            or re.search(r'fixtureid=(\d+)', tr_body)
+            re.search(r'(?:data-fixtureid|data-fid|fid)="(\d{6,9})"', tr_tag)
+            or re.search(r'(?:shuju|ouzhi|yazhi)-(\d{6,9})\.shtml', tr_body)
+            or re.search(r'fixtureid=(\d{6,9})', tr_body)
         )
         fid = fid_m.group(1) if fid_m else ""
-        fallback_euro = extract_main_page_euro(tr_body)
-        euro_str, asian_str = fetch_500_euro_and_asian(session, fid, fallback_euro)
+        euro_str, asian_str, diag = fetch_500_euro_and_asian(session, fid)
+        if diag and not first_diag:
+            first_diag = diag
 
         key = f"{home}_{away}"
         today_matches.append({
@@ -323,7 +327,7 @@ def fetch_jc_today() -> tuple[list, str, str | None]:
             "jqs": jqs_map.get(key, {}), "bf": bf_map.get(key, {}),
         })
 
-    return today_matches, target_wk, None
+    return today_matches, target_wk, None, first_diag
 
 
 # ================= Polymarket 全玩法拉取 + 子盘口补全 =================
@@ -589,14 +593,13 @@ def build_clear_rule_analysis(item: dict) -> str:
     return "；".join(parts)
 
 
-# ================= 严格筛选 Gemini Pro -> Flash 兜底 =================
+# ================= 扩大 Gemini 容错队列（Pro -> 多代 Flash 无缝切换） =================
 def discover_best_gemini_models() -> list[str]:
-    """严格只选 gemini-* 文本模型，优先 Top2 Pro，若限流自动回退 Top2 Flash"""
     url = f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
     try:
         resp = requests.get(url, timeout=15)
         if resp.status_code != 200:
-            return ["gemini-2.5-pro", "gemini-2.5-flash"]
+            return ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
         models = resp.json().get("models", [])
         pros, flashes = [], []
         for m in models:
@@ -622,8 +625,8 @@ def discover_best_gemini_models() -> list[str]:
 
         pros.sort(key=sort_ver)
         flashes.sort(key=sort_ver)
-        # 先试最强的 2 个 Pro，如果 429/不可用，立刻切到最强的 2 个 Flash
-        candidates = pros[:2] + flashes[:2]
+        # 优先尝试 Top2 Pro，若限流/503 则依次尝试多达 5 个不同版本的 Flash，确保不轻易失败
+        candidates = pros[:2] + flashes[:5]
         return candidates if candidates else ["gemini-2.5-pro", "gemini-2.5-flash"]
     except Exception:
         return ["gemini-2.5-pro", "gemini-2.5-flash"]
@@ -672,22 +675,22 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
                 resp = requests.post(
                     url,
                     json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}},
-                    timeout=90,
+                    timeout=75,
                 )
                 if resp.status_code == 200:
                     text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
                     text = re.sub(r"^```json\s*|\s*```$", "", text.strip())
                     return json.loads(text), f"{model_name} 智能体实时分析"
                 last_err = f"{model_name} HTTP {resp.status_code}"
-                if resp.status_code == 429:
-                    break  # 免费额度限流时直接切换下一个可用模型，不浪费时间死等
-                if resp.status_code in (500, 503):
-                    time.sleep(3 * (attempt + 1))
-                    continue
+                if resp.status_code in (429, 503):
+                    if attempt == 0:
+                        time.sleep(2)
+                        continue
+                    break  # 拥堵或限流直接切下一个模型
                 break
             except Exception as e:
                 last_err = f"{model_name} {type(e).__name__}"
-                time.sleep(2)
+                break
 
     return {}, f"Gemini 暂不可用({last_err})，已使用结构化规则分析"
 
@@ -699,7 +702,7 @@ def main():
     prev_time = prev_snap.get("_updated_at", "首次运行")
     prev_matches = prev_snap.get("matches", {})
 
-    jc_matches, target_wk, jc_err = fetch_jc_today()
+    jc_matches, target_wk, jc_err, euro_diag = fetch_jc_today()
     pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
 
     items = []
@@ -736,6 +739,7 @@ def main():
     cards = []
     matched_cnt = sum(1 for x in items if x["pm"])
     anomaly_cnt = sum(1 for x in items if x["anomalies"])
+    euro_cnt = sum(1 for x in items if x["jc"]["euro"] or x["jc"]["asian"])
 
     for it in items:
         jc, init_d, prev_d, pm = it["jc"], it["init"], it["prev"], it["pm"]
@@ -882,14 +886,16 @@ def main():
         </div>""")
 
     err_banner = f"<div style='color:#dc2626;font-size:12px;margin-bottom:8px;'>⚠ {jc_err}</div>" if jc_err else ""
+    diag_line = f" | 欧亚诊断：{euro_diag}" if (euro_cnt == 0 and euro_diag) else f" | 欧亚指数：{euro_cnt}/{len(items)} 场"
     empty_msg = f"<p style='color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</p>"
+
     html = f"""
     <html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f1f5f9;padding:14px;">
       <div style="max-width:760px;margin:0 auto;">
         <h2 style="margin:0 0 6px;color:#0f172a;">⚽ 今日【{target_wk}】期次竞彩 × 欧亚指数 × Polymarket 监控</h2>
         <div style="font-size:12px;color:#64748b;margin-bottom:10px;line-height:1.6;">
           本次生成：{now_str} | 上一小时基线：{prev_time}<br/>
-          当期未开赛：{len(items)} 场（🔥 异动：{anomaly_cnt} 场 | 匹配 Polymarket：{matched_cnt} 场）<br/>
+          当期未开赛：{len(items)} 场（🔥 异动：{anomaly_cnt} 场 | 匹配 Polymarket：{matched_cnt} 场{diag_line}）<br/>
           分析引擎：{ai_mode}
         </div>
         {err_banner}
@@ -905,7 +911,7 @@ def main():
     with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=15) as server:
         server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
         server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
-    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | {ai_mode}")
+    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 欧亚 {euro_cnt} 场 | {ai_mode}")
 
 
 if __name__ == "__main__":
