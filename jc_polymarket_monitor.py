@@ -167,10 +167,15 @@ def fetch_odds_api_for_today(jc_matches: list, prev_cache: dict) -> tuple[list, 
             "oddsFormat": "decimal",
         }
         try:
+           try:
             resp = requests.get(url, params=params, timeout=15)
+            if resp.status_code == 422:
+                params["markets"] = "h2h"
+                resp = requests.get(url, params=params, timeout=15)
             if "x-requests-remaining" in resp.headers:
                 remaining = resp.headers["x-requests-remaining"]
             if resp.status_code != 200:
+                remaining = f"报错 HTTP {resp.status_code}"
                 continue
 
             for ev in resp.json():
