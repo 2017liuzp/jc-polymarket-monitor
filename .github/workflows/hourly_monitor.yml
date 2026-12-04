@@ -5,6 +5,9 @@ on:
     - cron: "0 * * * *"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   run-monitor:
     runs-on: ubuntu-latest
@@ -25,4 +28,13 @@ jobs:
           QQ_EMAIL: ${{ secrets.QQ_EMAIL }}
           QQ_AUTH_CODE: ${{ secrets.QQ_AUTH_CODE }}
           TO_EMAIL: "1419589082@qq.com"
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python jc_polymarket_monitor.py
+
+      - name: Save snapshot for next hour comparison
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add history_snapshot.json
+          git diff --staged --quiet || git commit -m "chore: update hourly odds snapshot"
+          git push
