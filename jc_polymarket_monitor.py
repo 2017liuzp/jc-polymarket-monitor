@@ -21,7 +21,6 @@ SPORTTERY_URL = (
 GAMMA_EVENTS_URL = "https://gamma-api.polymarket.com/events"
 CLOB_BOOK_URL = "https://clob.polymarket.com/book"
 
-# 常见球队中英文映射表（可根据关注联赛自行扩充）
 TEAM_NAME_MAP = {
     "阿森纳": "arsenal", "利物浦": "liverpool", "曼城": "manchester city",
     "曼联": "manchester united", "切尔西": "chelsea", "热刺": "tottenham",
@@ -47,40 +46,31 @@ TEAM_NAME_MAP = {
 }
 
 
-def fetch_jc_upcoming_matches(retries: int = 3) -> list:
-    """获取竞彩网当日尚未开赛的足球场次及胜平负赔率（带重试）"""
+def fetch_jc_upcoming_matches() -> tuple[list, str | None]:
+    """尝试获取竞彩网未开赛场次；若海外 IP 被拦截(567)则返回空列表和提示"""
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Referer": "https://www.sporttery.cn/",
     }
-    data = {}
-    for attempt in range(retries):
-        try:
-            resp = requests.get(SPORTTERY_URL, headers=headers, timeout=15)
-            resp.raise_for_status()
-            data = resp.json()
-            break
-        except requests.RequestException:
-            if attempt == retries - 1:
-                raise
-            time.sleep(2)
+    try:
+        resp = requests.get(SPORTTERY_URL, headers=headers, timeout=12)
+        resp.raise_for_status()
+        data = resp.json()
+    except Exception as e:
+        return [], f"竞彩网接口受限（{e}），已自动切换为 Polymarket 独立监控模式"
 
     now_bj = datetime.now(BJ_TZ)
     upcoming = []
-
-    match_groups = data.get("value", {}).get("matchInfoList", [])
-    for group in match_groups:
+    for group in data.get("value", {}).get("matchInfoList", []):
         for m in group.get("subMatchList", []):
             match_date = m.get("matchDate", "")
             match_time = m.get("matchTime", "")
             if not match_date or not match_time:
                 continue
-
             try:
                 kickoff = datetime.strptime(f"{match_date} {match_time}", "%Y-%m-%d %H:%M:%S").replace(tzinfo=BJ_TZ)
             except ValueError:
                 continue
-
             if kickoff <= now_bj:
                 continue
 
@@ -97,7 +87,7 @@ def fetch_jc_upcoming_matches(retries: int = 3) -> list:
                     "A": float(had["a"]) if had.get("a") else None,
                 },
             })
-    return upcoming
+    return upcoming, None
 
 
 def fetch_polymarket_soccer_events(limit: int = 100) -> list:
@@ -111,7 +101,7 @@ def fetch_polymarket_soccer_events(limit: int = 100) -> list:
     }
     resp = requests.get(GAMMA_EVENTS_URL, params=params, timeout=15)
     resp.raise_for_status()
-    return [ev for ev in resp.json() if "vs" in ev.get("title", "").lower()]
+    return [ev for ev in resp.json() if "vs" in ev.get("title", "").lower() and len(ev.get("markets", [])) >= 2]
 
 
 def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
@@ -139,12 +129,10 @@ def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
 
 
 def match_polymarket_event(jc_match: dict, pm_events: list) -> dict | None:
-    """将竞彩中文队名与 Polymarket 英文赛事标题进行匹配"""
     home_en = TEAM_NAME_MAP.get(jc_match["home"], "").lower()
     away_en = TEAM_NAME_MAP.get(jc_match["away"], "").lower()
     if not home_en and not away_en:
         return None
-
     for ev in pm_events:
         title_l = ev.get("title", "").lower()
         if (home_en and home_en in title_l) and (away_en and away_en in title_l):
@@ -152,8 +140,8 @@ def match_polymarket_event(jc_match: dict, pm_events: list) -> dict | None:
     return None
 
 
-def analyze_match(jc_match: dict, pm_event: dict) -> dict:
-    """解析 Polymarket 各方向支持力度，并结合竞彩赔率生成结果倾向与风险提示"""
+def analyze_event(pm_event: dict, jc_match: dict | None = None) -> dict:
+    """解析 Polymarket 各方向支持力度，并生成赛果倾向与风险提示"""
     markets = pm_event.get("markets", [])
     total_vol = sum(float(m.get("volume", 0) or 0) for m in markets)
     directions = []
@@ -187,56 +175,75 @@ def analyze_match(jc_match: dict, pm_event: dict) -> dict:
         risks.append(f"热门方向({top_dir['name']})买盘深度不足(<$500)，滑点风险高")
     if top_dir and top_dir["obi"] < -0.2:
         risks.append(f"热门方向({top_dir['name']})卖盘压制明显(OBI={top_dir['obi']:+.2f})，谨防冷门")
+    if not risks:
+        risks.append("盘口流动性与买卖深度相对均衡，建议关注赛前 1 小时首发与临场异动")
 
-    jc_h = jc_match["jc_odds"]["H"]
-    jc_d = jc_match["jc_odds"]["D"]
-    jc_a = jc_match["jc_odds"]["A"]
-    jc_summary = "暂无胜平负开盘"
-    if jc_h and jc_d and jc_a:
-        inv_sum = (1 / jc_h) + (1 / jc_d) + (1 / jc_a)
-        jc_h_prob = round((1 / jc_h) / inv_sum * 100, 1)
-        jc_d_prob = round((1 / jc_d) / inv_sum * 100, 1)
-        jc_a_prob = round((1 / jc_a) / inv_sum * 100, 1)
-        jc_summary = f"胜 {jc_h}({jc_h_prob}%) / 平 {jc_d}({jc_d_prob}%) / 负 {jc_a}({jc_a_prob}%)"
+    jc_summary = None
+    if jc_match:
+        h, d, a = jc_match["jc_odds"]["H"], jc_match["jc_odds"]["D"], jc_match["jc_odds"]["A"]
+        if h and d and a:
+            inv = (1 / h) + (1 / d) + (1 / a)
+            jc_summary = f"胜 {h}({round(1/h/inv*100,1)}%) / 平 {d}({round(1/d/inv*100,1)}%) / 负 {a}({round(1/a/inv*100,1)}%)"
+
+    end_date = (pm_event.get("endDate") or "")[:10]
+    title = f"{jc_match['match_num']} {jc_match['league']} | {jc_match['home']} vs {jc_match['away']}" if jc_match else pm_event.get("title", "")
+    kickoff = jc_match["kickoff_str"] if jc_match else f"截止日期 {end_date}"
 
     prediction = (
         f"资金与概率倾向：{top_dir['name']}（隐含概率 {top_dir['prob_pct']}%，OBI {top_dir['obi']:+.2f}）"
         if top_dir else "暂无有效方向数据"
     )
-    if not risks:
-        risks.append("盘口流动性与买卖深度相对均衡，建议关注赛前 1 小时首发与临场资金异动")
 
     return {
-        "jc": jc_match,
-        "pm_title": pm_event.get("title", ""),
+        "title": title,
+        "kickoff": kickoff,
         "total_vol": round(total_vol, 2),
-        "directions": directions,
         "jc_summary": jc_summary,
+        "directions": directions,
         "prediction": prediction,
         "risks": risks,
     }
 
 
-def build_email_body(analyses: list, unmatched_count: int) -> str:
-    """组装纯文本邮件报告"""
+def filter_upcoming_pm_events(pm_events: list, max_count: int = 15) -> list:
+    """筛选未来 48 小时内截止且成交量最高的 Polymarket 足球场次"""
+    now_utc = datetime.now(timezone.utc)
+    cutoff_utc = now_utc + timedelta(hours=48)
+    selected = []
+
+    for ev in pm_events:
+        end_str = ev.get("endDate") or ""
+        try:
+            end_dt = datetime.fromisoformat(end_str.replace("Z", "+00:00"))
+            if now_utc <= end_dt <= cutoff_utc:
+                selected.append(ev)
+        except ValueError:
+            continue
+
+    # 若 48 小时内无场次，则取当前最热门的前 10 场
+    return selected[:max_count] if selected else pm_events[:10]
+
+
+def build_email_body(analyses: list, mode_note: str | None) -> str:
     now_str = datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M (北京时间)")
     lines = [
-        "竞彩足球 × Polymarket 实时盘口与风险监控报告",
+        "足球盘口 × Polymarket 实时支持力度与风险监控报告",
         f"生成时间：{now_str}",
-        f"成功匹配场次：{len(analyses)} 场（未匹配到 Polymarket 的竞彩场次：{unmatched_count} 场）",
-        "=" * 55,
+        f"本次监控场次：{len(analyses)} 场",
     ]
+    if mode_note:
+        lines.append(f"运行模式说明：{mode_note}")
+    lines.append("=" * 55)
 
     if not analyses:
-        lines.append("\n当前时间段暂无同时覆盖竞彩网与 Polymarket 的未开赛场次。")
-        lines.append("提示：可扩充脚本中的 TEAM_NAME_MAP 字典以覆盖更多中小联赛球队。")
+        lines.append("\n当前暂无活跃的足球赛事盘口。")
         return "\n".join(lines)
 
     for idx, item in enumerate(analyses, 1):
-        jc = item["jc"]
-        lines.append(f"\n[{idx}] {jc['match_num']} {jc['league']} | {jc['home']} vs {jc['away']}")
-        lines.append(f"    开赛时间：{jc['kickoff_str']} | Polymarket总成交：${item['total_vol']:,.2f}")
-        lines.append(f"    竞彩胜平负：{item['jc_summary']}")
+        lines.append(f"\n[{idx}] {item['title']}")
+        lines.append(f"    时间：{item['kickoff']} | Polymarket总成交：${item['total_vol']:,.2f}")
+        if item["jc_summary"]:
+            lines.append(f"    竞彩胜平负：{item['jc_summary']}")
         lines.append("    Polymarket 各方向支持力度：")
         for d in item["directions"]:
             lines.append(
@@ -250,7 +257,6 @@ def build_email_body(analyses: list, unmatched_count: int) -> str:
 
 
 def send_qq_email(subject: str, body: str):
-    """通过 QQ 邮箱 SMTP (SSL 465端口) 发送邮件"""
     msg = MIMEText(body, "plain", "utf-8")
     msg["From"] = SENDER_EMAIL
     msg["To"] = RECEIVER_EMAIL
@@ -262,25 +268,28 @@ def send_qq_email(subject: str, body: str):
 
 
 def main():
-    jc_matches = fetch_jc_upcoming_matches()
     pm_events = fetch_polymarket_soccer_events(limit=100)
+    jc_matches, jc_err = fetch_jc_upcoming_matches()
 
     analyses = []
-    unmatched = 0
-
-    for jc in jc_matches:
-        pm_ev = match_polymarket_event(jc, pm_events)
-        if pm_ev:
-            analyses.append(analyze_match(jc, pm_ev))
-        else:
-            unmatched += 1
+    if jc_matches:
+        for jc in jc_matches:
+            pm_ev = match_polymarket_event(jc, pm_events)
+            if pm_ev:
+                analyses.append(analyze_event(pm_ev, jc))
+        mode_note = f"竞彩网 × Polymarket 联合对账模式（竞彩未开赛 {len(jc_matches)} 场，匹配 {len(analyses)} 场）"
+    else:
+        target_events = filter_upcoming_pm_events(pm_events, max_count=15)
+        for ev in target_events:
+            analyses.append(analyze_event(ev))
+        mode_note = jc_err or "当前竞彩网无未开赛场次，已切换为 Polymarket 热门足球监控模式"
 
     now_hour = datetime.now(BJ_TZ).strftime("%m-%d %H:00")
-    subject = f"竞彩×Polymarket 盘口分析 ({now_hour} | 匹配{len(analyses)}场)"
-    body = build_email_body(analyses, unmatched)
+    subject = f"Polymarket 足球盘口分析 ({now_hour} | {len(analyses)}场)"
+    body = build_email_body(analyses, mode_note)
 
     send_qq_email(subject, body)
-    print(f"[{now_hour}] 邮件发送成功 -> {RECEIVER_EMAIL}（匹配 {len(analyses)} 场）")
+    print(f"[{now_hour}] 邮件发送成功 -> {RECEIVER_EMAIL}（共 {len(analyses)} 场）")
 
 
 if __name__ == "__main__":
