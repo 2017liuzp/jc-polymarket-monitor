@@ -32,7 +32,6 @@ HEADERS_500 = {
     "Accept-Language": "zh-CN,zh;q=0.9",
 }
 
-# 500彩票网比分 data-value 编码映射
 BF_CODE_MAP = {
     "10": "1:0", "20": "2:0", "21": "2:1", "30": "3:0", "31": "3:1", "32": "3:2",
     "40": "4:0", "41": "4:1", "42": "4:2", "50": "5:0", "51": "5:1", "52": "5:2", "90": "胜其它",
@@ -135,7 +134,6 @@ def fetch_500_jqs(session: requests.Session) -> dict:
 
 
 def fetch_500_bf(session: requests.Session) -> dict:
-    """解析 500 彩票网比分页面（同时支持 data-value 属性与文本正则）"""
     html, _ = fetch_html(session, JC_URLS["bf"], retries=2)
     result = {}
     if not html:
@@ -152,14 +150,12 @@ def fetch_500_bf(session: requests.Session) -> dict:
         key = f"{home.group(1).strip()}_{away.group(1).strip()}"
         scores = {}
 
-        # 方式 1：精准匹配 data-value="10" ... data-sp="6.50"（兼容属性顺序互换）
         for tag in re.findall(r'<[^>]+data-sp="[\d.]+"[^>]*>', chunk):
             v_m = re.search(r'data-value="(\d{2})"', tag)
             sp_m = re.search(r'data-sp="([\d.]+)"', tag)
             if v_m and sp_m and v_m.group(1) in BF_CODE_MAP:
                 scores[BF_CODE_MAP[v_m.group(1)]] = float(sp_m.group(1))
 
-        # 方式 2：兜底匹配页面内 "1:0" 后紧跟的浮点赔率
         if not scores:
             for sm in re.finditer(r'(\d:\d|胜其它|平其它|负其它)(?:<[^>]+>|\s){1,40}?(\d{1,3}\.\d{2})', chunk):
                 scores[sm.group(1)] = float(sm.group(2))
@@ -236,15 +232,14 @@ def fetch_jc_all() -> tuple[list, str | None]:
     return matches, None
 
 
-# ================= Polymarket 全玩法拉取与聚合 =================
+# ================= Polymarket 全玩法拉取与逐条盘口归类 =================
 def fetch_polymarket_all_events(hours: int = 72) -> list:
-    """分页拉取未来72小时内最多400条足球盘口（保留胜平负、让球、大小球、双方进球、准确比分）"""
     now_utc = datetime.now(timezone.utc)
     end_min = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
     end_max = (now_utc + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     all_events = []
-    for offset in (0, 200):
+    for offset in (0, 200, 400):
         params = {
             "closed": "false", "tag_slug": "soccer",
             "end_date_min": end_min, "end_date_max": end_max,
@@ -285,7 +280,7 @@ def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
 
 
 def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
-    """为单场竞彩比赛聚合 Polymarket 上的所有相关玩法：胜平负、准确比分、大小球/让球/双方进球"""
+    """按单个子盘口精准归类：胜平负(1X2)、大小球(totals)、让球(spreads)、准确比分(scores，含买量)"""
     h_en = TEAM_NAME_MAP.get(jc["home"], "").lower()
     a_en = TEAM_NAME_MAP.get(jc["away"], "").lower()
     if not h_en or not a_en:
@@ -295,55 +290,53 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
     if not matched:
         return None
 
-    result = {"total_vol": 0.0, "1x2": {}, "extras": {}, "scores": {}}
+    result = {"total_vol": 0.0, "1x2": {}, "totals": {}, "spreads": {}, "scores": {}}
 
     for ev in matched:
-        title_l = ev.get("title", "").lower()
+        ev_title_l = ev.get("title", "").lower()
         markets = ev.get("markets", [])
-        ev_vol = sum(float(m.get("volume", 0) or 0) for m in markets)
-        result["total_vol"] += ev_vol
+        result["total_vol"] += sum(float(m.get("volume", 0) or 0) for m in markets)
 
-        # 1. 准确比分盘口
-        if "exact score" in title_l or "correct score" in title_l:
-            for m in markets:
-                prices = json.loads(m["outcomePrices"]) if isinstance(m.get("outcomePrices"), str) else m.get("outcomePrices", [])
-                if not prices:
-                    continue
-                label = m.get("groupItemTitle") or m.get("question", "")
-                ms = re.search(r"\b\d+-\d+\b", label)
-                sc_name = ms.group(0).replace("-", ":") if ms else label
-                result["scores"][sc_name] = round(float(prices[0]) * 100, 1)
-            continue
+        for m in markets:
+            prices = json.loads(m["outcomePrices"]) if isinstance(m.get("outcomePrices"), str) else m.get("outcomePrices", [])
+            tokens = json.loads(m["clobTokenIds"]) if isinstance(m.get("clobTokenIds"), str) else m.get("clobTokenIds", [])
+            if not prices:
+                continue
 
-        # 2. 衍生盘口（大小球、让球、双方进球、半场等）
-        is_extra = any(k in title_l for k in ["total", "over", "under", "spread", "handicap", "both teams", "btts", "halftime", "half"])
-        if is_extra or len(markets) == 1:
-            for m in markets:
-                prices = json.loads(m["outcomePrices"]) if isinstance(m.get("outcomePrices"), str) else m.get("outcomePrices", [])
-                if not prices:
-                    continue
-                q = m.get("groupItemTitle") or m.get("question", "")
-                vol = round(float(m.get("volume", 0) or 0), 0)
-                result["extras"][q] = {"prob": round(float(prices[0]) * 100, 1), "vol": vol}
-            continue
+            prob = round(float(prices[0]) * 100, 1)
+            vol = round(float(m.get("volume", 0) or 0), 0)
+            label = (m.get("groupItemTitle") or m.get("question") or "").strip()
+            q_text = (m.get("question") or label).strip()
+            combined_l = f"{ev_title_l} {label.lower()} {q_text.lower()}"
 
-        # 3. 标准胜平负（1X2）
-        if 2 <= len(markets) <= 5 and not result["1x2"]:
-            for m in markets:
-                prices = json.loads(m["outcomePrices"]) if isinstance(m.get("outcomePrices"), str) else m.get("outcomePrices", [])
-                tokens = json.loads(m["clobTokenIds"]) if isinstance(m.get("clobTokenIds"), str) else m.get("clobTokenIds", [])
-                if not prices or not tokens:
-                    continue
-                name = m.get("groupItemTitle") or m.get("question", "")
-                if "draw" in name.lower() or "tie" in name.lower():
-                    name = "平局"
-                ob = get_orderbook_strength(str(tokens[0]))
-                result["1x2"][name] = {
-                    "prob": round(float(prices[0]) * 100, 1),
-                    "vol": round(float(m.get("volume", 0) or 0), 0),
-                    "bid": ob["bid_usd"],
-                    "obi": ob["obi"],
-                }
+            # 1. 准确比分（兼容 "1 - 1" 与 "1-1"）
+            sc_m = re.search(r"\b(\d+)\s*-\s*(\d+)\b", label)
+            if "exact score" in ev_title_l or "correct score" in ev_title_l or sc_m or "any other score" in label.lower():
+                sc_name = f"{sc_m.group(1)}:{sc_m.group(2)}" if sc_m else ("其它比分" if "other" in label.lower() else label)
+                result["scores"][sc_name] = {"prob": prob, "vol": vol}
+                continue
+
+            # 2. 大小球（Over / Under / O/U / Total Goals）
+            if any(k in combined_l for k in ["o/u", "over/under", "total goals", "over ", "under "]) and not any(k in combined_l for k in ["corner", "card"]):
+                short = re.sub(r"(?i)will there be |goals scored.*|\?", "", label).strip()
+                result["totals"][short] = {"prob": prob, "vol": vol}
+                continue
+
+            # 3. 让球盘（Spread / Handicap / -1.5 / +1.5）
+            if any(k in combined_l for k in ["spread", "handicap"]) or re.search(r"[+-]\d+\.5", label):
+                short = re.sub(r"(?i)spread:\s*", "", label).strip()
+                result["spreads"][short] = {"prob": prob, "vol": vol}
+                continue
+
+            # 4. 跳过角球/红黄牌/半场/双方进球等其他细项，保留标准胜平负（1X2）
+            if any(k in combined_l for k in ["halftime", "half-time", "1st half", "corner", "card", "both teams", "btts", "clean sheet"]):
+                continue
+
+            if len(result["1x2"]) < 3 and tokens:
+                name = "平局" if ("draw" in label.lower() or "tie" in label.lower()) else label
+                if name not in result["1x2"]:
+                    ob = get_orderbook_strength(str(tokens[0]))
+                    result["1x2"][name] = {"prob": prob, "vol": vol, "bid": ob["bid_usd"], "obi": ob["obi"]}
 
     result["total_vol"] = round(result["total_vol"], 0)
     return result
@@ -370,7 +363,7 @@ def fmt_num_diff(cur: float, prev: float | None, unit: str = "", precision: int 
     return f'{base} <span style="color:{color};font-size:11px;">({d_str})</span>'
 
 
-# ================= AI 分析 =================
+# ================= AI 分析（自动轮询可用模型，修复 404） =================
 def build_rule_analysis(item: dict) -> str:
     notes = []
     jc, prev, pm = item["jc"], item["prev"], item["pm"]
@@ -401,37 +394,46 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
 
     brief_list = []
     for it in items[:15]:
-        jc = it["jc"]
+        jc, pm = it["jc"], it["pm"]
+        pm_sc_top = sorted(pm["scores"].items(), key=lambda x: x[1]["vol"], reverse=True)[:3] if (pm and pm["scores"]) else None
         brief_list.append({
             "key": jc["key"],
             "match": f"[{jc['match_num']}]{jc['league']} {jc['home']} vs {jc['away']}",
             "had": jc["had"], "prev_had": it["prev"].get("had"),
             "hhad": f"({jc['goal_line']}){jc['hhad']}",
             "bf_top": it["bf_top"][:3], "bf_drops": it["bf_drops"][:2],
-            "pm_1x2": it["pm"]["1x2"] if it["pm"] else None,
-            "pm_scores_top": sorted(it["pm"]["scores"].items(), key=lambda x: x[1], reverse=True)[:3] if (it["pm"] and it["pm"]["scores"]) else None,
+            "pm_1x2": pm["1x2"] if pm else None,
+            "pm_scores_by_vol": pm_sc_top,
+            "pm_totals": list(pm["totals"].items())[:3] if (pm and pm["totals"]) else None,
+            "pm_spreads": list(pm["spreads"].items())[:3] if (pm and pm["spreads"]) else None,
         })
 
     prompt = (
         "你是足球盘口与预测市场量化分析师。请根据每场比赛的竞彩水位变化（胜平负/让球/比分）"
-        "以及 Polymarket 预测市场支持力度，为每场比赛输出 1 段简明中文分析（50~80字），包含异动解读、赛果倾向与风险点。\n"
-        "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}。\n"
+        "以及 Polymarket 预测市场支持力度与比分买量分布，为每场比赛输出 1 段简明中文分析（50~80字），包含异动解读、赛果倾向与风险点。\n"
+        "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 标记。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
     )
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
-    try:
-        resp = requests.post(
-            url,
-            json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}},
-            timeout=35,
-        )
-        if resp.status_code != 200:
-            return {}, f"Gemini 报错 HTTP {resp.status_code}（已自动降级规则分析）"
-        text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-        return json.loads(text), "Gemini 2.5 Flash AI 实时分析"
-    except Exception as e:
-        return {}, f"Gemini 异常降级（{type(e).__name__}）"
+    candidate_models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
+    last_err = ""
+    for model_name in candidate_models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
+        try:
+            resp = requests.post(
+                url,
+                json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}},
+                timeout=35,
+            )
+            if resp.status_code == 200:
+                text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                text = re.sub(r"^```json\s*|\s*```$", "", text.strip())
+                return json.loads(text), f"{model_name} AI 实时分析"
+            last_err = f"HTTP {resp.status_code}"
+        except Exception as e:
+            last_err = type(e).__name__
+
+    return {}, f"Gemini 不可用({last_err})，已降级规则分析"
 
 
 # ================= 主流程 =================
@@ -494,12 +496,13 @@ def main():
             for k, v in it["bf_top"][:5]
         ) if it["bf_top"] else "暂未获取"
 
-        # 渲染 Polymarket 全玩法区块
         if pm:
             prev_pm = prev.get("pm") or {}
             pm_parts = [
                 f"<div style='font-size:12px;color:#334155;margin:8px 0 4px;'><strong>Polymarket 全玩法支持力度</strong>（总成交：${fmt_num_diff(pm['total_vol'], prev_pm.get('total_vol'), '', 0)}）</div>"
             ]
+
+            # 1. 胜平负表
             if pm["1x2"]:
                 prev_1x2 = prev_pm.get("1x2", {})
                 rows = []
@@ -526,17 +529,36 @@ def main():
                   {''.join(rows)}
                 </table>""")
 
+            # 2. 让球盘（按买量从高到低）
+            if pm["spreads"]:
+                prev_sp = prev_pm.get("spreads", {})
+                top_sp = sorted(pm["spreads"].items(), key=lambda x: x[1]["vol"], reverse=True)[:4]
+                sp_line = " | ".join(
+                    f"{k} (${v['vol']:,.0f}, {fmt_num_diff(v['prob'], prev_sp.get(k, {}).get('prob') if isinstance(prev_sp.get(k), dict) else None, '%', 1)})"
+                    for k, v in top_sp
+                )
+                pm_parts.append(f"<div style='font-size:12px;margin-top:6px;color:#1e293b;'><strong>⚖️ PM让球盘(按买量)：</strong>{sp_line}</div>")
+
+            # 3. 大小球（按买量从高到低）
+            if pm["totals"]:
+                prev_tot = prev_pm.get("totals", {})
+                top_tot = sorted(pm["totals"].items(), key=lambda x: x[1]["vol"], reverse=True)[:4]
+                tot_line = " | ".join(
+                    f"{k} (${v['vol']:,.0f}, {fmt_num_diff(v['prob'], prev_tot.get(k, {}).get('prob') if isinstance(prev_tot.get(k), dict) else None, '%', 1)})"
+                    for k, v in top_tot
+                )
+                pm_parts.append(f"<div style='font-size:12px;margin-top:4px;color:#1e293b;'><strong>⚽ PM大小球(按买量)：</strong>{tot_line}</div>")
+
+            # 4. 比分买量分布（严格按成交额从高到低排列）
             if pm["scores"]:
                 prev_sc = prev_pm.get("scores", {})
-                top_pm_sc = sorted(pm["scores"].items(), key=lambda x: x[1], reverse=True)[:5]
-                sc_line = " | ".join(f"{s} {fmt_num_diff(p, prev_sc.get(s), '%', 1)}" for s, p in top_pm_sc)
-                pm_parts.append(f"<div style='font-size:12px;margin-top:6px;color:#0f172a;'><strong>🎯 PM热门比分 Top5：</strong>{sc_line}</div>")
-
-            if pm["extras"]:
-                prev_ex = prev_pm.get("extras", {})
-                top_ex = sorted(pm["extras"].items(), key=lambda x: x[1]["vol"], reverse=True)[:4]
-                ex_lines = " | ".join(f"{k}: {fmt_num_diff(v['prob'], prev_ex.get(k, {}).get('prob'), '%', 1)}" for k, v in top_ex)
-                pm_parts.append(f"<div style='font-size:12px;margin-top:4px;color:#334155;'><strong>📊 PM其他盘口(大小球/让球等)：</strong>{ex_lines}</div>")
+                top_pm_sc = sorted(pm["scores"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:6]
+                sc_items = []
+                for s, v in top_pm_sc:
+                    p_obj = prev_sc.get(s)
+                    p_vol = p_obj.get("vol") if isinstance(p_obj, dict) else None
+                    sc_items.append(f"<strong>{s}</strong> ${fmt_num_diff(v['vol'], p_vol, '', 0)}({v['prob']}%)")
+                pm_parts.append(f"<div style='font-size:12px;margin-top:4px;color:#0f172a;'><strong>🎯 PM比分买量分布(高→低)：</strong>{' | '.join(sc_items)}</div>")
 
             pm_html = "".join(pm_parts)
             badge = '<span style="background:#dcfce7;color:#166534;font-size:11px;padding:2px 6px;border-radius:4px;margin-left:6px;">已匹配 Polymarket</span>'
