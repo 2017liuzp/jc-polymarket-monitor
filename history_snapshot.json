@@ -1,5 +1,5 @@
 {
-  "_updated_at": "2026-12-04 13:12",
+  "_updated_at": "2026-12-04 13:31",
   "matches": {
     "东京FC_川崎前锋": {
       "init": {
@@ -113,357 +113,30 @@
           "负其它": 70.0
         },
         "pm": {
-          "total_vol": 6149.0,
+          "total_vol": 1450.0,
           "1x2": {
             "FC Tōkyō": {
               "prob": 58.5,
               "vol": 589.0,
-              "bid": 10110.0,
-              "obi": -0.34
+              "bid": 12869.0,
+              "obi": -0.26
             },
             "平局": {
               "prob": 22.5,
               "vol": 192.0,
-              "bid": 6349.0,
-              "obi": -0.03
+              "bid": 6407.0,
+              "obi": -0.1
             },
             "Kawasaki Frontale": {
               "prob": 20.5,
-              "vol": 550.0,
-              "bid": 4127.0,
-              "obi": -0.31
+              "vol": 669.0,
+              "bid": 3433.0,
+              "obi": -0.47
             }
           },
-          "totals": {
-            "O/U 0.5": {
-              "prob": 96.5,
-              "vol": 37.0
-            },
-            "O/U 1.5": {
-              "prob": 85.5,
-              "vol": 144.0
-            },
-            "O/U 2.5": {
-              "prob": 64.5,
-              "vol": 53.0
-            },
-            "O/U 3.5": {
-              "prob": 42.5,
-              "vol": 772.0
-            },
-            "O/U 4.5": {
-              "prob": 24.5,
-              "vol": 193.0
-            },
-            "O/U 5.5": {
-              "prob": 11.5,
-              "vol": 2.0
-            },
-            "O/U 6.5": {
-              "prob": 5.0,
-              "vol": 0.0
-            },
-            "O/U 7.5": {
-              "prob": 1.9,
-              "vol": 0.0
-            },
-            "O/U 8.5": {
-              "prob": 0.8,
-              "vol": 0.0
-            },
-            "1st Half O/U 0.5": {
-              "prob": 76.0,
-              "vol": 20.0
-            },
-            "1st Half O/U 1.5": {
-              "prob": 43.5,
-              "vol": 24.0
-            },
-            "1st Half O/U 2.5": {
-              "prob": 18.0,
-              "vol": 0.0
-            },
-            "1st Half O/U 3.5": {
-              "prob": 7.0,
-              "vol": 0.0
-            },
-            "1st Half O/U 4.5": {
-              "prob": 4.0,
-              "vol": 0.0
-            },
-            "FC Tōkyō O/U 0.5": {
-              "prob": 85.5,
-              "vol": 0.0
-            },
-            "FC Tōkyō O/U 1.5": {
-              "prob": 63.0,
-              "vol": 0.0
-            },
-            "FC Tōkyō O/U 2.5": {
-              "prob": 36.0,
-              "vol": 5.0
-            },
-            "FC Tōkyō O/U 3.5": {
-              "prob": 20.0,
-              "vol": 0.0
-            },
-            "FC Tōkyō O/U 4.5": {
-              "prob": 10.0,
-              "vol": 0.0
-            },
-            "FC Tōkyō O/U 5.5": {
-              "prob": 5.5,
-              "vol": 0.0
-            },
-            "Kawasaki Frontale O/U 0.5": {
-              "prob": 70.0,
-              "vol": 0.0
-            },
-            "Kawasaki Frontale O/U 1.5": {
-              "prob": 33.5,
-              "vol": 0.0
-            },
-            "Kawasaki Frontale O/U 2.5": {
-              "prob": 16.0,
-              "vol": 0.0
-            },
-            "Kawasaki Frontale O/U 3.5": {
-              "prob": 6.0,
-              "vol": 0.0
-            },
-            "Kawasaki Frontale O/U 4.5": {
-              "prob": 4.5,
-              "vol": 0.0
-            },
-            "Kawasaki Frontale O/U 5.5": {
-              "prob": 4.5,
-              "vol": 0.0
-            },
-            "FC Tōkyō 1st Half O/U 0.5": {
-              "prob": 61.0,
-              "vol": 16.0
-            },
-            "FC Tōkyō 1st Half O/U 1.5": {
-              "prob": 27.5,
-              "vol": 0.0
-            },
-            "FC Tōkyō 1st Half O/U 2.5": {
-              "prob": 11.0,
-              "vol": 0.0
-            },
-            "FC Tōkyō 1st Half O/U 3.5": {
-              "prob": 5.0,
-              "vol": 0.0
-            },
-            "Kawasaki Frontale 1st Half O/U 0.5": {
-              "prob": 40.5,
-              "vol": 0.0
-            },
-            "Kawasaki Frontale 1st Half O/U 1.5": {
-              "prob": 14.0,
-              "vol": 0.0
-            },
-            "Kawasaki Frontale 1st Half O/U 2.5": {
-              "prob": 5.0,
-              "vol": 0.0
-            },
-            "Kawasaki Frontale 1st Half O/U 3.5": {
-              "prob": 4.5,
-              "vol": 0.0
-            }
-          },
-          "spreads": {
-            "FC Tōkyō (-1.5)": {
-              "prob": 35.5,
-              "vol": 20.0
-            },
-            "Kawasaki Frontale (-1.5)": {
-              "prob": 7.5,
-              "vol": 89.0
-            },
-            "FC Tōkyō (-2.5)": {
-              "prob": 18.5,
-              "vol": 10.0
-            },
-            "Kawasaki Frontale (-2.5)": {
-              "prob": 2.4,
-              "vol": 10.0
-            },
-            "FC Tōkyō (-3.5)": {
-              "prob": 7.5,
-              "vol": 58.0
-            },
-            "Kawasaki Frontale (-3.5)": {
-              "prob": 0.6,
-              "vol": 0.0
-            },
-            "FC Tōkyō (-4.5)": {
-              "prob": 4.0,
-              "vol": 0.0
-            },
-            "Kawasaki Frontale (-4.5)": {
-              "prob": 2.6,
-              "vol": 0.0
-            },
-            "FC Tōkyō (-5.5)": {
-              "prob": 2.9,
-              "vol": 0.0
-            },
-            "Kawasaki Frontale (-5.5)": {
-              "prob": 2.5,
-              "vol": 0.0
-            }
-          },
-          "scores": {
-            "0:0": {
-              "prob": 3.9,
-              "vol": 0.0
-            },
-            "0:1": {
-              "prob": 4.0,
-              "vol": 1112.0
-            },
-            "1:0": {
-              "prob": 7.5,
-              "vol": 29.0
-            },
-            "0:2": {
-              "prob": 2.4,
-              "vol": 160.0
-            },
-            "1:1": {
-              "prob": 9.5,
-              "vol": 78.0
-            },
-            "2:0": {
-              "prob": 8.5,
-              "vol": 31.0
-            },
-            "0:3": {
-              "prob": 1.1,
-              "vol": 0.0
-            },
-            "1:2": {
-              "prob": 5.5,
-              "vol": 49.0
-            },
-            "2:1": {
-              "prob": 10.5,
-              "vol": 292.0
-            },
-            "3:0": {
-              "prob": 5.7,
-              "vol": 31.0
-            },
-            "0:4": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "1:3": {
-              "prob": 2.1,
-              "vol": 287.0
-            },
-            "2:2": {
-              "prob": 6.5,
-              "vol": 402.0
-            },
-            "3:1": {
-              "prob": 7.5,
-              "vol": 31.0
-            },
-            "4:0": {
-              "prob": 1.7,
-              "vol": 0.0
-            },
-            "0:5": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "1:4": {
-              "prob": 0.5,
-              "vol": 0.0
-            },
-            "2:3": {
-              "prob": 2.3,
-              "vol": 420.0
-            },
-            "3:2": {
-              "prob": 4.4,
-              "vol": 247.0
-            },
-            "4:1": {
-              "prob": 2.0,
-              "vol": 0.0
-            },
-            "5:0": {
-              "prob": 1.3,
-              "vol": 0.0
-            },
-            "1:5": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "2:4": {
-              "prob": 0.5,
-              "vol": 0.0
-            },
-            "3:3": {
-              "prob": 1.7,
-              "vol": 0.0
-            },
-            "4:2": {
-              "prob": 1.2,
-              "vol": 0.0
-            },
-            "5:1": {
-              "prob": 0.9,
-              "vol": 0.0
-            },
-            "2:5": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "3:4": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "4:3": {
-              "prob": 0.7,
-              "vol": 0.0
-            },
-            "5:2": {
-              "prob": 1.1,
-              "vol": 0.0
-            },
-            "3:5": {
-              "prob": 0.5,
-              "vol": 0.0
-            },
-            "4:4": {
-              "prob": 0.3,
-              "vol": 0.0
-            },
-            "5:3": {
-              "prob": 2.7,
-              "vol": 0.0
-            },
-            "4:5": {
-              "prob": 2.6,
-              "vol": 0.0
-            },
-            "5:4": {
-              "prob": 0.5,
-              "vol": 0.0
-            },
-            "5:5": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "其它比分": {
-              "prob": 3.6,
-              "vol": 0.0
-            }
-          }
+          "totals": {},
+          "spreads": {},
+          "scores": {}
         }
       },
       "init_time": ""
@@ -735,160 +408,30 @@
           "负其它": 125.0
         },
         "pm": {
-          "total_vol": 5251.0,
-          "1x2": {},
+          "total_vol": 1116.0,
+          "1x2": {
+            "DSC Arminia Bielefeld": {
+              "prob": 52.5,
+              "vol": 1086.0,
+              "bid": 4325.0,
+              "obi": -0.51
+            },
+            "平局": {
+              "prob": 24.5,
+              "vol": 3.0,
+              "bid": 3383.0,
+              "obi": 0.18
+            },
+            "SG Dynamo Dresden": {
+              "prob": 22.5,
+              "vol": 27.0,
+              "bid": 2602.0,
+              "obi": -0.11
+            }
+          },
           "totals": {},
           "spreads": {},
-          "scores": {
-            "0:0": {
-              "prob": 6.5,
-              "vol": 0.0
-            },
-            "0:1": {
-              "prob": 5.5,
-              "vol": 20.0
-            },
-            "1:0": {
-              "prob": 10.0,
-              "vol": 13.0
-            },
-            "0:2": {
-              "prob": 3.0,
-              "vol": 5.0
-            },
-            "1:1": {
-              "prob": 11.5,
-              "vol": 0.0
-            },
-            "2:0": {
-              "prob": 8.5,
-              "vol": 12.0
-            },
-            "0:3": {
-              "prob": 1.1,
-              "vol": 0.0
-            },
-            "1:2": {
-              "prob": 6.0,
-              "vol": 0.0
-            },
-            "2:1": {
-              "prob": 10.5,
-              "vol": 17.0
-            },
-            "3:0": {
-              "prob": 5.0,
-              "vol": 0.0
-            },
-            "0:4": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "1:3": {
-              "prob": 2.0,
-              "vol": 0.0
-            },
-            "2:2": {
-              "prob": 6.0,
-              "vol": 0.0
-            },
-            "3:1": {
-              "prob": 5.5,
-              "vol": 0.0
-            },
-            "4:0": {
-              "prob": 1.2,
-              "vol": 0.0
-            },
-            "0:5": {
-              "prob": 3.0,
-              "vol": 0.0
-            },
-            "1:4": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "2:3": {
-              "prob": 1.9,
-              "vol": 0.0
-            },
-            "3:2": {
-              "prob": 3.2,
-              "vol": 5156.0
-            },
-            "4:1": {
-              "prob": 1.4,
-              "vol": 0.0
-            },
-            "5:0": {
-              "prob": 2.9,
-              "vol": 0.0
-            },
-            "1:5": {
-              "prob": 3.0,
-              "vol": 0.0
-            },
-            "2:4": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "3:3": {
-              "prob": 1.1,
-              "vol": 0.0
-            },
-            "4:2": {
-              "prob": 0.9,
-              "vol": 0.0
-            },
-            "5:1": {
-              "prob": 1.0,
-              "vol": 0.0
-            },
-            "2:5": {
-              "prob": 3.0,
-              "vol": 0.0
-            },
-            "3:4": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "4:3": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "5:2": {
-              "prob": 2.8,
-              "vol": 0.0
-            },
-            "3:5": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "4:4": {
-              "prob": 0.2,
-              "vol": 0.0
-            },
-            "5:3": {
-              "prob": 2.6,
-              "vol": 0.0
-            },
-            "4:5": {
-              "prob": 0.1,
-              "vol": 28.0
-            },
-            "5:4": {
-              "prob": 0.2,
-              "vol": 0.0
-            },
-            "5:5": {
-              "prob": 0.1,
-              "vol": 0.0
-            },
-            "其它比分": {
-              "prob": 3.5,
-              "vol": 0.0
-            }
-          }
+          "scores": {}
         }
       },
       "init_time": ""
@@ -1176,175 +719,29 @@
           "负其它": 9.5
         },
         "pm": {
-          "total_vol": 6557.0,
+          "total_vol": 3065.0,
           "1x2": {
             "Molde FK": {
               "prob": 28.5,
               "vol": 46.0,
-              "bid": 1202.0,
-              "obi": -0.49
+              "bid": 1085.0,
+              "obi": -0.51
             },
             "平局": {
               "prob": 20.0,
-              "vol": 122.0,
-              "bid": 2547.0,
-              "obi": 0.21
+              "vol": 131.0,
+              "bid": 2461.0,
+              "obi": 0.19
             },
             "Viking FK": {
               "prob": 52.5,
               "vol": 2887.0,
-              "bid": 3548.0,
-              "obi": -0.38
+              "bid": 3737.0,
+              "obi": -0.31
             }
           },
-          "totals": {
-            "O/U 0.5": {
-              "prob": 98.4,
-              "vol": 0.0
-            },
-            "O/U 1.5": {
-              "prob": 92.5,
-              "vol": 0.0
-            },
-            "O/U 2.5": {
-              "prob": 80.5,
-              "vol": 0.0
-            },
-            "O/U 3.5": {
-              "prob": 61.5,
-              "vol": 12.0
-            },
-            "O/U 4.5": {
-              "prob": 42.5,
-              "vol": 200.0
-            },
-            "O/U 5.5": {
-              "prob": 25.5,
-              "vol": 78.0
-            },
-            "O/U 6.5": {
-              "prob": 13.5,
-              "vol": 100.0
-            },
-            "O/U 7.5": {
-              "prob": 6.5,
-              "vol": 210.0
-            },
-            "O/U 8.5": {
-              "prob": 2.8,
-              "vol": 0.0
-            },
-            "1st Half O/U 0.5": {
-              "prob": 85.5,
-              "vol": 14.0
-            },
-            "1st Half O/U 1.5": {
-              "prob": 56.5,
-              "vol": 1183.0
-            },
-            "1st Half O/U 2.5": {
-              "prob": 30.5,
-              "vol": 0.0
-            },
-            "1st Half O/U 3.5": {
-              "prob": 15.0,
-              "vol": 0.0
-            },
-            "1st Half O/U 4.5": {
-              "prob": 6.0,
-              "vol": 0.0
-            },
-            "Molde FK O/U 0.5": {
-              "prob": 80.0,
-              "vol": 0.0
-            },
-            "Molde FK O/U 1.5": {
-              "prob": 53.5,
-              "vol": 0.0
-            },
-            "Molde FK O/U 2.5": {
-              "prob": 27.5,
-              "vol": 0.0
-            },
-            "Molde FK O/U 3.5": {
-              "prob": 12.0,
-              "vol": 0.0
-            },
-            "Molde FK O/U 4.5": {
-              "prob": 6.0,
-              "vol": 0.0
-            },
-            "Molde FK O/U 5.5": {
-              "prob": 5.0,
-              "vol": 0.0
-            },
-            "Viking FK O/U 0.5": {
-              "prob": 91.0,
-              "vol": 0.0
-            },
-            "Viking FK O/U 1.5": {
-              "prob": 70.5,
-              "vol": 0.0
-            },
-            "Viking FK O/U 2.5": {
-              "prob": 44.5,
-              "vol": 0.0
-            },
-            "Viking FK O/U 3.5": {
-              "prob": 24.5,
-              "vol": 0.0
-            },
-            "Viking FK O/U 4.5": {
-              "prob": 14.5,
-              "vol": 0.0
-            },
-            "Viking FK O/U 5.5": {
-              "prob": 6.0,
-              "vol": 0.0
-            }
-          },
-          "spreads": {
-            "Molde FK (-1.5)": {
-              "prob": 13.5,
-              "vol": 0.0
-            },
-            "Viking FK (-1.5)": {
-              "prob": 32.5,
-              "vol": 183.0
-            },
-            "Molde FK (-2.5)": {
-              "prob": 5.5,
-              "vol": 0.0
-            },
-            "Viking FK (-2.5)": {
-              "prob": 18.5,
-              "vol": 429.0
-            },
-            "Molde FK (-3.5)": {
-              "prob": 2.3,
-              "vol": 0.0
-            },
-            "Viking FK (-3.5)": {
-              "prob": 8.5,
-              "vol": 289.0
-            },
-            "Molde FK (-4.5)": {
-              "prob": 3.0,
-              "vol": 0.0
-            },
-            "Viking FK (-4.5)": {
-              "prob": 4.0,
-              "vol": 0.0
-            },
-            "Molde FK (-5.5)": {
-              "prob": 3.0,
-              "vol": 0.0
-            },
-            "Viking FK (-5.5)": {
-              "prob": 3.0,
-              "vol": 0.0
-            }
-          },
+          "totals": {},
+          "spreads": {},
           "scores": {}
         }
       },
@@ -1462,188 +859,29 @@
           "负其它": 30.0
         },
         "pm": {
-          "total_vol": 5874.0,
-          "1x2": {},
-          "totals": {
-            "O/U 0.5": {
-              "prob": 95.7,
-              "vol": 0.0
+          "total_vol": 225.0,
+          "1x2": {
+            "Telstar 1963": {
+              "prob": 30.5,
+              "vol": 5.0,
+              "bid": 3628.0,
+              "obi": -0.36
             },
-            "O/U 1.5": {
-              "prob": 83.5,
-              "vol": 52.0
+            "平局": {
+              "prob": 24.5,
+              "vol": 33.0,
+              "bid": 6514.0,
+              "obi": 0.35
             },
-            "O/U 2.5": {
-              "prob": 62.5,
-              "vol": 135.0
-            },
-            "O/U 3.5": {
-              "prob": 39.0,
-              "vol": 5634.0
-            },
-            "O/U 4.5": {
-              "prob": 22.5,
-              "vol": 0.0
-            },
-            "O/U 5.5": {
-              "prob": 10.0,
-              "vol": 0.0
-            },
-            "O/U 6.5": {
-              "prob": 4.0,
-              "vol": 0.0
-            },
-            "O/U 7.5": {
-              "prob": 1.6,
-              "vol": 0.0
-            },
-            "O/U 8.5": {
-              "prob": 0.7,
-              "vol": 0.0
-            },
-            "1st Half O/U 0.5": {
-              "prob": 76.5,
-              "vol": 17.0
-            },
-            "1st Half O/U 1.5": {
-              "prob": 40.5,
-              "vol": 0.0
-            },
-            "1st Half O/U 2.5": {
-              "prob": 18.0,
-              "vol": 0.0
-            },
-            "1st Half O/U 3.5": {
-              "prob": 5.5,
-              "vol": 0.0
-            },
-            "1st Half O/U 4.5": {
-              "prob": 33.0,
-              "vol": 0.0
-            },
-            "Telstar 1963 O/U 0.5": {
-              "prob": 76.0,
-              "vol": 0.0
-            },
-            "Telstar 1963 O/U 1.5": {
-              "prob": 42.5,
-              "vol": 0.0
-            },
-            "Telstar 1963 O/U 2.5": {
-              "prob": 46.0,
-              "vol": 0.0
-            },
-            "Telstar 1963 O/U 3.5": {
-              "prob": 47.0,
-              "vol": 0.0
-            },
-            "Telstar 1963 O/U 4.5": {
-              "prob": 48.5,
-              "vol": 0.0
-            },
-            "Telstar 1963 O/U 5.5": {
-              "prob": 48.5,
-              "vol": 0.0
-            },
-            "FC Groningen O/U 0.5": {
-              "prob": 53.0,
-              "vol": 0.0
-            },
-            "FC Groningen O/U 1.5": {
-              "prob": 52.5,
-              "vol": 0.0
-            },
-            "FC Groningen O/U 2.5": {
-              "prob": 26.0,
-              "vol": 0.0
-            },
-            "FC Groningen O/U 3.5": {
-              "prob": 50.0,
-              "vol": 0.0
-            },
-            "FC Groningen O/U 4.5": {
-              "prob": 48.5,
-              "vol": 0.0
-            },
-            "FC Groningen O/U 5.5": {
-              "prob": 48.5,
-              "vol": 0.0
-            },
-            "Telstar 1963 1st Half O/U 0.5": {
-              "prob": 47.5,
-              "vol": 0.0
-            },
-            "Telstar 1963 1st Half O/U 1.5": {
-              "prob": 39.0,
-              "vol": 0.0
-            },
-            "Telstar 1963 1st Half O/U 2.5": {
-              "prob": 45.0,
-              "vol": 0.0
-            },
-            "Telstar 1963 1st Half O/U 3.5": {
-              "prob": 46.0,
-              "vol": 0.0
-            },
-            "FC Groningen 1st Half O/U 0.5": {
-              "prob": 54.0,
-              "vol": 0.0
-            },
-            "FC Groningen 1st Half O/U 1.5": {
-              "prob": 18.5,
-              "vol": 0.0
-            },
-            "FC Groningen 1st Half O/U 2.5": {
-              "prob": 45.0,
-              "vol": 0.0
-            },
-            "FC Groningen 1st Half O/U 3.5": {
-              "prob": 46.0,
-              "vol": 0.0
+            "FC Groningen": {
+              "prob": 44.5,
+              "vol": 187.0,
+              "bid": 6919.0,
+              "obi": -0.23
             }
           },
-          "spreads": {
-            "Telstar 1963 (-1.5)": {
-              "prob": 15.5,
-              "vol": 0.0
-            },
-            "FC Groningen (-1.5)": {
-              "prob": 23.5,
-              "vol": 0.0
-            },
-            "Telstar 1963 (-2.5)": {
-              "prob": 5.5,
-              "vol": 0.0
-            },
-            "FC Groningen (-2.5)": {
-              "prob": 10.0,
-              "vol": 0.0
-            },
-            "Telstar 1963 (-3.5)": {
-              "prob": 47.5,
-              "vol": 0.0
-            },
-            "FC Groningen (-3.5)": {
-              "prob": 48.0,
-              "vol": 0.0
-            },
-            "Telstar 1963 (-4.5)": {
-              "prob": 47.5,
-              "vol": 0.0
-            },
-            "FC Groningen (-4.5)": {
-              "prob": 47.5,
-              "vol": 0.0
-            },
-            "Telstar 1963 (-5.5)": {
-              "prob": 34.0,
-              "vol": 0.0
-            },
-            "FC Groningen (-5.5)": {
-              "prob": 34.0,
-              "vol": 0.0
-            }
-          },
+          "totals": {},
+          "spreads": {},
           "scores": {}
         }
       },
@@ -1760,7 +998,32 @@
           "2:5": 50.0,
           "负其它": 18.0
         },
-        "pm": null
+        "pm": {
+          "total_vol": 46.0,
+          "1x2": {
+            "TOP Oss": {
+              "prob": 20.5,
+              "vol": 23.0,
+              "bid": 224.0,
+              "obi": -0.64
+            },
+            "平局": {
+              "prob": 20.5,
+              "vol": 0.0,
+              "bid": 227.0,
+              "obi": -0.25
+            },
+            "Almere City FC": {
+              "prob": 58.5,
+              "vol": 23.0,
+              "bid": 840.0,
+              "obi": -0.38
+            }
+          },
+          "totals": {},
+          "spreads": {},
+          "scores": {}
+        }
       },
       "init_time": ""
     },
@@ -2241,25 +1504,25 @@
             "FC Bayern München": {
               "prob": 85.5,
               "vol": 6133.0,
-              "bid": 102461.0,
+              "bid": 102791.0,
               "obi": -0.58
             },
             "平局": {
               "prob": 9.5,
               "vol": 2048.0,
-              "bid": 13400.0,
-              "obi": -0.23
+              "bid": 13079.0,
+              "obi": -0.24
             },
             "SC Paderborn 07": {
               "prob": 5.1,
               "vol": 38936.0,
-              "bid": 9183.0,
-              "obi": -0.12
+              "bid": 8861.0,
+              "obi": 0.05
             }
           },
           "totals": {
             "O/U 0.5": {
-              "prob": 98.8,
+              "prob": 98.7,
               "vol": 3206.0
             },
             "O/U 1.5": {
@@ -2319,7 +1582,7 @@
               "vol": 411.0
             },
             "FC Bayern München O/U 1.5": {
-              "prob": 85.5,
+              "prob": 86.0,
               "vol": 0.0
             },
             "FC Bayern München O/U 2.5": {
@@ -2327,11 +1590,11 @@
               "vol": 436.0
             },
             "FC Bayern München O/U 3.5": {
-              "prob": 46.0,
+              "prob": 45.5,
               "vol": 73.0
             },
             "FC Bayern München O/U 4.5": {
-              "prob": 26.0,
+              "prob": 25.5,
               "vol": 11.0
             },
             "FC Bayern München O/U 5.5": {
@@ -2395,7 +1658,7 @@
               "vol": 0.0
             },
             "2nd Half O/U 0.5": {
-              "prob": 91.5,
+              "prob": 89.0,
               "vol": 0.0
             },
             "2nd Half O/U 1.5": {
@@ -2411,7 +1674,7 @@
               "vol": 0.0
             },
             "2nd Half O/U 4.5": {
-              "prob": 10.5,
+              "prob": 11.5,
               "vol": 0.0
             }
           },
@@ -2539,7 +1802,7 @@
               "vol": 0.0
             },
             "5:0": {
-              "prob": 4.4,
+              "prob": 4.5,
               "vol": 0.0
             },
             "1:5": {
@@ -2603,7 +1866,7 @@
               "vol": 178.0
             },
             "其它比分": {
-              "prob": 13.4,
+              "prob": 13.3,
               "vol": 43040.0
             }
           }
@@ -3068,22 +2331,22 @@
           2.55
         ],
         "jqs": {
-          "0球": 15.0,
-          "1球": 5.6,
-          "2球": 3.8,
+          "0球": 13.5,
+          "1球": 5.4,
+          "2球": 3.7,
           "3球": 3.35,
           "4球": 5.05,
-          "5球": 8.2,
-          "6球": 13.0,
-          "7+球": 20.0
+          "5球": 9.0,
+          "6球": 14.0,
+          "7+球": 22.0
         },
         "bf": {
           "1:0": 14.0,
           "2:0": 26.0,
           "2:1": 13.0,
           "3:0": 80.0,
-          "3:1": 42.0,
-          "3:2": 40.0,
+          "3:1": 45.0,
+          "3:2": 45.0,
           "4:0": 300.0,
           "4:1": 125.0,
           "4:2": 125.0,
@@ -3091,71 +2354,71 @@
           "5:1": 550.0,
           "5:2": 450.0,
           "胜其它": 150.0,
-          "0:0": 15.0,
-          "1:1": 7.25,
+          "0:0": 13.5,
+          "1:1": 7.0,
           "2:2": 13.5,
           "3:3": 55.0,
           "平其它": 300.0,
-          "0:1": 7.5,
+          "0:1": 7.25,
           "0:2": 6.75,
           "1:2": 6.25,
-          "0:3": 10.5,
+          "0:3": 11.0,
           "1:3": 10.0,
           "2:3": 19.0,
-          "0:4": 24.0,
+          "0:4": 26.0,
           "1:4": 22.0,
           "2:4": 36.0,
-          "0:5": 60.0,
+          "0:5": 70.0,
           "1:5": 55.0,
           "2:5": 80.0,
-          "负其它": 35.0
+          "负其它": 40.0
         },
         "pm": {
-          "total_vol": 144701.0,
+          "total_vol": 145960.0,
           "1x2": {
             "Bologna FC 1909": {
               "prob": 18.5,
               "vol": 23544.0,
-              "bid": 19925.0,
-              "obi": -0.36
+              "bid": 20891.0,
+              "obi": -0.35
             },
             "平局": {
               "prob": 24.5,
               "vol": 1620.0,
-              "bid": 22581.0,
-              "obi": -0.16
+              "bid": 26264.0,
+              "obi": -0.09
             },
             "AS Roma": {
               "prob": 57.5,
-              "vol": 29193.0,
-              "bid": 49342.0,
-              "obi": -0.54
+              "vol": 29333.0,
+              "bid": 53297.0,
+              "obi": -0.52
             }
           },
           "totals": {
             "O/U 0.5": {
               "prob": 93.5,
-              "vol": 4557.0
+              "vol": 4584.0
             },
             "O/U 1.5": {
-              "prob": 76.5,
-              "vol": 225.0
+              "prob": 75.5,
+              "vol": 231.0
             },
             "O/U 2.5": {
               "prob": 51.5,
-              "vol": 5080.0
+              "vol": 5086.0
             },
             "O/U 3.5": {
-              "prob": 29.5,
-              "vol": 304.0
+              "prob": 28.5,
+              "vol": 310.0
             },
             "O/U 4.5": {
               "prob": 14.5,
-              "vol": 334.0
+              "vol": 345.0
             },
             "O/U 5.5": {
               "prob": 5.5,
-              "vol": 85.0
+              "vol": 93.0
             },
             "O/U 6.5": {
               "prob": 2.1,
@@ -3166,19 +2429,19 @@
               "vol": 251.0
             },
             "O/U 8.5": {
-              "prob": 0.4,
+              "prob": 0.2,
               "vol": 0.0
             },
             "1st Half O/U 0.5": {
-              "prob": 70.5,
+              "prob": 69.5,
               "vol": 5.0
             },
             "1st Half O/U 1.5": {
-              "prob": 34.0,
-              "vol": 5.0
+              "prob": 33.5,
+              "vol": 10.0
             },
             "1st Half O/U 2.5": {
-              "prob": 12.5,
+              "prob": 12.0,
               "vol": 0.0
             },
             "1st Half O/U 3.5": {
@@ -3218,7 +2481,7 @@
               "vol": 16.0
             },
             "AS Roma O/U 1.5": {
-              "prob": 53.5,
+              "prob": 52.5,
               "vol": 81.0
             },
             "AS Roma O/U 2.5": {
@@ -3234,15 +2497,15 @@
               "vol": 36.0
             },
             "AS Roma O/U 5.5": {
-              "prob": 3.5,
+              "prob": 3.8,
               "vol": 0.0
             },
             "Bologna FC 1909 1st Half O/U 0.5": {
-              "prob": 34.0,
+              "prob": 33.5,
               "vol": 0.0
             },
             "Bologna FC 1909 1st Half O/U 1.5": {
-              "prob": 9.5,
+              "prob": 8.5,
               "vol": 0.0
             },
             "Bologna FC 1909 1st Half O/U 2.5": {
@@ -3254,11 +2517,11 @@
               "vol": 0.0
             },
             "AS Roma 1st Half O/U 0.5": {
-              "prob": 54.0,
+              "prob": 53.5,
               "vol": 0.0
             },
             "AS Roma 1st Half O/U 1.5": {
-              "prob": 18.5,
+              "prob": 18.0,
               "vol": 0.0
             },
             "AS Roma 1st Half O/U 2.5": {
@@ -3270,15 +2533,15 @@
               "vol": 0.0
             },
             "2nd Half O/U 0.5": {
-              "prob": 79.5,
+              "prob": 77.5,
               "vol": 0.0
             },
             "2nd Half O/U 1.5": {
-              "prob": 50.0,
+              "prob": 49.0,
               "vol": 0.0
             },
             "2nd Half O/U 2.5": {
-              "prob": 23.5,
+              "prob": 22.5,
               "vol": 0.0
             },
             "2nd Half O/U 3.5": {
@@ -3300,7 +2563,7 @@
               "vol": 3681.0
             },
             "Bologna FC 1909 (-2.5)": {
-              "prob": 1.5,
+              "prob": 1.6,
               "vol": 12.0
             },
             "AS Roma (-2.5)": {
@@ -3316,7 +2579,7 @@
               "vol": 107.0
             },
             "Bologna FC 1909 (-4.5)": {
-              "prob": 1.8,
+              "prob": 1.4,
               "vol": 0.0
             },
             "AS Roma (-4.5)": {
@@ -3355,10 +2618,10 @@
             },
             "0:1": {
               "prob": 11.5,
-              "vol": 7309.0
+              "vol": 8275.0
             },
             "1:0": {
-              "prob": 5.6,
+              "prob": 5.7,
               "vol": 662.0
             },
             "0:2": {
@@ -3370,7 +2633,7 @@
               "vol": 38.0
             },
             "2:0": {
-              "prob": 2.6,
+              "prob": 2.5,
               "vol": 44.0
             },
             "0:3": {
@@ -3422,7 +2685,7 @@
               "vol": 5.0
             },
             "3:2": {
-              "prob": 1.5,
+              "prob": 1.4,
               "vol": 0.0
             },
             "4:1": {
@@ -3451,7 +2714,7 @@
             },
             "5:1": {
               "prob": 0.4,
-              "vol": 0.0
+              "vol": 22.0
             },
             "2:5": {
               "prob": 0.6,
@@ -3479,7 +2742,7 @@
             },
             "5:3": {
               "prob": 0.1,
-              "vol": 0.0
+              "vol": 28.0
             },
             "4:5": {
               "prob": 0.1,
@@ -4002,243 +3265,29 @@
           "负其它": 15.0
         },
         "pm": {
-          "total_vol": 105835.0,
+          "total_vol": 98798.0,
           "1x2": {
             "Toulouse FC": {
               "prob": 13.5,
               "vol": 1893.0,
-              "bid": 15305.0,
+              "bid": 15217.0,
               "obi": -0.15
             },
             "平局": {
               "prob": 18.5,
               "vol": 103.0,
-              "bid": 12090.0,
-              "obi": -0.22
+              "bid": 12371.0,
+              "obi": -0.21
             },
             "Paris Saint-Germain FC": {
               "prob": 67.5,
-              "vol": 10346.0,
-              "bid": 70073.0,
-              "obi": -0.24
+              "vol": 10371.0,
+              "bid": 71604.0,
+              "obi": -0.23
             }
           },
-          "totals": {
-            "O/U 0.5": {
-              "prob": 96.8,
-              "vol": 1636.0
-            },
-            "O/U 1.5": {
-              "prob": 86.5,
-              "vol": 1165.0
-            },
-            "O/U 2.5": {
-              "prob": 68.5,
-              "vol": 31.0
-            },
-            "O/U 3.5": {
-              "prob": 47.5,
-              "vol": 2849.0
-            },
-            "O/U 4.5": {
-              "prob": 27.5,
-              "vol": 110.0
-            },
-            "O/U 5.5": {
-              "prob": 14.5,
-              "vol": 350.0
-            },
-            "O/U 6.5": {
-              "prob": 6.5,
-              "vol": 0.0
-            },
-            "O/U 7.5": {
-              "prob": 2.5,
-              "vol": 0.0
-            },
-            "O/U 8.5": {
-              "prob": 0.9,
-              "vol": 0.0
-            },
-            "1st Half O/U 0.5": {
-              "prob": 79.5,
-              "vol": 161.0
-            },
-            "1st Half O/U 1.5": {
-              "prob": 46.5,
-              "vol": 36.0
-            },
-            "1st Half O/U 2.5": {
-              "prob": 21.0,
-              "vol": 23.0
-            },
-            "1st Half O/U 3.5": {
-              "prob": 7.0,
-              "vol": 0.0
-            },
-            "1st Half O/U 4.5": {
-              "prob": 4.0,
-              "vol": 0.0
-            },
-            "Toulouse FC O/U 0.5": {
-              "prob": 65.5,
-              "vol": 5.0
-            },
-            "Toulouse FC O/U 1.5": {
-              "prob": 29.0,
-              "vol": 8.0
-            },
-            "Toulouse FC O/U 2.5": {
-              "prob": 9.5,
-              "vol": 0.0
-            },
-            "Toulouse FC O/U 3.5": {
-              "prob": 4.0,
-              "vol": 0.0
-            },
-            "Toulouse FC O/U 4.5": {
-              "prob": 3.0,
-              "vol": 0.0
-            },
-            "Toulouse FC O/U 5.5": {
-              "prob": 3.0,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC O/U 0.5": {
-              "prob": 91.0,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC O/U 1.5": {
-              "prob": 71.0,
-              "vol": 93.0
-            },
-            "Paris Saint-Germain FC O/U 2.5": {
-              "prob": 44.5,
-              "vol": 127.0
-            },
-            "Paris Saint-Germain FC O/U 3.5": {
-              "prob": 24.0,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC O/U 4.5": {
-              "prob": 11.5,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC O/U 5.5": {
-              "prob": 6.0,
-              "vol": 0.0
-            },
-            "Toulouse FC 1st Half O/U 0.5": {
-              "prob": 39.5,
-              "vol": 16.0
-            },
-            "Toulouse FC 1st Half O/U 1.5": {
-              "prob": 12.0,
-              "vol": 0.0
-            },
-            "Toulouse FC 1st Half O/U 2.5": {
-              "prob": 5.0,
-              "vol": 0.0
-            },
-            "Toulouse FC 1st Half O/U 3.5": {
-              "prob": 4.5,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC 1st Half O/U 0.5": {
-              "prob": 66.5,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC 1st Half O/U 1.5": {
-              "prob": 30.5,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC 1st Half O/U 2.5": {
-              "prob": 14.0,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC 1st Half O/U 3.5": {
-              "prob": 6.5,
-              "vol": 0.0
-            },
-            "2nd Half O/U 0.5": {
-              "prob": 86.5,
-              "vol": 0.0
-            },
-            "2nd Half O/U 1.5": {
-              "prob": 59.5,
-              "vol": 0.0
-            },
-            "2nd Half O/U 2.5": {
-              "prob": 32.5,
-              "vol": 53.0
-            },
-            "2nd Half O/U 3.5": {
-              "prob": 15.0,
-              "vol": 0.0
-            },
-            "2nd Half O/U 4.5": {
-              "prob": 8.0,
-              "vol": 0.0
-            }
-          },
-          "spreads": {
-            "Toulouse FC (-1.5)": {
-              "prob": 4.5,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC (-1.5)": {
-              "prob": 45.5,
-              "vol": 204.0
-            },
-            "Toulouse FC (-2.5)": {
-              "prob": 1.4,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC (-2.5)": {
-              "prob": 26.5,
-              "vol": 36.0
-            },
-            "Toulouse FC (-3.5)": {
-              "prob": 0.7,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC (-3.5)": {
-              "prob": 12.5,
-              "vol": 0.0
-            },
-            "Toulouse FC (-4.5)": {
-              "prob": 2.9,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC (-4.5)": {
-              "prob": 7.5,
-              "vol": 0.0
-            },
-            "Toulouse FC (-5.5)": {
-              "prob": 2.9,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC (-5.5)": {
-              "prob": 3.5,
-              "vol": 0.0
-            },
-            "Toulouse FC 1st Half (-1.5)": {
-              "prob": 50.5,
-              "vol": 0.0
-            },
-            "Toulouse FC 1st Half (-2.5)": {
-              "prob": 49.5,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC 1st Half (-1.5)": {
-              "prob": 53.5,
-              "vol": 0.0
-            },
-            "Paris Saint-Germain FC 1st Half (-2.5)": {
-              "prob": 49.0,
-              "vol": 0.0
-            }
-          },
+          "totals": {},
+          "spreads": {},
           "scores": {
             "0:0": {
               "prob": 3.2,
@@ -4325,7 +3374,7 @@
               "vol": 0.0
             },
             "1:5": {
-              "prob": 1.2,
+              "prob": 1.5,
               "vol": 0.0
             },
             "2:4": {
@@ -4361,7 +3410,7 @@
               "vol": 0.0
             },
             "3:5": {
-              "prob": 0.6,
+              "prob": 0.7,
               "vol": 0.0
             },
             "4:4": {
@@ -4452,14 +3501,14 @@
       },
       "prev": {
         "had": [
-          3.16,
-          3.1,
-          2.0
+          3.02,
+          3.05,
+          2.08
         ],
         "hhad": [
-          1.6,
-          3.65,
-          4.15
+          1.56,
+          3.7,
+          4.4
         ],
         "jqs": {
           "0球": 12.5,
@@ -4504,7 +3553,32 @@
           "2:5": 150.0,
           "负其它": 55.0
         },
-        "pm": null
+        "pm": {
+          "total_vol": 941.0,
+          "1x2": {
+            "Sheffield United FC": {
+              "prob": 31.5,
+              "vol": 276.0,
+              "bid": 9973.0,
+              "obi": -0.08
+            },
+            "平局": {
+              "prob": 28.5,
+              "vol": 27.0,
+              "bid": 11933.0,
+              "obi": -0.05
+            },
+            "West Ham United FC": {
+              "prob": 41.5,
+              "vol": 639.0,
+              "bid": 7431.0,
+              "obi": -0.53
+            }
+          },
+          "totals": {},
+          "spreads": {},
+          "scores": {}
+        }
       },
       "init_time": ""
     },
@@ -4620,179 +3694,30 @@
           "负其它": 200.0
         },
         "pm": {
-          "total_vol": 26246.0,
+          "total_vol": 18095.0,
           "1x2": {
             "Deportivo Alavés": {
               "prob": 50.5,
               "vol": 11258.0,
-              "bid": 111311.0,
+              "bid": 113417.0,
               "obi": -0.04
             },
             "平局": {
               "prob": 27.5,
               "vol": 3184.0,
-              "bid": 26386.0,
+              "bid": 26387.0,
               "obi": -0.18
             },
             "RCD Espanyol de Barcelona": {
               "prob": 22.5,
               "vol": 3653.0,
-              "bid": 26676.0,
-              "obi": -0.2
+              "bid": 27929.0,
+              "obi": -0.18
             }
           },
           "totals": {},
           "spreads": {},
-          "scores": {
-            "0:0": {
-              "prob": 8.5,
-              "vol": 0.0
-            },
-            "0:1": {
-              "prob": 7.5,
-              "vol": 0.0
-            },
-            "1:0": {
-              "prob": 12.5,
-              "vol": 0.0
-            },
-            "0:2": {
-              "prob": 3.4,
-              "vol": 5156.0
-            },
-            "1:1": {
-              "prob": 13.5,
-              "vol": 24.0
-            },
-            "2:0": {
-              "prob": 9.5,
-              "vol": 16.0
-            },
-            "0:3": {
-              "prob": 1.0,
-              "vol": 0.0
-            },
-            "1:2": {
-              "prob": 6.0,
-              "vol": 41.0
-            },
-            "2:1": {
-              "prob": 9.5,
-              "vol": 28.0
-            },
-            "3:0": {
-              "prob": 4.6,
-              "vol": 0.0
-            },
-            "0:4": {
-              "prob": 0.2,
-              "vol": 0.0
-            },
-            "1:3": {
-              "prob": 1.7,
-              "vol": 0.0
-            },
-            "2:2": {
-              "prob": 5.0,
-              "vol": 36.0
-            },
-            "3:1": {
-              "prob": 4.6,
-              "vol": 0.0
-            },
-            "4:0": {
-              "prob": 0.9,
-              "vol": 0.0
-            },
-            "0:5": {
-              "prob": 0.2,
-              "vol": 28.0
-            },
-            "1:4": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "2:3": {
-              "prob": 1.5,
-              "vol": 0.0
-            },
-            "3:2": {
-              "prob": 2.5,
-              "vol": 5.0
-            },
-            "4:1": {
-              "prob": 0.9,
-              "vol": 0.0
-            },
-            "5:0": {
-              "prob": 0.6,
-              "vol": 0.0
-            },
-            "1:5": {
-              "prob": 0.1,
-              "vol": 190.0
-            },
-            "2:4": {
-              "prob": 0.3,
-              "vol": 0.0
-            },
-            "3:3": {
-              "prob": 0.8,
-              "vol": 0.0
-            },
-            "4:2": {
-              "prob": 0.8,
-              "vol": 0.0
-            },
-            "5:1": {
-              "prob": 0.6,
-              "vol": 0.0
-            },
-            "2:5": {
-              "prob": 0.1,
-              "vol": 187.0
-            },
-            "3:4": {
-              "prob": 0.2,
-              "vol": 0.0
-            },
-            "4:3": {
-              "prob": 0.3,
-              "vol": 0.0
-            },
-            "5:2": {
-              "prob": 0.4,
-              "vol": 0.0
-            },
-            "3:5": {
-              "prob": 0.1,
-              "vol": 178.0
-            },
-            "4:4": {
-              "prob": 0.1,
-              "vol": 28.0
-            },
-            "5:3": {
-              "prob": 0.4,
-              "vol": 28.0
-            },
-            "4:5": {
-              "prob": 0.1,
-              "vol": 192.0
-            },
-            "5:4": {
-              "prob": 0.1,
-              "vol": 178.0
-            },
-            "5:5": {
-              "prob": 0.2,
-              "vol": 178.0
-            },
-            "其它比分": {
-              "prob": 3.1,
-              "vol": 1658.0
-            }
-          }
+          "scores": {}
         }
       },
       "init_time": ""
