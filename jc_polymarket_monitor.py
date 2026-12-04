@@ -32,11 +32,14 @@ HEADERS_500 = {
     "Accept-Language": "zh-CN,zh;q=0.9",
 }
 
-EXCLUDE_KEYWORDS = [
-    "total goals", "over/under", "both teams", "btts", "halftime",
-    "half-time", "first half", "corner", "card", "booking",
-    "clean sheet", "to advance", "qualify", "player", "goalscorer", "assist"
-]
+# 500彩票网比分 data-value 编码映射
+BF_CODE_MAP = {
+    "10": "1:0", "20": "2:0", "21": "2:1", "30": "3:0", "31": "3:1", "32": "3:2",
+    "40": "4:0", "41": "4:1", "42": "4:2", "50": "5:0", "51": "5:1", "52": "5:2", "90": "胜其它",
+    "00": "0:0", "11": "1:1", "22": "2:2", "33": "3:3", "99": "平其它",
+    "01": "0:1", "02": "0:2", "12": "1:2", "03": "0:3", "13": "1:3", "23": "2:3",
+    "04": "0:4", "14": "1:4", "24": "2:4", "05": "0:5", "15": "1:5", "25": "2:5", "09": "负其它",
+}
 
 TEAM_NAME_MAP = {
     "阿森纳": "arsenal", "利物浦": "liverpool", "曼城": "manchester city",
@@ -68,7 +71,7 @@ TEAM_NAME_MAP = {
 JQS_LABELS = ["0球", "1球", "2球", "3球", "4球", "5球", "6球", "7+球"]
 
 
-# ================= 历史快照读写 =================
+# ================= 历史快照 =================
 def load_snapshot() -> dict:
     if not os.path.exists(SNAPSHOT_FILE):
         return {}
@@ -84,7 +87,7 @@ def save_snapshot(data: dict):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-# ================= 500彩票网多玩法抓取（带重试与防限流） =================
+# ================= 500彩票网抓取 =================
 def fetch_html(session: requests.Session, url: str, retries: int = 3) -> tuple[str, str | None]:
     last_err = None
     for i in range(retries):
@@ -106,11 +109,7 @@ def extract_row_odds(row_html: str) -> list | None:
     if len(sp) >= 3:
         return [float(x) for x in sp[:3]]
     btns = re.findall(r'class="[^"]*betbtn[^"]*"[^>]*>(.*?)</span>', row_html, re.S)
-    nums = []
-    for b in btns:
-        m = re.search(r'\d+\.\d{2}', re.sub(r'<[^>]+>', '', b))
-        if m:
-            nums.append(float(m.group(0)))
+    nums = [float(m.group(0)) for b in btns if (m := re.search(r'\d+\.\d{2}', re.sub(r'<[^>]+>', '', b)))]
     return nums[:3] if len(nums) >= 3 else None
 
 
@@ -119,8 +118,7 @@ def fetch_500_jqs(session: requests.Session) -> dict:
     result = {}
     if not html:
         return result
-    tr_pattern = re.compile(r'<tr[^>]*data-homesxname="([^"]+)"[^>]*>(.*?)</tr>', re.S)
-    for m in tr_pattern.finditer(html):
+    for m in re.finditer(r'<tr[^>]*data-homesxname="([^"]+)"[^>]*>(.*?)</tr>', html, re.S):
         tr_tag, tr_body = m.group(0), m.group(2)
         home = re.search(r'data-homesxname="([^"]*)"', tr_tag)
         away = re.search(r'data-awaysxname="([^"]*)"', tr_tag)
@@ -137,13 +135,15 @@ def fetch_500_jqs(session: requests.Session) -> dict:
 
 
 def fetch_500_bf(session: requests.Session) -> dict:
+    """解析 500 彩票网比分页面（同时支持 data-value 属性与文本正则）"""
     html, _ = fetch_html(session, JC_URLS["bf"], retries=2)
     result = {}
     if not html:
         return result
+
     starts = [m.start() for m in re.finditer(r'<tr[^>]*data-homesxname="[^"]+"', html)]
     for i, st in enumerate(starts):
-        end = starts[i + 1] if i + 1 < len(starts) else min(st + 18000, len(html))
+        end = starts[i + 1] if i + 1 < len(starts) else min(st + 25000, len(html))
         chunk = html[st:end]
         home = re.search(r'data-homesxname="([^"]*)"', chunk)
         away = re.search(r'data-awaysxname="([^"]*)"', chunk)
@@ -151,11 +151,19 @@ def fetch_500_bf(session: requests.Session) -> dict:
             continue
         key = f"{home.group(1).strip()}_{away.group(1).strip()}"
         scores = {}
-        for sm in re.finditer(r'(\d:\d|胜其它|平其它|负其它)\s*</[^>]+>\s*<[^>]+>\s*([\d.]+)', chunk):
-            scores[sm.group(1)] = float(sm.group(2))
+
+        # 方式 1：精准匹配 data-value="10" ... data-sp="6.50"（兼容属性顺序互换）
+        for tag in re.findall(r'<[^>]+data-sp="[\d.]+"[^>]*>', chunk):
+            v_m = re.search(r'data-value="(\d{2})"', tag)
+            sp_m = re.search(r'data-sp="([\d.]+)"', tag)
+            if v_m and sp_m and v_m.group(1) in BF_CODE_MAP:
+                scores[BF_CODE_MAP[v_m.group(1)]] = float(sp_m.group(1))
+
+        # 方式 2：兜底匹配页面内 "1:0" 后紧跟的浮点赔率
         if not scores:
-            for sm in re.finditer(r'title="(\d:\d|胜其它|平其它|负其它)"[^>]*data-sp="([\d.]+)"', chunk):
+            for sm in re.finditer(r'(\d:\d|胜其它|平其它|负其它)(?:<[^>]+>|\s){1,40}?(\d{1,3}\.\d{2})', chunk):
                 scores[sm.group(1)] = float(sm.group(2))
+
         if scores:
             result[key] = scores
     return result
@@ -167,7 +175,6 @@ def fetch_jc_all() -> tuple[list, str | None]:
     if not html:
         return [], f"500彩票网主页面请求失败：{err}"
 
-    # 间隔 1.5 秒再抓辅助玩法，避免触发限流
     time.sleep(1.5)
     jqs_map = fetch_500_jqs(session)
     time.sleep(1.5)
@@ -175,17 +182,14 @@ def fetch_jc_all() -> tuple[list, str | None]:
 
     now_bj = datetime.now(BJ_TZ)
     matches = []
-    tr_pattern = re.compile(r'<tr[^>]*data-homesxname="([^"]+)"[^>]*>(.*?)</tr>', re.S)
-
-    for m in tr_pattern.finditer(html):
+    for m in re.finditer(r'<tr[^>]*data-homesxname="([^"]+)"[^>]*>(.*?)</tr>', html, re.S):
         tr_tag, tr_body = m.group(0), m.group(2)
 
         def get_attr(name: str) -> str:
             r = re.search(rf'{name}="([^"]*)"', tr_tag)
             return r.group(1).strip() if r else ""
 
-        home = get_attr("data-homesxname")
-        away = get_attr("data-awaysxname")
+        home, away = get_attr("data-homesxname"), get_attr("data-awaysxname")
         league = get_attr("data-simpleleague")
         match_num = get_attr("data-matchnum") or get_attr("data-processname")
         match_time = get_attr("data-matchtime") or get_attr("data-pendtime")
@@ -221,51 +225,42 @@ def fetch_jc_all() -> tuple[list, str | None]:
 
         key = f"{home}_{away}"
         matches.append({
-            "key": key,
-            "match_num": match_num,
-            "league": league,
-            "home": home,
-            "away": away,
-            "kickoff_str": kickoff_str,
-            "had": had_odds,
-            "goal_line": goal_line,
-            "hhad": hhad_odds,
-            "jqs": jqs_map.get(key, {}),
-            "bf": bf_map.get(key, {}),
+            "key": key, "match_num": match_num, "league": league,
+            "home": home, "away": away, "kickoff_str": kickoff_str,
+            "had": had_odds, "goal_line": goal_line, "hhad": hhad_odds,
+            "jqs": jqs_map.get(key, {}), "bf": bf_map.get(key, {}),
         })
 
     if not matches:
-        return [], f"500彩票网页面已返回（长度 {len(html)}），但未匹配到未开赛场次"
+        return [], "500彩票网未解析到未开赛场次"
     return matches, None
 
 
-# ================= Polymarket 抓取 =================
-def fetch_polymarket_upcoming(hours: int = 72) -> list:
+# ================= Polymarket 全玩法拉取与聚合 =================
+def fetch_polymarket_all_events(hours: int = 72) -> list:
+    """分页拉取未来72小时内最多400条足球盘口（保留胜平负、让球、大小球、双方进球、准确比分）"""
     now_utc = datetime.now(timezone.utc)
-    params = {
-        "closed": "false",
-        "tag_slug": "soccer",
-        "end_date_min": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "end_date_max": (now_utc + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "limit": 200,
-        "order": "volume",
-        "ascending": "false",
-    }
-    resp = requests.get(GAMMA_EVENTS_URL, params=params, timeout=20)
-    resp.raise_for_status()
+    end_min = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    end_max = (now_utc + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    valid = []
-    for ev in resp.json():
-        title_l = ev.get("title", "").lower()
-        markets = ev.get("markets", [])
-        if "vs" not in title_l or not (2 <= len(markets) <= 5):
-            continue
-        if any(kw in title_l for kw in EXCLUDE_KEYWORDS + ["exact score", "correct score"]):
-            continue
-        if any(re.search(r"\b\d+-\d+\b", (m.get("groupItemTitle") or m.get("question") or "")) for m in markets):
-            continue
-        valid.append(ev)
-    return valid
+    all_events = []
+    for offset in (0, 200):
+        params = {
+            "closed": "false", "tag_slug": "soccer",
+            "end_date_min": end_min, "end_date_max": end_max,
+            "limit": 200, "offset": offset,
+            "order": "volume", "ascending": "false",
+        }
+        try:
+            resp = requests.get(GAMMA_EVENTS_URL, params=params, timeout=20)
+            resp.raise_for_status()
+            batch = resp.json()
+            all_events.extend(batch)
+            if len(batch) < 200:
+                break
+        except Exception:
+            break
+    return [ev for ev in all_events if "vs" in ev.get("title", "").lower() and ev.get("markets")]
 
 
 def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
@@ -289,38 +284,69 @@ def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
     return {"bid_usd": round(bid_usd, 0), "obi": round(obi, 2)}
 
 
-def match_pm_event(jc: dict, pm_events: list) -> dict | None:
+def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
+    """为单场竞彩比赛聚合 Polymarket 上的所有相关玩法：胜平负、准确比分、大小球/让球/双方进球"""
     h_en = TEAM_NAME_MAP.get(jc["home"], "").lower()
     a_en = TEAM_NAME_MAP.get(jc["away"], "").lower()
     if not h_en or not a_en:
         return None
-    for ev in pm_events:
-        t = ev.get("title", "").lower()
-        if h_en in t and a_en in t:
-            return ev
-    return None
 
+    matched = [ev for ev in pm_events if h_en in ev.get("title", "").lower() and a_en in ev.get("title", "").lower()]
+    if not matched:
+        return None
 
-def parse_pm_data(pm_ev: dict) -> dict:
-    markets = pm_ev.get("markets", [])
-    total_vol = sum(float(m.get("volume", 0) or 0) for m in markets)
-    dirs = {}
-    for m in markets:
-        prices = json.loads(m["outcomePrices"]) if isinstance(m.get("outcomePrices"), str) else m.get("outcomePrices", [])
-        tokens = json.loads(m["clobTokenIds"]) if isinstance(m.get("clobTokenIds"), str) else m.get("clobTokenIds", [])
-        if not prices or not tokens:
+    result = {"total_vol": 0.0, "1x2": {}, "extras": {}, "scores": {}}
+
+    for ev in matched:
+        title_l = ev.get("title", "").lower()
+        markets = ev.get("markets", [])
+        ev_vol = sum(float(m.get("volume", 0) or 0) for m in markets)
+        result["total_vol"] += ev_vol
+
+        # 1. 准确比分盘口
+        if "exact score" in title_l or "correct score" in title_l:
+            for m in markets:
+                prices = json.loads(m["outcomePrices"]) if isinstance(m.get("outcomePrices"), str) else m.get("outcomePrices", [])
+                if not prices:
+                    continue
+                label = m.get("groupItemTitle") or m.get("question", "")
+                ms = re.search(r"\b\d+-\d+\b", label)
+                sc_name = ms.group(0).replace("-", ":") if ms else label
+                result["scores"][sc_name] = round(float(prices[0]) * 100, 1)
             continue
-        name = m.get("groupItemTitle") or m.get("question", "")
-        if "draw" in name.lower() or "tie" in name.lower():
-            name = "平局"
-        ob = get_orderbook_strength(str(tokens[0]))
-        dirs[name] = {
-            "prob": round(float(prices[0]) * 100, 1),
-            "vol": round(float(m.get("volume", 0) or 0), 0),
-            "bid": ob["bid_usd"],
-            "obi": ob["obi"],
-        }
-    return {"total_vol": round(total_vol, 0), "dirs": dirs}
+
+        # 2. 衍生盘口（大小球、让球、双方进球、半场等）
+        is_extra = any(k in title_l for k in ["total", "over", "under", "spread", "handicap", "both teams", "btts", "halftime", "half"])
+        if is_extra or len(markets) == 1:
+            for m in markets:
+                prices = json.loads(m["outcomePrices"]) if isinstance(m.get("outcomePrices"), str) else m.get("outcomePrices", [])
+                if not prices:
+                    continue
+                q = m.get("groupItemTitle") or m.get("question", "")
+                vol = round(float(m.get("volume", 0) or 0), 0)
+                result["extras"][q] = {"prob": round(float(prices[0]) * 100, 1), "vol": vol}
+            continue
+
+        # 3. 标准胜平负（1X2）
+        if 2 <= len(markets) <= 5 and not result["1x2"]:
+            for m in markets:
+                prices = json.loads(m["outcomePrices"]) if isinstance(m.get("outcomePrices"), str) else m.get("outcomePrices", [])
+                tokens = json.loads(m["clobTokenIds"]) if isinstance(m.get("clobTokenIds"), str) else m.get("clobTokenIds", [])
+                if not prices or not tokens:
+                    continue
+                name = m.get("groupItemTitle") or m.get("question", "")
+                if "draw" in name.lower() or "tie" in name.lower():
+                    name = "平局"
+                ob = get_orderbook_strength(str(tokens[0]))
+                result["1x2"][name] = {
+                    "prob": round(float(prices[0]) * 100, 1),
+                    "vol": round(float(m.get("volume", 0) or 0), 0),
+                    "bid": ob["bid_usd"],
+                    "obi": ob["obi"],
+                }
+
+    result["total_vol"] = round(result["total_vol"], 0)
+    return result
 
 
 # ================= 变化量格式化 =================
@@ -347,7 +373,7 @@ def fmt_num_diff(cur: float, prev: float | None, unit: str = "", precision: int 
 # ================= AI 分析 =================
 def build_rule_analysis(item: dict) -> str:
     notes = []
-    jc, prev = item["jc"], item["prev"]
+    jc, prev, pm = item["jc"], item["prev"], item["pm"]
     if jc["had"] and prev.get("had"):
         diffs = [jc["had"][i] - prev["had"][i] for i in range(3)]
         labels = ["主胜", "平局", "客胜"]
@@ -356,13 +382,12 @@ def build_rule_analysis(item: dict) -> str:
             notes.append(f"竞彩{labels[min_idx]}水位下调({diffs[min_idx]:+.2f})")
     if item["bf_drops"]:
         top_drop = item["bf_drops"][0]
-        notes.append(f"比分{top_drop[0]}显著降水({top_drop[2]:+.2f})")
-    if item["pm"]:
-        pm_dirs = item["pm"]["dirs"]
-        top_k = max(pm_dirs, key=lambda k: pm_dirs[k]["prob"])
-        top_v = pm_dirs[top_k]
+        notes.append(f"竞彩比分{top_drop[0]}显著降水({top_drop[2]:+.2f})")
+    if pm and pm.get("1x2"):
+        top_k = max(pm["1x2"], key=lambda k: pm["1x2"][k]["prob"])
+        top_v = pm["1x2"][top_k]
         if top_v["obi"] < -0.2:
-            notes.append(f"Polymarket热门方向({top_k})卖盘压制(OBI {top_v['obi']:+.2f})，谨防冷门")
+            notes.append(f"Polymarket热门({top_k})卖盘压制(OBI {top_v['obi']:+.2f})，谨防冷门")
         elif top_v["obi"] > 0.2:
             notes.append(f"Polymarket买盘托底强劲({top_k} OBI {top_v['obi']:+.2f})")
     return "；".join(notes) if notes else "当前盘口与水位波动平缓，建议关注临场前 1 小时资金异动。"
@@ -370,9 +395,9 @@ def build_rule_analysis(item: dict) -> str:
 
 def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
     if not GEMINI_API_KEY:
-        return {}, "内置量化规则（未检测到 GEMINI_API_KEY）"
+        return {}, "内置量化规则（未配置 GEMINI_API_KEY）"
     if not items:
-        return {}, "Gemini 密钥已就绪（本次无比赛数据）"
+        return {}, "无比赛数据"
 
     brief_list = []
     for it in items[:15]:
@@ -380,21 +405,17 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
         brief_list.append({
             "key": jc["key"],
             "match": f"[{jc['match_num']}]{jc['league']} {jc['home']} vs {jc['away']}",
-            "had": jc["had"],
-            "prev_had": it["prev"].get("had"),
+            "had": jc["had"], "prev_had": it["prev"].get("had"),
             "hhad": f"({jc['goal_line']}){jc['hhad']}",
-            "jqs_changes": it["jqs_changes"][:3],
-            "bf_top": it["bf_top"][:3],
-            "bf_drops": it["bf_drops"][:2],
-            "pm": it["pm"],
-            "prev_pm": it["prev"].get("pm"),
+            "bf_top": it["bf_top"][:3], "bf_drops": it["bf_drops"][:2],
+            "pm_1x2": it["pm"]["1x2"] if it["pm"] else None,
+            "pm_scores_top": sorted(it["pm"]["scores"].items(), key=lambda x: x[1], reverse=True)[:3] if (it["pm"] and it["pm"]["scores"]) else None,
         })
 
     prompt = (
-        "你是足球盘口与预测市场量化分析师。请根据每场比赛的竞彩水位变化（胜平负/让球/总进球/比分）"
-        "以及 Polymarket 支持力度变化，为每场比赛输出 1 段简明中文初步分析（50~80字），包含："
-        "1) 水位/资金异动解读；2) 赛果或进球数倾向；3) 核心风险点。\n"
-        "严格返回纯 JSON 对象，格式为 {\"match_key\": \"分析内容\"}。\n"
+        "你是足球盘口与预测市场量化分析师。请根据每场比赛的竞彩水位变化（胜平负/让球/比分）"
+        "以及 Polymarket 预测市场支持力度，为每场比赛输出 1 段简明中文分析（50~80字），包含异动解读、赛果倾向与风险点。\n"
+        "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
     )
 
@@ -405,75 +426,46 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}},
             timeout=35,
         )
-        resp.raise_for_status()
+        if resp.status_code != 200:
+            return {}, f"Gemini 报错 HTTP {resp.status_code}（已自动降级规则分析）"
         text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
         return json.loads(text), "Gemini 2.5 Flash AI 实时分析"
     except Exception as e:
-        return {}, f"Gemini 调用失败已降级（{type(e).__name__}）"
+        return {}, f"Gemini 异常降级（{type(e).__name__}）"
 
 
 # ================= 主流程 =================
 def main():
     now_str = datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M")
     prev_snap = load_snapshot()
-    prev_time = prev_snap.get("_updated_at", "首次运行（暂无上一小时对比基线）")
+    prev_time = prev_snap.get("_updated_at", "首次运行")
     prev_matches = prev_snap.get("matches", {})
 
     jc_matches, jc_err = fetch_jc_all()
-    pm_events = fetch_polymarket_upcoming(hours=72)
+    pm_events = fetch_polymarket_all_events(hours=72)
 
-    items = []
-    new_matches_snap = {}
+    items, new_matches_snap = [], {}
+    for jc in jc_matches:
+        key = jc["key"]
+        prev = prev_matches.get(key, {})
+        pm_data = match_all_pm_events(jc, pm_events)
 
-    if jc_matches:
-        for jc in jc_matches:
-            key = jc["key"]
-            prev = prev_matches.get(key, {})
-            pm_ev = match_pm_event(jc, pm_events)
-            pm_data = parse_pm_data(pm_ev) if pm_ev else None
+        bf_top = sorted(jc["bf"].items(), key=lambda x: x[1])[:5]
+        bf_drops = []
+        prev_bf = prev.get("bf", {})
+        for sc, val in jc["bf"].items():
+            if sc in prev_bf and (val - prev_bf[sc]) <= -0.1:
+                bf_drops.append((sc, val, round(val - prev_bf[sc], 2)))
+        bf_drops.sort(key=lambda x: x[2])
 
-            jqs_changes = []
-            prev_jqs = prev.get("jqs", {})
-            for gl, val in jc["jqs"].items():
-                if gl in prev_jqs and abs(val - prev_jqs[gl]) >= 0.05:
-                    jqs_changes.append((gl, val, round(val - prev_jqs[gl], 2)))
-            jqs_changes.sort(key=lambda x: abs(x[2]), reverse=True)
+        items.append({"jc": jc, "prev": prev, "pm": pm_data, "bf_top": bf_top, "bf_drops": bf_drops})
+        new_matches_snap[key] = {
+            "had": jc["had"], "hhad": jc["hhad"],
+            "jqs": jc["jqs"], "bf": jc["bf"], "pm": pm_data,
+        }
 
-            bf_top = sorted(jc["bf"].items(), key=lambda x: x[1])[:5]
-            bf_drops = []
-            prev_bf = prev.get("bf", {})
-            for sc, val in jc["bf"].items():
-                if sc in prev_bf and (val - prev_bf[sc]) <= -0.1:
-                    bf_drops.append((sc, val, round(val - prev_bf[sc], 2)))
-            bf_drops.sort(key=lambda x: x[2])
-
-            items.append({
-                "jc": jc, "prev": prev, "pm": pm_data,
-                "jqs_changes": jqs_changes, "bf_top": bf_top, "bf_drops": bf_drops,
-            })
-            new_matches_snap[key] = {
-                "had": jc["had"], "hhad": jc["hhad"],
-                "jqs": jc["jqs"], "bf": jc["bf"], "pm": pm_data,
-            }
-        save_snapshot({"_updated_at": now_str, "matches": new_matches_snap})
-        items.sort(key=lambda x: (x["pm"] is None, x["jc"]["match_num"]))
-    else:
-        # 500 彩票网临时异常时，自动兜底展示 Polymarket 热门场次，不发空邮件
-        for idx, ev in enumerate(pm_events[:12], 1):
-            title = ev.get("title", "")
-            key = f"pm_{title}"
-            pm_data = parse_pm_data(ev)
-            prev = prev_matches.get(key, {})
-            items.append({
-                "jc": {
-                    "key": key, "match_num": f"PM{idx:02d}", "league": "Polymarket",
-                    "home": title, "away": "", "kickoff_str": (ev.get("endDate") or "")[:10],
-                    "had": None, "goal_line": "", "hhad": None, "jqs": {}, "bf": {},
-                },
-                "prev": prev, "pm": pm_data, "jqs_changes": [], "bf_top": [], "bf_drops": [],
-            })
-            new_matches_snap[key] = {"pm": pm_data}
-        save_snapshot({"_updated_at": now_str, "matches": new_matches_snap})
+    save_snapshot({"_updated_at": now_str, "matches": new_matches_snap})
+    items.sort(key=lambda x: (x["pm"] is None, x["jc"]["match_num"]))
 
     ai_map, ai_mode = fetch_gemini_batch_analysis(items)
     cards = []
@@ -484,103 +476,108 @@ def main():
         prev_had = prev.get("had") or [None, None, None]
         prev_hhad = prev.get("hhad") or [None, None, None]
 
-        title_text = f"[{jc['match_num']}] {jc['league']} | {jc['home']}" + (f" vs {jc['away']}" if jc["away"] else "")
+        had_html = (
+            f"胜 {fmt_odds_diff(jc['had'][0], prev_had[0])} | 平 {fmt_odds_diff(jc['had'][1], prev_had[1])} | 负 {fmt_odds_diff(jc['had'][2], prev_had[2])}"
+            if jc["had"] else "未开售"
+        )
+        gl_txt = jc["goal_line"] or "让"
+        hhad_html = (
+            f"让({gl_txt}) 胜 {fmt_odds_diff(jc['hhad'][0], prev_hhad[0])} | 平 {fmt_odds_diff(jc['hhad'][1], prev_hhad[1])} | 负 {fmt_odds_diff(jc['hhad'][2], prev_hhad[2])}"
+            if jc["hhad"] else "未开售"
+        )
+        jqs_str = " | ".join(
+            f"{k}:{fmt_odds_diff(v, prev.get('jqs', {}).get(k))}"
+            for k, v in sorted(jc["jqs"].items(), key=lambda x: x[1])[:4]
+        ) if jc["jqs"] else "暂未获取"
+        bf_str = " | ".join(
+            f"{k}:{fmt_odds_diff(v, prev.get('bf', {}).get(k))}"
+            for k, v in it["bf_top"][:5]
+        ) if it["bf_top"] else "暂未获取"
 
-        jc_box = ""
-        if jc["away"]:
-            had_html = (
-                f"胜 {fmt_odds_diff(jc['had'][0], prev_had[0])} | "
-                f"平 {fmt_odds_diff(jc['had'][1], prev_had[1])} | "
-                f"负 {fmt_odds_diff(jc['had'][2], prev_had[2])}"
-                if jc["had"] else "未开售"
-            )
-            gl_txt = jc["goal_line"] or "让"
-            hhad_html = (
-                f"让({gl_txt}) 胜 {fmt_odds_diff(jc['hhad'][0], prev_hhad[0])} | "
-                f"平 {fmt_odds_diff(jc['hhad'][1], prev_hhad[1])} | "
-                f"负 {fmt_odds_diff(jc['hhad'][2], prev_hhad[2])}"
-                if jc["hhad"] else "未开售"
-            )
-            if jc["jqs"]:
-                top_jqs = sorted(jc["jqs"].items(), key=lambda x: x[1])[:4]
-                jqs_str = " | ".join(f"{k}:{fmt_odds_diff(v, prev.get('jqs', {}).get(k))}" for k, v in top_jqs)
-            else:
-                jqs_str = "暂未获取"
-            if it["bf_top"]:
-                bf_str = " | ".join(f"{k}:{fmt_odds_diff(v, prev.get('bf', {}).get(k))}" for k, v in it["bf_top"][:4])
-            else:
-                bf_str = "暂未获取"
-
-            jc_box = f"""
-            <div style="background:#f0f7ff;padding:8px 10px;border-radius:6px;margin:8px 0;font-size:12.5px;color:#1e3a8a;line-height:1.7;">
-              <div><strong>胜平负：</strong>{had_html}</div>
-              <div><strong>让球盘：</strong>{hhad_html}</div>
-              <div><strong>总进球(热门)：</strong>{jqs_str}</div>
-              <div><strong>比分水位(Top4)：</strong>{bf_str}</div>
-            </div>"""
-
+        # 渲染 Polymarket 全玩法区块
         if pm:
             prev_pm = prev.get("pm") or {}
-            prev_dirs = prev_pm.get("dirs", {})
-            rows = []
-            for d_name, d_val in pm["dirs"].items():
-                pd = prev_dirs.get(d_name, {})
-                obi_color = "#16a34a" if d_val["obi"] >= 0.1 else ("#dc2626" if d_val["obi"] <= -0.1 else "#64748b")
-                rows.append(f"""
-                <tr>
-                  <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{d_name}</td>
-                  <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;">{fmt_num_diff(d_val['prob'], pd.get('prob'), '%', 1)}</td>
-                  <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:right;">${fmt_num_diff(d_val['vol'], pd.get('vol'), '', 0)}</td>
-                  <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:right;">${fmt_num_diff(d_val['bid'], pd.get('bid'), '', 0)}</td>
-                  <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:right;color:{obi_color};font-weight:600;">{fmt_num_diff(d_val['obi'], pd.get('obi'), '', 2)}</td>
-                </tr>""")
-            pm_html = f"""
-            <div style="font-size:12px;color:#334155;margin:8px 0 4px;">
-              <strong>Polymarket 支持力度变化</strong>（总成交：${fmt_num_diff(pm['total_vol'], prev_pm.get('total_vol'), '', 0)}）
-            </div>
-            <table style="width:100%;border-collapse:collapse;font-size:12px;">
-              <tr style="background:#f8fafc;color:#475569;">
-                <th style="padding:5px 6px;text-align:left;">方向</th>
-                <th style="padding:5px 6px;text-align:center;">概率变化</th>
-                <th style="padding:5px 6px;text-align:right;">成交额变化</th>
-                <th style="padding:5px 6px;text-align:right;">买盘深度变化</th>
-                <th style="padding:5px 6px;text-align:right;">OBI变化</th>
-              </tr>
-              {''.join(rows)}
-            </table>"""
+            pm_parts = [
+                f"<div style='font-size:12px;color:#334155;margin:8px 0 4px;'><strong>Polymarket 全玩法支持力度</strong>（总成交：${fmt_num_diff(pm['total_vol'], prev_pm.get('total_vol'), '', 0)}）</div>"
+            ]
+            if pm["1x2"]:
+                prev_1x2 = prev_pm.get("1x2", {})
+                rows = []
+                for d_name, d_val in pm["1x2"].items():
+                    pd = prev_1x2.get(d_name, {})
+                    obi_color = "#16a34a" if d_val["obi"] >= 0.1 else ("#dc2626" if d_val["obi"] <= -0.1 else "#64748b")
+                    rows.append(f"""
+                    <tr>
+                      <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{d_name}</td>
+                      <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:center;">{fmt_num_diff(d_val['prob'], pd.get('prob'), '%', 1)}</td>
+                      <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:right;">${fmt_num_diff(d_val['vol'], pd.get('vol'), '', 0)}</td>
+                      <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:right;">${fmt_num_diff(d_val['bid'], pd.get('bid'), '', 0)}</td>
+                      <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:right;color:{obi_color};font-weight:600;">{fmt_num_diff(d_val['obi'], pd.get('obi'), '', 2)}</td>
+                    </tr>""")
+                pm_parts.append(f"""
+                <table style="width:100%;border-collapse:collapse;font-size:12px;">
+                  <tr style="background:#f8fafc;color:#475569;">
+                    <th style="padding:4px 6px;text-align:left;">胜平负方向</th>
+                    <th style="padding:4px 6px;text-align:center;">概率变化</th>
+                    <th style="padding:4px 6px;text-align:right;">成交额变化</th>
+                    <th style="padding:4px 6px;text-align:right;">买盘深度</th>
+                    <th style="padding:4px 6px;text-align:right;">OBI</th>
+                  </tr>
+                  {''.join(rows)}
+                </table>""")
+
+            if pm["scores"]:
+                prev_sc = prev_pm.get("scores", {})
+                top_pm_sc = sorted(pm["scores"].items(), key=lambda x: x[1], reverse=True)[:5]
+                sc_line = " | ".join(f"{s} {fmt_num_diff(p, prev_sc.get(s), '%', 1)}" for s, p in top_pm_sc)
+                pm_parts.append(f"<div style='font-size:12px;margin-top:6px;color:#0f172a;'><strong>🎯 PM热门比分 Top5：</strong>{sc_line}</div>")
+
+            if pm["extras"]:
+                prev_ex = prev_pm.get("extras", {})
+                top_ex = sorted(pm["extras"].items(), key=lambda x: x[1]["vol"], reverse=True)[:4]
+                ex_lines = " | ".join(f"{k}: {fmt_num_diff(v['prob'], prev_ex.get(k, {}).get('prob'), '%', 1)}" for k, v in top_ex)
+                pm_parts.append(f"<div style='font-size:12px;margin-top:4px;color:#334155;'><strong>📊 PM其他盘口(大小球/让球等)：</strong>{ex_lines}</div>")
+
+            pm_html = "".join(pm_parts)
             badge = '<span style="background:#dcfce7;color:#166534;font-size:11px;padding:2px 6px;border-radius:4px;margin-left:6px;">已匹配 Polymarket</span>'
         else:
-            pm_html = "<div style='color:#94a3b8;font-size:12px;margin-top:6px;'>Polymarket 暂未开盘或队名未在映射表中</div>"
+            pm_html = "<div style='color:#94a3b8;font-size:12px;margin-top:6px;'>Polymarket 未开此场盘口</div>"
             badge = ""
 
         ai_text = ai_map.get(jc["key"]) or build_rule_analysis(it)
         cards.append(f"""
         <div style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin-bottom:14px;background:#fff;">
           <div style="font-size:15px;font-weight:700;color:#0f172a;">
-            {title_text} <span style="font-weight:400;font-size:12px;color:#64748b;">({jc['kickoff_str']})</span>{badge}
+            [{jc['match_num']}] {jc['league']} | {jc['home']} vs {jc['away']}
+            <span style="font-weight:400;font-size:12px;color:#64748b;">({jc['kickoff_str']})</span>{badge}
           </div>
-          {jc_box}
+          <div style="background:#f0f7ff;padding:8px 10px;border-radius:6px;margin:8px 0;font-size:12.5px;color:#1e3a8a;line-height:1.7;">
+            <div><strong>胜平负：</strong>{had_html}</div>
+            <div><strong>让球盘：</strong>{hhad_html}</div>
+            <div><strong>总进球(热门)：</strong>{jqs_str}</div>
+            <div><strong>比分水位(Top5)：</strong>{bf_str}</div>
+          </div>
           {pm_html}
           <div style="background:#fffbeb;border-left:3px solid #f59e0b;padding:7px 10px;margin-top:8px;font-size:12.5px;color:#78350f;">
             <strong>🤖 AI 初步分析：</strong>{ai_text}
           </div>
         </div>""")
 
-    err_banner = f"<div style='color:#dc2626;font-size:12px;margin-bottom:8px;'>⚠ 状态提示：{jc_err}（已自动切换为 Polymarket 兜底展示）</div>" if jc_err else ""
+    err_banner = f"<div style='color:#dc2626;font-size:12px;margin-bottom:8px;'>⚠ {jc_err}</div>" if jc_err else ""
     html = f"""
     <html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f1f5f9;padding:14px;">
       <div style="max-width:760px;margin:0 auto;">
-        <h2 style="margin:0 0 6px;color:#0f172a;">⚽ 竞彩全玩法水位变动 × Polymarket 资金监控</h2>
+        <h2 style="margin:0 0 6px;color:#0f172a;">⚽ 竞彩全玩法水位变动 × Polymarket 全盘口监控</h2>
         <div style="font-size:12px;color:#64748b;margin-bottom:10px;line-height:1.6;">
           本次生成：{now_str} | 对比基线：{prev_time}<br/>
-          监控场次：{len(items)} 场（含 Polymarket：{matched_cnt} 场） | 分析引擎：{ai_mode}
+          竞彩未开赛：{len(items)} 场（已匹配 Polymarket：{matched_cnt} 场，已置顶） | 分析引擎：{ai_mode}
         </div>
         {err_banner}
         {''.join(cards)}
       </div>
     </body></html>"""
 
-    subject = f"竞彩水位变动×Polymarket AI分析 ({datetime.now(BJ_TZ).strftime('%m-%d %H:00')} | {len(items)}场)"
+    subject = f"竞彩全玩法×Polymarket ({datetime.now(BJ_TZ).strftime('%m-%d %H:00')} | 匹配{matched_cnt}/{len(items)}场)"
     msg = MIMEText(html, "html", "utf-8")
     msg["From"] = SENDER_EMAIL
     msg["To"] = RECEIVER_EMAIL
@@ -588,7 +585,7 @@ def main():
     with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=15) as server:
         server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
         server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
-    print(f"发送成功 -> {RECEIVER_EMAIL} | 共 {len(items)} 场 | {ai_mode}")
+    print(f"发送成功 -> {RECEIVER_EMAIL} | 竞彩 {len(items)} 场，匹配 {matched_cnt} 场 | {ai_mode}")
 
 
 if __name__ == "__main__":
