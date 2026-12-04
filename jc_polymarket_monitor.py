@@ -37,7 +37,6 @@ HEADERS_500 = {
     "Accept-Language": "zh-CN,zh;q=0.9",
 }
 
-# 竞彩联赛名 -> The Odds API sport_key 映射
 LEAGUE_TO_ODDS_API = {
     "英超": "soccer_epl",
     "英冠": "soccer_efl_champ",
@@ -130,12 +129,8 @@ def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str]:
     return entry, entry, ""
 
 
-# ================= The Odds API 欧赔 & 亚指（带 3 小时省额度缓存） =================
+# ================= The Odds API 欧赔 & 亚指（带 3 小时省额度缓存 + 422降级） =================
 def fetch_odds_api_for_today(jc_matches: list, prev_cache: dict) -> tuple[list, dict, str]:
-    """
-    仅针对今日竞彩涉及的联赛调用 The Odds API（欧赔 h2h + 亚指 spreads），
-    3 小时内直接复用缓存，大幅节省免费额度。
-    """
     if not ODDS_API_KEY:
         return [], prev_cache, "未配置 ODDS_API_KEY"
 
@@ -153,7 +148,6 @@ def fetch_odds_api_for_today(jc_matches: list, prev_cache: dict) -> tuple[list, 
     cached_events = prev_cache.get("events", [])
     remaining = prev_cache.get("remaining", "未知")
 
-    # 若缓存未超过 3 小时且覆盖了今日全部联赛，直接复用缓存（0 额度消耗）
     if (now_ts - cached_ts) < ODDS_CACHE_HOURS * 3600 and set(sport_keys).issubset(cached_sports) and cached_events:
         return cached_events, prev_cache, f"已加载欧亚缓存（剩余额度：{remaining}）"
 
@@ -167,7 +161,6 @@ def fetch_odds_api_for_today(jc_matches: list, prev_cache: dict) -> tuple[list, 
             "oddsFormat": "decimal",
         }
         try:
-           try:
             resp = requests.get(url, params=params, timeout=15)
             if resp.status_code == 422:
                 params["markets"] = "h2h"
@@ -185,7 +178,6 @@ def fetch_odds_api_for_today(jc_matches: list, prev_cache: dict) -> tuple[list, 
                 if not bookmakers:
                     continue
 
-                # 1. 计算所有欧洲主流公司平均欧赔 (h2h)
                 h_list, d_list, a_list = [], [], []
                 for bk in bookmakers:
                     for mk in bk.get("markets", []):
@@ -205,7 +197,6 @@ def fetch_odds_api_for_today(jc_matches: list, prev_cache: dict) -> tuple[list, 
                         round(sum(a_list) / len(a_list), 2),
                     ]
 
-                # 2. 提取主流亚指/让球盘 (spreads，优先 Pinnacle 平博)
                 preferred_bks = ["pinnacle", "betfair_ex_eu", "1xbet", "unibet_eu", "marathonbet"]
                 bk_sorted = sorted(
                     bookmakers,
@@ -234,7 +225,8 @@ def fetch_odds_api_for_today(jc_matches: list, prev_cache: dict) -> tuple[list, 
                     "euro": euro_avg,
                     "asian": asian_info,
                 })
-        except Exception:
+        except Exception as e:
+            remaining = f"异常 {type(e).__name__}"
             continue
 
     new_cache = {
@@ -809,7 +801,6 @@ def main():
         key = jc["key"]
         init_d, prev_d, init_time = get_dual_history(prev_matches, key)
 
-        # 匹配国际欧赔 & 亚指
         euro_avg, asian_str = match_odds_api_event(jc, odds_events)
         jc["euro"], jc["asian"] = euro_avg, asian_str
         euro_html, euro_flag = calc_jc_euro_html(jc["had"], euro_avg)
