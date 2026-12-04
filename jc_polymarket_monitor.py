@@ -16,6 +16,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
 SNAPSHOT_FILE = "history_snapshot.json"
+WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
 JC_URLS = {
     "main": "https://trade.500.com/jczq/",
@@ -70,7 +71,7 @@ TEAM_NAME_MAP = {
 JQS_LABELS = ["0球", "1球", "2球", "3球", "4球", "5球", "6球", "7+球"]
 
 
-# ================= 历史快照 =================
+# ================= 历史快照（支持 init 初赔 + prev 上一小时双基线，兼容旧格式） =================
 def load_snapshot() -> dict:
     if not os.path.exists(SNAPSHOT_FILE):
         return {}
@@ -86,7 +87,18 @@ def save_snapshot(data: dict):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-# ================= 500彩票网抓取 =================
+def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str]:
+    """兼容旧版快照结构，返回 (init_data, prev_data, init_time)"""
+    entry = prev_matches.get(key)
+    if not entry:
+        return {}, {}, ""
+    if "init" in entry and "prev" in entry:
+        return entry["init"] or {}, entry["prev"] or {}, entry.get("init_time", "")
+    # 旧版扁平结构无缝迁移
+    return entry, entry, ""
+
+
+# ================= 500彩票网抓取（含平均欧赔） =================
 def fetch_html(session: requests.Session, url: str, retries: int = 3) -> tuple[str, str | None]:
     last_err = None
     for i in range(retries):
@@ -110,6 +122,35 @@ def extract_row_odds(row_html: str) -> list | None:
     btns = re.findall(r'class="[^"]*betbtn[^"]*"[^>]*>(.*?)</span>', row_html, re.S)
     nums = [float(m.group(0)) for b in btns if (m := re.search(r'\d+\.\d{2}', re.sub(r'<[^>]+>', '', b)))]
     return nums[:3] if len(nums) >= 3 else None
+
+
+def extract_euro_avg_odds(tr_tag: str, tr_body: str) -> list | None:
+    """从 500 彩票网单行 HTML 中提取平均欧赔 [主胜, 平局, 客胜]"""
+    # 方式 1：优先匹配带 oupei / peilv / avg 类名的单元格
+    m_td = re.search(r'<td[^>]*class="[^"]*(?:oupei|peilv|avg)[^"]*"[^>]*>(.*?)</td>', tr_body, re.S)
+    if m_td:
+        clean = re.sub(r'<[^>]+>', ' ', m_td.group(1))
+        nums = [float(x) for x in re.findall(r'\b\d{1,2}\.\d{2}\b', clean)]
+        if len(nums) >= 3:
+            return nums[:3]
+
+    # 方式 2：匹配行属性 data-oupei
+    m_attr = re.search(r'data-oupei="([\d.,\s]+)"', tr_tag)
+    if m_attr:
+        nums = [float(x) for x in re.findall(r'\d{1,2}\.\d{2}', m_attr.group(1))]
+        if len(nums) >= 3:
+            return nums[:3]
+
+    # 方式 3：扫描行尾倒数 3 个单元格中恰好包含 3 个欧赔浮点数的单元格
+    tds = re.findall(r'<td[^>]*>(.*?)</td>', tr_body, re.S)
+    for td in reversed(tds[-3:]):
+        if "betbtn" in td:
+            continue
+        clean = re.sub(r'<[^>]+>', ' ', td)
+        nums = [float(x) for x in re.findall(r'\b\d{1,2}\.\d{2}\b', clean)]
+        if len(nums) == 3 and all(1.01 <= x <= 50.0 for x in nums):
+            return nums
+    return None
 
 
 def fetch_500_jqs(session: requests.Session) -> dict:
@@ -138,7 +179,6 @@ def fetch_500_bf(session: requests.Session) -> dict:
     result = {}
     if not html:
         return result
-
     starts = [m.start() for m in re.finditer(r'<tr[^>]*data-homesxname="[^"]+"', html)]
     for i, st in enumerate(starts):
         end = starts[i + 1] if i + 1 < len(starts) else min(st + 25000, len(html))
@@ -149,35 +189,36 @@ def fetch_500_bf(session: requests.Session) -> dict:
             continue
         key = f"{home.group(1).strip()}_{away.group(1).strip()}"
         scores = {}
-
         for tag in re.findall(r'<[^>]+data-sp="[\d.]+"[^>]*>', chunk):
             v_m = re.search(r'data-value="(\d{2})"', tag)
             sp_m = re.search(r'data-sp="([\d.]+)"', tag)
             if v_m and sp_m and v_m.group(1) in BF_CODE_MAP:
                 scores[BF_CODE_MAP[v_m.group(1)]] = float(sp_m.group(1))
-
         if not scores:
             for sm in re.finditer(r'(\d:\d|胜其它|平其它|负其它)(?:<[^>]+>|\s){1,40}?(\d{1,3}\.\d{2})', chunk):
                 scores[sm.group(1)] = float(sm.group(2))
-
         if scores:
             result[key] = scores
     return result
 
 
-def fetch_jc_all() -> tuple[list, str | None]:
+def fetch_jc_today() -> tuple[list, str, str | None]:
+    """仅抓取当天期次（按北京时间每日 10:00 划分竞彩营业日）的未开赛场次"""
+    now_bj = datetime.now(BJ_TZ)
+    biz_dt = now_bj - timedelta(hours=10)
+    target_wk = WEEKDAY_CN[biz_dt.weekday()]
+
     session = requests.Session()
     html, err = fetch_html(session, JC_URLS["main"], retries=3)
     if not html:
-        return [], f"500彩票网主页面请求失败：{err}"
+        return [], target_wk, f"500彩票网主页面请求失败：{err}"
 
     time.sleep(1.5)
     jqs_map = fetch_500_jqs(session)
     time.sleep(1.5)
     bf_map = fetch_500_bf(session)
 
-    now_bj = datetime.now(BJ_TZ)
-    matches = []
+    today_matches = []
     for m in re.finditer(r'<tr[^>]*data-homesxname="([^"]+)"[^>]*>(.*?)</tr>', html, re.S):
         tr_tag, tr_body = m.group(0), m.group(2)
 
@@ -190,6 +231,10 @@ def fetch_jc_all() -> tuple[list, str | None]:
         match_num = get_attr("data-matchnum") or get_attr("data-processname")
         match_time = get_attr("data-matchtime") or get_attr("data-pendtime")
         if not home or not away:
+            continue
+
+        # 仅保留当天期次（如 "周五001"）
+        if not match_num.startswith(target_wk):
             continue
 
         if match_time:
@@ -219,21 +264,47 @@ def fetch_jc_all() -> tuple[list, str | None]:
             elif len(all_sp) >= 3:
                 hhad_odds = all_sp[:3]
 
+        euro_odds = extract_euro_avg_odds(tr_tag, tr_body)
         key = f"{home}_{away}"
-        matches.append({
+
+        today_matches.append({
             "key": key, "match_num": match_num, "league": league,
             "home": home, "away": away, "kickoff_str": kickoff_str,
             "had": had_odds, "goal_line": goal_line, "hhad": hhad_odds,
-            "jqs": jqs_map.get(key, {}), "bf": bf_map.get(key, {}),
+            "euro": euro_odds, "jqs": jqs_map.get(key, {}), "bf": bf_map.get(key, {}),
         })
 
-    if not matches:
-        return [], "500彩票网未解析到未开赛场次"
-    return matches, None
+    return today_matches, target_wk, None
 
 
-# ================= Polymarket 全玩法拉取与逐条盘口归类 =================
-def fetch_polymarket_all_events(hours: int = 72) -> list:
+# ================= 竞彩 vs 平均欧赔 隐含概率差异分析 =================
+def calc_jc_euro_signal(had: list | None, euro: list | None) -> tuple[str, bool]:
+    """剔除返还率后对比竞彩与欧赔均值隐含概率，返回 (展示文本, 是否触发显著防范异动)"""
+    if not euro:
+        return "", False
+    euro_str = f"胜 {euro[0]:.2f} | 平 {euro[1]:.2f} | 负 {euro[2]:.2f}"
+    if not had:
+        return euro_str, False
+
+    def norm_probs(odds: list) -> list:
+        inv = [1.0 / o for o in odds]
+        s = sum(inv)
+        return [x / s * 100.0 for x in inv]
+
+    jc_p = norm_probs(had)
+    eu_p = norm_probs(euro)
+    labels = ["主胜", "平局", "客胜"]
+    diffs = [jc_p[i] - eu_p[i] for i in range(3)]
+    max_i = max(range(3), key=lambda i: diffs[i])
+
+    if diffs[max_i] >= 2.0:
+        tag = f" <span style='background:#fef08a;color:#854d0e;font-weight:700;padding:1px 5px;border-radius:3px;'>⚡ 竞彩低赔防范{labels[max_i]} (概率+{diffs[max_i]:.1f}%)</span>"
+        return euro_str + tag, True
+    return euro_str, False
+
+
+# ================= Polymarket 全玩法拉取与聚合 =================
+def fetch_polymarket_all_events(hours: int = 48) -> list:
     now_utc = datetime.now(timezone.utc)
     end_min = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
     end_max = (now_utc + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -308,26 +379,22 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
             q_text = (m.get("question") or label).strip()
             combined_l = f"{ev_title_l} {label.lower()} {q_text.lower()}"
 
-            # 1. 准确比分
             sc_m = re.search(r"\b(\d+)\s*-\s*(\d+)\b", label)
             if "exact score" in ev_title_l or "correct score" in ev_title_l or sc_m or "any other score" in label.lower():
                 sc_name = f"{sc_m.group(1)}:{sc_m.group(2)}" if sc_m else ("其它比分" if "other" in label.lower() else label)
                 result["scores"][sc_name] = {"prob": prob, "vol": vol}
                 continue
 
-            # 2. 大小球
             if any(k in combined_l for k in ["o/u", "over/under", "total goals", "over ", "under "]) and not any(k in combined_l for k in ["corner", "card"]):
                 short = re.sub(r"(?i)will there be |goals scored.*|\?", "", label).strip()
                 result["totals"][short] = {"prob": prob, "vol": vol}
                 continue
 
-            # 3. 让球盘
             if any(k in combined_l for k in ["spread", "handicap"]) or re.search(r"[+-]\d+\.5", label):
                 short = re.sub(r"(?i)spread:\s*", "", label).strip()
                 result["spreads"][short] = {"prob": prob, "vol": vol}
                 continue
 
-            # 4. 胜平负
             if any(k in combined_l for k in ["halftime", "half-time", "1st half", "corner", "card", "both teams", "btts", "clean sheet"]):
                 continue
 
@@ -341,14 +408,28 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
     return result
 
 
-# ================= 变化量格式化 =================
-def fmt_odds_diff(cur: float, prev: float | None) -> str:
-    if prev is None or abs(cur - prev) < 0.005:
+# ================= 双基线变化量格式化 =================
+def fmt_dual_odds(cur: float, prev: float | None, init: float | None) -> str:
+    """同时显示近1小时变化(1h)与较初盘累计变化(初)"""
+    tags = []
+    d_prev = (cur - prev) if prev is not None else 0.0
+    d_init = (cur - init) if init is not None else 0.0
+
+    if prev is not None and abs(d_prev) >= 0.005:
+        c = "#16a34a" if d_prev < 0 else "#dc2626"
+        a = "↓" if d_prev < 0 else "↑"
+        tags.append(f'<span style="color:{c};">1h{a}{abs(d_prev):.2f}</span>')
+
+    if init is not None and abs(d_init) >= 0.005:
+        # 若与 1h 变化数值不同，或者 1h 无变化但较初盘有变，均展示较初盘变化
+        if not tags or abs(d_init - d_prev) >= 0.005:
+            c = "#15803d" if d_init < 0 else "#b91c1c"
+            a = "↓" if d_init < 0 else "↑"
+            tags.append(f'<span style="color:{c};font-weight:600;">初{a}{abs(d_init):.2f}</span>')
+
+    if not tags:
         return f"{cur:.2f}"
-    diff = cur - prev
-    color = "#16a34a" if diff < 0 else "#dc2626"
-    arrow = "↓" if diff < 0 else "↑"
-    return f'{cur:.2f}<span style="color:{color};font-size:11px;">({arrow}{abs(diff):.2f})</span>'
+    return f'{cur:.2f}<span style="font-size:11px;">({"|".join(tags)})</span>'
 
 
 def fmt_num_diff(cur: float, prev: float | None, unit: str = "", precision: int = 1) -> str:
@@ -362,19 +443,48 @@ def fmt_num_diff(cur: float, prev: float | None, unit: str = "", precision: int 
     return f'{base} <span style="color:{color};font-size:11px;">({d_str})</span>'
 
 
-# ================= AI 分析（带 503/429 自动重试与多模型容错） =================
-def build_rule_analysis(item: dict) -> str:
-    notes = []
-    jc, prev, pm = item["jc"], item["prev"], item["pm"]
-    if jc["had"] and prev.get("had"):
-        diffs = [jc["had"][i] - prev["had"][i] for i in range(3)]
+# ================= 异动检测 & AI 分析 =================
+def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_flag: bool) -> list[str]:
+    reasons = []
+    if euro_flag:
+        reasons.append("欧赔/竞彩明显背离")
+
+    # 胜平负累计或近1小时大幅降水
+    if jc["had"]:
         labels = ["主胜", "平局", "客胜"]
-        min_idx = min(range(3), key=lambda i: diffs[i])
-        if diffs[min_idx] <= -0.04:
-            notes.append(f"竞彩{labels[min_idx]}水位下调({diffs[min_idx]:+.2f})")
-    if item["bf_drops"]:
-        top_drop = item["bf_drops"][0]
-        notes.append(f"竞彩比分{top_drop[0]}显著降水({top_drop[2]:+.2f})")
+        base_had = init.get("had") or prev.get("had")
+        if base_had:
+            for i in range(3):
+                diff = jc["had"][i] - base_had[i]
+                if diff <= -0.05:
+                    reasons.append(f"胜平负{labels[i]}较初盘降水{abs(diff):.2f}")
+
+    # 让球水位大幅降水
+    if jc["hhad"]:
+        base_hhad = init.get("hhad") or prev.get("hhad")
+        if base_hhad:
+            for i, lbl in enumerate(["让胜", "让平", "让负"]):
+                diff = jc["hhad"][i] - base_hhad[i]
+                if diff <= -0.06:
+                    reasons.append(f"{lbl}较初盘降水{abs(diff):.2f}")
+
+    # Polymarket 资金突增或概率大幅波动
+    if pm:
+        prev_pm = prev.get("pm") or {}
+        vol_jump = pm["total_vol"] - (prev_pm.get("total_vol") or pm["total_vol"])
+        if vol_jump >= 2000:
+            reasons.append(f"PM近1h成交激增+${vol_jump:,.0f}")
+        for k, v in pm["1x2"].items():
+            p_old = (prev_pm.get("1x2") or {}).get(k, {}).get("prob")
+            if p_old is not None and abs(v["prob"] - p_old) >= 3.0:
+                reasons.append(f"PM({k})概率异动{v['prob'] - p_old:+.1f}%")
+
+    return reasons
+
+
+def build_rule_analysis(item: dict) -> str:
+    notes = list(item["anomalies"])
+    pm = item["pm"]
     if pm and pm.get("1x2"):
         top_k = max(pm["1x2"], key=lambda k: pm["1x2"][k]["prob"])
         top_v = pm["1x2"][top_k]
@@ -386,60 +496,62 @@ def build_rule_analysis(item: dict) -> str:
 
 
 def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
+    """仅把重点场次（有 Polymarket 或触发异动，最多 10 场）精简后送入 Gemini，超时放宽至 60s"""
     if not GEMINI_API_KEY:
         return {}, "内置量化规则（未配置 GEMINI_API_KEY）"
-    if not items:
+
+    focus_items = [it for it in items if it["pm"] or it["anomalies"]][:10]
+    if not focus_items:
+        focus_items = items[:6]
+    if not focus_items:
         return {}, "无比赛数据"
 
-    # 优先挑出匹配到 Polymarket 的比赛送给 AI 分析，再补齐其余重点场次（共最多 15 场）
-    prioritized = sorted(items, key=lambda x: (x["pm"] is None))[:15]
     brief_list = []
-    for it in prioritized:
+    for it in focus_items:
         jc, pm = it["jc"], it["pm"]
         pm_sc_top = sorted(pm["scores"].items(), key=lambda x: x[1]["vol"], reverse=True)[:3] if (pm and pm["scores"]) else None
         brief_list.append({
             "key": jc["key"],
             "match": f"[{jc['match_num']}]{jc['league']} {jc['home']} vs {jc['away']}",
-            "had": jc["had"], "prev_had": it["prev"].get("had"),
+            "had": jc["had"], "init_had": it["init"].get("had"),
+            "euro": jc["euro"],
             "hhad": f"({jc['goal_line']}){jc['hhad']}",
-            "bf_top": it["bf_top"][:3], "bf_drops": it["bf_drops"][:2],
+            "anomalies": it["anomalies"],
             "pm_1x2": pm["1x2"] if pm else None,
-            "pm_scores_by_vol": pm_sc_top,
-            "pm_totals": list(pm["totals"].items())[:3] if (pm and pm["totals"]) else None,
-            "pm_spreads": list(pm["spreads"].items())[:3] if (pm and pm["spreads"]) else None,
+            "pm_scores_top3": pm_sc_top,
         })
 
     prompt = (
-        "你是足球盘口与预测市场量化分析师。请根据每场比赛的竞彩水位变化（胜平负/让球/比分）"
-        "以及 Polymarket 预测市场支持力度与比分买量分布，为每场比赛输出 1 段简明中文分析（50~80字），包含异动解读、赛果倾向与风险点。\n"
-        "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 标记。\n"
+        "你是足球盘口与预测市场量化分析师。请结合每场比赛的竞彩水位(初盘vs现盘)、平均欧赔背离、"
+        "以及Polymarket资金深度与比分买量，为每场输出1段50~70字简明中文点评（含异动解读、赛果倾向、风险点）。\n"
+        "严格返回纯JSON对象 {\"match_key\": \"点评\"}，不要markdown代码块。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
     )
 
-    candidate_models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"]
+    candidate_models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
     last_err = ""
 
     for model_name in candidate_models:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
-        for attempt in range(2):  # 每个模型遇到 503/429 自动重试一次
+        for attempt in range(2):
             try:
                 resp = requests.post(
                     url,
                     json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}},
-                    timeout=35,
+                    timeout=60,
                 )
                 if resp.status_code == 200:
                     text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
                     text = re.sub(r"^```json\s*|\s*```$", "", text.strip())
-                    return json.loads(text), f"{model_name} AI 实时分析"
+                    return json.loads(text), f"{model_name} AI 实时分析（覆盖 {len(focus_items)} 场重点）"
                 last_err = f"HTTP {resp.status_code}"
                 if resp.status_code in (429, 500, 503):
-                    time.sleep(3 * (attempt + 1))
+                    time.sleep(4 * (attempt + 1))
                     continue
                 break
             except Exception as e:
                 last_err = type(e).__name__
-                time.sleep(2)
+                time.sleep(3)
 
     return {}, f"Gemini 暂不可用({last_err})，已降级规则分析"
 
@@ -451,66 +563,90 @@ def main():
     prev_time = prev_snap.get("_updated_at", "首次运行")
     prev_matches = prev_snap.get("matches", {})
 
-    jc_matches, jc_err = fetch_jc_all()
-    pm_events = fetch_polymarket_all_events(hours=72)
+    jc_matches, target_wk, jc_err = fetch_jc_today()
+    pm_events = fetch_polymarket_all_events(hours=48) if jc_matches else []
 
-    items, new_matches_snap = [], {}
+    items = []
+    # 保留快照中未过期场次，并更新今日场次的 init/prev 双基线
+    new_matches_snap = dict(prev_matches)
+
     for jc in jc_matches:
         key = jc["key"]
-        prev = prev_matches.get(key, {})
+        init_d, prev_d, init_time = get_dual_history(prev_matches, key)
         pm_data = match_all_pm_events(jc, pm_events)
 
-        bf_top = sorted(jc["bf"].items(), key=lambda x: x[1])[:5]
-        bf_drops = []
-        prev_bf = prev.get("bf", {})
-        for sc, val in jc["bf"].items():
-            if sc in prev_bf and (val - prev_bf[sc]) <= -0.1:
-                bf_drops.append((sc, val, round(val - prev_bf[sc], 2)))
-        bf_drops.sort(key=lambda x: x[2])
-
-        items.append({"jc": jc, "prev": prev, "pm": pm_data, "bf_top": bf_top, "bf_drops": bf_drops})
-        new_matches_snap[key] = {
+        cur_state = {
             "had": jc["had"], "hhad": jc["hhad"],
             "jqs": jc["jqs"], "bf": jc["bf"], "pm": pm_data,
         }
+        if not init_d:
+            init_d, init_time = cur_state, now_str
+
+        euro_html, euro_flag = calc_jc_euro_signal(jc["had"], jc["euro"])
+        anomalies = detect_anomalies(jc, init_d, prev_d, pm_data, euro_flag)
+        bf_top = sorted(jc["bf"].items(), key=lambda x: x[1])[:5]
+
+        items.append({
+            "jc": jc, "init": init_d, "prev": prev_d, "init_time": init_time,
+            "pm": pm_data, "euro_html": euro_html, "anomalies": anomalies, "bf_top": bf_top,
+        })
+        new_matches_snap[key] = {"init": init_d, "prev": cur_state, "init_time": init_time}
+
+    # 清理快照体积：仅保留最近 120 场历史记录
+    if len(new_matches_snap) > 120:
+        keep_keys = list(new_matches_snap.keys())[-120:]
+        new_matches_snap = {k: new_matches_snap[k] for k in keep_keys}
 
     save_snapshot({"_updated_at": now_str, "matches": new_matches_snap})
 
-    # 保持竞彩官方场次顺序（001, 002, 003...），不再将 Polymarket 强行置顶
     ai_map, ai_mode = fetch_gemini_batch_analysis(items)
     cards = []
     matched_cnt = sum(1 for x in items if x["pm"])
+    anomaly_cnt = sum(1 for x in items if x["anomalies"])
 
     for it in items:
-        jc, prev, pm = it["jc"], it["prev"], it["pm"]
-        prev_had = prev.get("had") or [None, None, None]
-        prev_hhad = prev.get("hhad") or [None, None, None]
+        jc, init_d, prev_d, pm = it["jc"], it["init"], it["prev"], it["pm"]
+        p_had, i_had = prev_d.get("had") or [None, None, None], init_d.get("had") or [None, None, None]
+        p_hhad, i_hhad = prev_d.get("hhad") or [None, None, None], init_d.get("hhad") or [None, None, None]
 
         had_html = (
-            f"胜 {fmt_odds_diff(jc['had'][0], prev_had[0])} | 平 {fmt_odds_diff(jc['had'][1], prev_had[1])} | 负 {fmt_odds_diff(jc['had'][2], prev_had[2])}"
+            f"胜 {fmt_dual_odds(jc['had'][0], p_had[0], i_had[0])} | "
+            f"平 {fmt_dual_odds(jc['had'][1], p_had[1], i_had[1])} | "
+            f"负 {fmt_dual_odds(jc['had'][2], p_had[2], i_had[2])}"
             if jc["had"] else "未开售"
         )
         gl_txt = jc["goal_line"] or "让"
         hhad_html = (
-            f"让({gl_txt}) 胜 {fmt_odds_diff(jc['hhad'][0], prev_hhad[0])} | 平 {fmt_odds_diff(jc['hhad'][1], prev_hhad[1])} | 负 {fmt_odds_diff(jc['hhad'][2], prev_hhad[2])}"
+            f"让({gl_txt}) 胜 {fmt_dual_odds(jc['hhad'][0], p_hhad[0], i_hhad[0])} | "
+            f"平 {fmt_dual_odds(jc['hhad'][1], p_hhad[1], i_hhad[1])} | "
+            f"负 {fmt_dual_odds(jc['hhad'][2], p_hhad[2], i_hhad[2])}"
             if jc["hhad"] else "未开售"
         )
+        euro_line = f"<div><strong>平均欧赔：</strong>{it['euro_html']}</div>" if it["euro_html"] else ""
+
         jqs_str = " | ".join(
-            f"{k}:{fmt_odds_diff(v, prev.get('jqs', {}).get(k))}"
+            f"{k}:{fmt_dual_odds(v, (prev_d.get('jqs') or {}).get(k), (init_d.get('jqs') or {}).get(k))}"
             for k, v in sorted(jc["jqs"].items(), key=lambda x: x[1])[:4]
         ) if jc["jqs"] else "暂未获取"
+
         bf_str = " | ".join(
-            f"{k}:{fmt_odds_diff(v, prev.get('bf', {}).get(k))}"
+            f"{k}:{fmt_dual_odds(v, (prev_d.get('bf') or {}).get(k), (init_d.get('bf') or {}).get(k))}"
             for k, v in it["bf_top"][:5]
         ) if it["bf_top"] else "暂未获取"
 
+        # 标题标签
+        badges = []
+        if it["anomalies"]:
+            badges.append('<span style="background:#fee2e2;color:#b91c1c;font-weight:700;font-size:11px;padding:2px 6px;border-radius:4px;margin-left:6px;">🔥 水位异动</span>')
         if pm:
-            prev_pm = prev.get("pm") or {}
+            badges.append('<span style="background:#dcfce7;color:#166534;font-size:11px;padding:2px 6px;border-radius:4px;margin-left:6px;">已匹配 Polymarket</span>')
+
+        if pm:
+            prev_pm = prev_d.get("pm") or {}
             pm_parts = [
                 f"<div style='font-size:12px;color:#334155;margin:8px 0 4px;'><strong>Polymarket 全玩法支持力度</strong>（总成交：${fmt_num_diff(pm['total_vol'], prev_pm.get('total_vol'), '', 0)}）</div>"
             ]
 
-            # 1. 胜平负表
             if pm["1x2"]:
                 prev_1x2 = prev_pm.get("1x2", {})
                 rows = []
@@ -537,7 +673,6 @@ def main():
                   {''.join(rows)}
                 </table>""")
 
-            # 2. 让球盘（紫色高亮醒目框）
             if pm["spreads"]:
                 prev_sp = prev_pm.get("spreads", {})
                 top_sp = sorted(pm["spreads"].items(), key=lambda x: x[1]["vol"], reverse=True)[:4]
@@ -553,7 +688,6 @@ def main():
                   <strong style="color:#6d28d9;">⚖️ PM让球盘(按买量)：</strong>{' &nbsp;|&nbsp; '.join(sp_items)}
                 </div>""")
 
-            # 3. 大小球
             if pm["totals"]:
                 prev_tot = prev_pm.get("totals", {})
                 top_tot = sorted(pm["totals"].items(), key=lambda x: x[1]["vol"], reverse=True)[:4]
@@ -563,7 +697,6 @@ def main():
                 )
                 pm_parts.append(f"<div style='font-size:12px;margin-top:5px;color:#1e293b;'><strong>⚽ PM大小球(按买量)：</strong>{tot_line}</div>")
 
-            # 4. 比分买量分布（玫红色高亮醒目框，严格按买量从高到低）
             if pm["scores"]:
                 prev_sc = prev_pm.get("scores", {})
                 top_pm_sc = sorted(pm["scores"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:6]
@@ -582,21 +715,22 @@ def main():
                 </div>""")
 
             pm_html = "".join(pm_parts)
-            badge = '<span style="background:#dcfce7;color:#166534;font-size:11px;padding:2px 6px;border-radius:4px;margin-left:6px;">已匹配 Polymarket</span>'
         else:
             pm_html = "<div style='color:#94a3b8;font-size:12px;margin-top:6px;'>Polymarket 未开此场盘口</div>"
-            badge = ""
 
         ai_text = ai_map.get(jc["key"]) or build_rule_analysis(it)
+        border_color = "#f87171" if it["anomalies"] else "#cbd5e1"
+
         cards.append(f"""
-        <div style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin-bottom:14px;background:#fff;">
+        <div style="border:1.5px solid {border_color};border-radius:8px;padding:12px;margin-bottom:14px;background:#fff;">
           <div style="font-size:15px;font-weight:700;color:#0f172a;">
             [{jc['match_num']}] {jc['league']} | {jc['home']} vs {jc['away']}
-            <span style="font-weight:400;font-size:12px;color:#64748b;">({jc['kickoff_str']})</span>{badge}
+            <span style="font-weight:400;font-size:12px;color:#64748b;">({jc['kickoff_str']})</span>{''.join(badges)}
           </div>
-          <div style="background:#f0f7ff;padding:8px 10px;border-radius:6px;margin:8px 0;font-size:12.5px;color:#1e3a8a;line-height:1.7;">
+          <div style="background:#f0f7ff;padding:8px 10px;border-radius:6px;margin:8px 0;font-size:12.5px;color:#1e3a8a;line-height:1.75;">
             <div><strong>胜平负：</strong>{had_html}</div>
             <div><strong>让球盘：</strong>{hhad_html}</div>
+            {euro_line}
             <div><strong>总进球(热门)：</strong>{jqs_str}</div>
             <div><strong>比分水位(Top5)：</strong>{bf_str}</div>
           </div>
@@ -607,20 +741,22 @@ def main():
         </div>""")
 
     err_banner = f"<div style='color:#dc2626;font-size:12px;margin-bottom:8px;'>⚠ {jc_err}</div>" if jc_err else ""
+    empty_msg = f"<p style='color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</p>"
     html = f"""
     <html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f1f5f9;padding:14px;">
       <div style="max-width:760px;margin:0 auto;">
-        <h2 style="margin:0 0 6px;color:#0f172a;">⚽ 竞彩全玩法水位变动 × Polymarket 全盘口监控</h2>
+        <h2 style="margin:0 0 6px;color:#0f172a;">⚽ 今日【{target_wk}】期次竞彩 × Polymarket 监控</h2>
         <div style="font-size:12px;color:#64748b;margin-bottom:10px;line-height:1.6;">
-          本次生成：{now_str} | 对比基线：{prev_time}<br/>
-          竞彩未开赛：{len(items)} 场（按竞彩编号排序，已匹配 Polymarket：{matched_cnt} 场） | 分析引擎：{ai_mode}
+          本次生成：{now_str} | 上一小时基线：{prev_time}<br/>
+          当期未开赛：{len(items)} 场（🔥 异动：{anomaly_cnt} 场 | 匹配 Polymarket：{matched_cnt} 场）<br/>
+          分析引擎：{ai_mode}
         </div>
         {err_banner}
-        {''.join(cards)}
+        {''.join(cards) if cards else empty_msg}
       </div>
     </body></html>"""
 
-    subject = f"竞彩全玩法×Polymarket ({datetime.now(BJ_TZ).strftime('%m-%d %H:00')} | 匹配{matched_cnt}/{len(items)}场)"
+    subject = f"今日【{target_wk}】竞彩×Polymarket ({datetime.now(BJ_TZ).strftime('%m-%d %H:00')} | 异动{anomaly_cnt}/{len(items)}场)"
     msg = MIMEText(html, "html", "utf-8")
     msg["From"] = SENDER_EMAIL
     msg["To"] = RECEIVER_EMAIL
@@ -628,7 +764,7 @@ def main():
     with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=15) as server:
         server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
         server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
-    print(f"发送成功 -> {RECEIVER_EMAIL} | 竞彩 {len(items)} 场，匹配 {matched_cnt} 场 | {ai_mode}")
+    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场，异动 {anomaly_cnt} 场 | {ai_mode}")
 
 
 if __name__ == "__main__":
