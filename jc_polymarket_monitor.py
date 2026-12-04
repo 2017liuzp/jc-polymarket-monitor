@@ -440,14 +440,23 @@ def fetch_jc_today() -> tuple[list, str, str, str | None]:
 
         kickoff_ts = None
         if match_time:
-            try:
-                fmt = "%Y-%m-%d %H:%M:%S" if len(match_time) > 16 else "%Y-%m-%d %H:%M"
-                kickoff = datetime.strptime(match_time, fmt).replace(tzinfo=BJ_TZ)
+            kickoff = None
+            for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+                try:
+                    kickoff = datetime.strptime(match_time, fmt).replace(tzinfo=BJ_TZ)
+                    break
+                except ValueError:
+                    pass
+            if kickoff is None and re.fullmatch(r"\d{1,2}:\d{2}", match_time):
+                hh, mm = map(int, match_time.split(":"))
+                base_date = biz_dt.date() + timedelta(days=1 if hh < 10 else 0)
+                kickoff = datetime(base_date.year, base_date.month, base_date.day, hh, mm, tzinfo=BJ_TZ)
+            if kickoff:
                 if kickoff <= now_bj:
                     continue
                 kickoff_ts = kickoff.timestamp()
                 kickoff_str = kickoff.strftime("%m-%d %H:%M")
-            except ValueError:
+            else:
                 kickoff_str = match_time
         else:
             kickoff_str = "待定"
