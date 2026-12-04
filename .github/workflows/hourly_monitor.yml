@@ -29,6 +29,7 @@ jobs:
           QQ_AUTH_CODE: ${{ secrets.QQ_AUTH_CODE }}
           TO_EMAIL: "1419589082@qq.com"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
         run: python jc_polymarket_monitor.py
 
       - name: Save snapshot for next hour comparison
