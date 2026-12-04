@@ -14,10 +14,12 @@ SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
 SNAPSHOT_FILE = "history_snapshot.json"
 WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+ODDS_CACHE_HOURS = 3  # 欧亚接口缓存 3 小时，大幅节省免费额度
 
 JC_URLS = {
     "main": "https://trade.500.com/jczq/",
@@ -35,11 +37,30 @@ HEADERS_500 = {
     "Accept-Language": "zh-CN,zh;q=0.9",
 }
 
-HEADERS_ODDS_500 = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Referer": "https://odds.500.com/",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "zh-CN,zh;q=0.9",
+# 竞彩联赛名 -> The Odds API sport_key 映射
+LEAGUE_TO_ODDS_API = {
+    "英超": "soccer_epl",
+    "英冠": "soccer_efl_champ",
+    "西甲": "soccer_spain_la_liga",
+    "西乙": "soccer_spain_segunda_division",
+    "德甲": "soccer_germany_bundesliga",
+    "德乙": "soccer_germany_bundesliga2",
+    "意甲": "soccer_italy_serie_a",
+    "意乙": "soccer_italy_serie_b",
+    "法甲": "soccer_france_ligue_one",
+    "法乙": "soccer_france_ligue_two",
+    "荷甲": "soccer_netherlands_eredivisie",
+    "葡超": "soccer_portugal_primeira_liga",
+    "挪超": "soccer_norway_eliteserien",
+    "瑞超": "soccer_sweden_allsvenskan",
+    "日职": "soccer_japan_j_league",
+    "J联赛": "soccer_japan_j_league",
+    "韩职": "soccer_korea_kleague1",
+    "澳超": "soccer_australia_aleague",
+    "美职": "soccer_usa_mls",
+    "欧冠": "soccer_uefa_champs_league",
+    "欧联": "soccer_uefa_europa_league",
+    "欧协联": "soccer_uefa_europa_conference_league",
 }
 
 BF_CODE_MAP = {
@@ -109,13 +130,135 @@ def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str]:
     return entry, entry, ""
 
 
-# ================= 500彩票网抓取（含欧亚诊断） =================
-def fetch_html(session: requests.Session, url: str, retries: int = 3, headers: dict = None) -> tuple[str, str | None]:
+# ================= The Odds API 欧赔 & 亚指（带 3 小时省额度缓存） =================
+def fetch_odds_api_for_today(jc_matches: list, prev_cache: dict) -> tuple[list, dict, str]:
+    """
+    仅针对今日竞彩涉及的联赛调用 The Odds API（欧赔 h2h + 亚指 spreads），
+    3 小时内直接复用缓存，大幅节省免费额度。
+    """
+    if not ODDS_API_KEY:
+        return [], prev_cache, "未配置 ODDS_API_KEY"
+
+    sport_keys = sorted({
+        LEAGUE_TO_ODDS_API[m["league"]]
+        for m in jc_matches
+        if m["league"] in LEAGUE_TO_ODDS_API
+    })
+    if not sport_keys:
+        return [], prev_cache, "今日联赛暂无对应国际欧亚映射"
+
+    now_ts = time.time()
+    cached_ts = prev_cache.get("ts", 0)
+    cached_sports = set(prev_cache.get("sports", []))
+    cached_events = prev_cache.get("events", [])
+    remaining = prev_cache.get("remaining", "未知")
+
+    # 若缓存未超过 3 小时且覆盖了今日全部联赛，直接复用缓存（0 额度消耗）
+    if (now_ts - cached_ts) < ODDS_CACHE_HOURS * 3600 and set(sport_keys).issubset(cached_sports) and cached_events:
+        return cached_events, prev_cache, f"已加载欧亚缓存（剩余额度：{remaining}）"
+
+    all_simplified = []
+    for sk in sport_keys:
+        url = f"https://api.the-odds-api.com/v4/sports/{sk}/odds"
+        params = {
+            "apiKey": ODDS_API_KEY,
+            "regions": "eu",
+            "markets": "h2h,spreads",
+            "oddsFormat": "decimal",
+        }
+        try:
+            resp = requests.get(url, params=params, timeout=15)
+            if "x-requests-remaining" in resp.headers:
+                remaining = resp.headers["x-requests-remaining"]
+            if resp.status_code != 200:
+                continue
+
+            for ev in resp.json():
+                home_name = ev.get("home_team", "")
+                away_name = ev.get("away_team", "")
+                bookmakers = ev.get("bookmakers", [])
+                if not bookmakers:
+                    continue
+
+                # 1. 计算所有欧洲主流公司平均欧赔 (h2h)
+                h_list, d_list, a_list = [], [], []
+                for bk in bookmakers:
+                    for mk in bk.get("markets", []):
+                        if mk.get("key") != "h2h":
+                            continue
+                        outs = {o["name"]: float(o["price"]) for o in mk.get("outcomes", [])}
+                        if home_name in outs and away_name in outs and "Draw" in outs:
+                            h_list.append(outs[home_name])
+                            d_list.append(outs["Draw"])
+                            a_list.append(outs[away_name])
+
+                euro_avg = None
+                if h_list:
+                    euro_avg = [
+                        round(sum(h_list) / len(h_list), 2),
+                        round(sum(d_list) / len(d_list), 2),
+                        round(sum(a_list) / len(a_list), 2),
+                    ]
+
+                # 2. 提取主流亚指/让球盘 (spreads，优先 Pinnacle 平博)
+                preferred_bks = ["pinnacle", "betfair_ex_eu", "1xbet", "unibet_eu", "marathonbet"]
+                bk_sorted = sorted(
+                    bookmakers,
+                    key=lambda b: preferred_bks.index(b["key"]) if b["key"] in preferred_bks else 99,
+                )
+                asian_info = ""
+                for bk in bk_sorted:
+                    for mk in bk.get("markets", []):
+                        if mk.get("key") != "spreads":
+                            continue
+                        outs = mk.get("outcomes", [])
+                        if len(outs) >= 2:
+                            o_home = next((o for o in outs if o["name"] == home_name), outs[0])
+                            o_away = next((o for o in outs if o["name"] == away_name), outs[1])
+                            pt = o_home.get("point", 0)
+                            pt_str = f"{pt:+g}" if pt != 0 else "0"
+                            bk_title = "平博" if bk["key"] == "pinnacle" else bk.get("title", bk["key"])
+                            asian_info = f"{bk_title}：主({pt_str}) {o_home['price']:.2f} | 客 {o_away['price']:.2f}"
+                            break
+                    if asian_info:
+                        break
+
+                all_simplified.append({
+                    "home": home_name,
+                    "away": away_name,
+                    "euro": euro_avg,
+                    "asian": asian_info,
+                })
+        except Exception:
+            continue
+
+    new_cache = {
+        "ts": now_ts,
+        "sports": sport_keys,
+        "events": all_simplified,
+        "remaining": remaining,
+    }
+    return all_simplified, new_cache, f"The Odds API 实时更新（剩余额度：{remaining}）"
+
+
+def match_odds_api_event(jc: dict, odds_events: list) -> tuple[list | None, str]:
+    h_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], ""))
+    a_en = strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
+    if not h_en or not a_en:
+        return None, ""
+    for ev in odds_events:
+        eh, ea = strip_accents(ev["home"]), strip_accents(ev["away"])
+        if (h_en in eh or eh in h_en) and (a_en in ea or ea in a_en):
+            return ev.get("euro"), ev.get("asian", "")
+    return None, ""
+
+
+# ================= 500彩票网抓取 =================
+def fetch_html(session: requests.Session, url: str, retries: int = 3) -> tuple[str, str | None]:
     last_err = None
-    req_headers = headers or HEADERS_500
     for i in range(retries):
         try:
-            resp = session.get(url, headers=req_headers, timeout=18)
+            resp = session.get(url, headers=HEADERS_500, timeout=20)
             resp.raise_for_status()
             resp.encoding = "gb18030"
             return resp.text, None
@@ -134,69 +277,6 @@ def extract_row_odds(row_html: str) -> list | None:
     btns = re.findall(r'class="[^"]*betbtn[^"]*"[^>]*>(.*?)</span>', row_html, re.S)
     nums = [float(m.group(0)) for b in btns if (m := re.search(r'\d+\.\d{2}', re.sub(r'<[^>]+>', '', b)))]
     return nums[:3] if len(nums) >= 3 else None
-
-
-def fetch_500_euro_and_asian(session: requests.Session, fid: str) -> tuple[str, str, str]:
-    """根据 fid 抓取平均欧赔与主流亚指，返回 (euro_str, asian_str, diag_note)"""
-    euro_str, asian_str, diag = "", "", ""
-    if not fid:
-        return "", "", "未提取到fid"
-
-    # 1. 平均欧赔（ouzhi）
-    oz_html, oz_err = fetch_html(session, f"https://odds.500.com/fenxi/ouzhi-{fid}.shtml", retries=1, headers=HEADERS_ODDS_500)
-    if oz_err:
-        diag = f"ouzhi请求失败({oz_err[:40]})"
-    elif oz_html:
-        def get_by_id(el_id: str) -> str:
-            m = re.search(rf'id="{el_id}"[^>]*>\s*([\d.]+)\s*<', oz_html)
-            return m.group(1) if m else ""
-
-        iw, idr, il = get_by_id("avwinf2"), get_by_id("avdrawf2"), get_by_id("avlostf2")
-        lw, ldr, ll = get_by_id("avwinj2"), get_by_id("avdrawj2"), get_by_id("avlostj2")
-        if lw and ldr and ll:
-            if iw and idr and il and (iw != lw or idr != ldr or il != ll):
-                euro_str = f"初 {iw}/{idr}/{il} → 即 {lw}/{ldr}/{ll}"
-            else:
-                euro_str = f"即 {lw} / {ldr} / {ll}"
-        else:
-            idx = oz_html.find("平均值")
-            if idx != -1:
-                clean = re.sub(r'<[^>]+>', ' ', oz_html[idx:idx + 1200])
-                nums = [x for x in re.findall(r'\b\d{1,2}\.\d{2}\b', clean) if 1.01 <= float(x) <= 40.0]
-                if len(nums) >= 6:
-                    euro_str = f"初 {nums[0]}/{nums[1]}/{nums[2]} → 即 {nums[3]}/{nums[4]}/{nums[5]}"
-                elif len(nums) >= 3:
-                    euro_str = f"即 {nums[0]} / {nums[1]} / {nums[2]}"
-            if not euro_str:
-                diag = f"ouzhi页面已返回(len={len(oz_html)})但未匹配到均值"
-
-    time.sleep(0.3)
-
-    # 2. 主流亚指（yazhi）
-    yz_html, yz_err = fetch_html(session, f"https://odds.500.com/fenxi/yazhi-{fid}.shtml", retries=1, headers=HEADERS_ODDS_500)
-    if yz_html:
-        pan_re = re.compile(
-            r'(\d\.\d{2,3})\s+((?:受)?(?:平手/半球|半球/一球|一球/球半|球半/两球|两球/两球半|平/半|半/一|一/球半|平手|半球|一球|球半|两球半|两球|三球)[^\s\d]{0,4})\s+(\d\.\d{2,3})'
-        )
-        preferred = ["澳门", "皇冠", "Bet365", "金宝博", "易胜博", "韦德", "立博"]
-        for comp in preferred:
-            pos = yz_html.find(comp)
-            if pos == -1:
-                continue
-            chunk = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', yz_html[pos:pos + 2800]))
-            matches = pan_re.findall(chunk)
-            if len(matches) >= 2:
-                live_m, init_m = matches[0], matches[1]
-                asian_str = f"{comp}：初[{init_m[0]} {init_m[1]} {init_m[2]}] → 即[{live_m[0]} {live_m[1]} {live_m[2]}]"
-                break
-            elif len(matches) == 1:
-                live_m = matches[0]
-                asian_str = f"{comp}：即[{live_m[0]} {live_m[1]} {live_m[2]}]"
-                break
-    elif yz_err and not diag:
-        diag = f"yazhi请求失败({yz_err[:40]})"
-
-    return euro_str, asian_str, diag
 
 
 def fetch_500_jqs(session: requests.Session) -> dict:
@@ -248,7 +328,7 @@ def fetch_500_bf(session: requests.Session) -> dict:
     return result
 
 
-def fetch_jc_today() -> tuple[list, str, str | None, str]:
+def fetch_jc_today() -> tuple[list, str, str | None]:
     now_bj = datetime.now(BJ_TZ)
     biz_dt = now_bj - timedelta(hours=10)
     target_wk = WEEKDAY_CN[biz_dt.weekday()]
@@ -256,7 +336,7 @@ def fetch_jc_today() -> tuple[list, str, str | None, str]:
     session = requests.Session()
     html, err = fetch_html(session, JC_URLS["main"], retries=3)
     if not html:
-        return [], target_wk, f"500彩票网主页面请求失败：{err}", ""
+        return [], target_wk, f"500彩票网主页面请求失败：{err}"
 
     time.sleep(1.2)
     jqs_map = fetch_500_jqs(session)
@@ -264,8 +344,6 @@ def fetch_jc_today() -> tuple[list, str, str | None, str]:
     bf_map = fetch_500_bf(session)
 
     today_matches = []
-    first_diag = ""
-
     for m in re.finditer(r'<tr[^>]*data-homesxname="([^"]+)"[^>]*>(.*?)</tr>', html, re.S):
         tr_tag, tr_body = m.group(0), m.group(2)
 
@@ -307,27 +385,16 @@ def fetch_jc_today() -> tuple[list, str, str | None, str]:
             elif len(all_sp) >= 3:
                 hhad_odds = all_sp[:3]
 
-        # 放宽 fid 提取规则（兼容所有 500.com 链接格式）
-        fid_m = (
-            re.search(r'(?:data-fixtureid|data-fid|fid)="(\d{6,9})"', tr_tag)
-            or re.search(r'(?:shuju|ouzhi|yazhi)-(\d{6,9})\.shtml', tr_body)
-            or re.search(r'fixtureid=(\d{6,9})', tr_body)
-        )
-        fid = fid_m.group(1) if fid_m else ""
-        euro_str, asian_str, diag = fetch_500_euro_and_asian(session, fid)
-        if diag and not first_diag:
-            first_diag = diag
-
         key = f"{home}_{away}"
         today_matches.append({
             "key": key, "match_num": match_num, "league": league,
             "home": home, "away": away, "kickoff_str": kickoff_str,
             "had": had_odds, "goal_line": goal_line, "hhad": hhad_odds,
-            "euro": euro_str, "asian": asian_str,
+            "euro": None, "asian": "",
             "jqs": jqs_map.get(key, {}), "bf": bf_map.get(key, {}),
         })
 
-    return today_matches, target_wk, None, first_diag
+    return today_matches, target_wk, None
 
 
 # ================= Polymarket 全玩法拉取 + 子盘口补全 =================
@@ -495,7 +562,7 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
     return result
 
 
-# ================= 变化量格式化 & 排序工具 =================
+# ================= 格式化与排序工具 =================
 def parse_total_sort_key(item: tuple) -> tuple:
     label, val = item
     is_half = 1 if ("half" in label.lower() or "1st" in label.lower()) else 0
@@ -534,9 +601,33 @@ def fmt_num_diff(cur: float, prev: float | None, unit: str = "", precision: int 
     return f'{base} <span style="color:{color};font-size:11px;">({d_str})</span>'
 
 
+def calc_jc_euro_html(had: list | None, euro: list | None) -> tuple[str, bool]:
+    if not euro:
+        return "", False
+    euro_str = f"胜 {euro[0]:.2f} | 平 {euro[1]:.2f} | 负 {euro[2]:.2f}"
+    if not had:
+        return euro_str, False
+
+    def norm_probs(odds: list) -> list:
+        inv = [1.0 / o for o in odds]
+        s = sum(inv)
+        return [x / s * 100.0 for x in inv]
+
+    jc_p, eu_p = norm_probs(had), norm_probs(euro)
+    labels = ["主胜", "平局", "客胜"]
+    diffs = [jc_p[i] - eu_p[i] for i in range(3)]
+    max_i = max(range(3), key=lambda i: diffs[i])
+    if diffs[max_i] >= 2.0:
+        tag = f" <span style='background:#fef08a;color:#854d0e;font-weight:700;padding:1px 5px;border-radius:3px;'>⚡ 竞彩低赔防范{labels[max_i]}(+{diffs[max_i]:.1f}%)</span>"
+        return euro_str + tag, True
+    return euro_str, False
+
+
 # ================= 异动检测 & 规则兜底 =================
-def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None) -> list[str]:
+def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_flag: bool) -> list[str]:
     reasons = []
+    if euro_flag:
+        reasons.append("竞彩/欧赔明显背离")
     if jc["had"]:
         labels = ["主胜", "平局", "客胜"]
         base_had = init.get("had") or prev.get("had")
@@ -593,7 +684,7 @@ def build_clear_rule_analysis(item: dict) -> str:
     return "；".join(parts)
 
 
-# ================= 扩大 Gemini 容错队列（Pro -> 多代 Flash 无缝切换） =================
+# ================= Gemini 智能体（Pro -> 多代 Flash 容错） =================
 def discover_best_gemini_models() -> list[str]:
     url = f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
     try:
@@ -625,7 +716,6 @@ def discover_best_gemini_models() -> list[str]:
 
         pros.sort(key=sort_ver)
         flashes.sort(key=sort_ver)
-        # 优先尝试 Top2 Pro，若限流/503 则依次尝试多达 5 个不同版本的 Flash，确保不轻易失败
         candidates = pros[:2] + flashes[:5]
         return candidates if candidates else ["gemini-2.5-pro", "gemini-2.5-flash"]
     except Exception:
@@ -650,7 +740,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             "match": f"[{jc['match_num']}]{jc['league']} {jc['home']} vs {jc['away']}",
             "had": jc["had"], "init_had": it["init"].get("had"),
             "hhad": f"({jc['goal_line']}){jc['hhad']}",
-            "euro": jc["euro"], "asian": jc["asian"],
+            "euro_avg": jc["euro"], "asian_spread": jc["asian"],
             "bf_top3": [x[0] for x in it["bf_top"][:3]],
             "anomalies": it["anomalies"],
             "pm_1x2": pm["1x2"] if pm else None,
@@ -658,8 +748,8 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
         })
 
     prompt = (
-        "你是顶级足球盘口、亚指欧赔与预测市场量化分析师。请综合每场比赛的竞彩初/即水位、平均欧赔、主流亚指、"
-        "以及Polymarket胜平负/让球/大小球/比分买量与OBI失衡度，为每场输出1段专业、果断的中文分析（70~100字），必须严格包含：\n"
+        "你是顶级足球盘口、亚指欧赔与预测市场量化分析师。请综合每场比赛的竞彩初/即水位、欧洲平均欧赔(euro_avg)、"
+        "国际主流亚指(asian_spread)、以及Polymarket胜平负/让球/大小球/比分买量与OBI失衡度，为每场输出1段专业、果断的中文分析（70~100字），必须严格包含：\n"
         "【倾向】明确赛果与大小球/让球方向；【逻辑】交叉验证欧亚指数与PM资金面；【防冷/比分】给出1-2个参考比分及核心风险点。\n"
         "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
@@ -686,7 +776,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
                     if attempt == 0:
                         time.sleep(2)
                         continue
-                    break  # 拥堵或限流直接切下一个模型
+                    break
                 break
             except Exception as e:
                 last_err = f"{model_name} {type(e).__name__}"
@@ -701,8 +791,10 @@ def main():
     prev_snap = load_snapshot()
     prev_time = prev_snap.get("_updated_at", "首次运行")
     prev_matches = prev_snap.get("matches", {})
+    prev_odds_cache = prev_snap.get("_odds_cache", {})
 
-    jc_matches, target_wk, jc_err, euro_diag = fetch_jc_today()
+    jc_matches, target_wk, jc_err = fetch_jc_today()
+    odds_events, new_odds_cache, odds_note = fetch_odds_api_for_today(jc_matches, prev_odds_cache) if jc_matches else ([], prev_odds_cache, "")
     pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
 
     items = []
@@ -711,6 +803,12 @@ def main():
     for jc in jc_matches:
         key = jc["key"]
         init_d, prev_d, init_time = get_dual_history(prev_matches, key)
+
+        # 匹配国际欧赔 & 亚指
+        euro_avg, asian_str = match_odds_api_event(jc, odds_events)
+        jc["euro"], jc["asian"] = euro_avg, asian_str
+        euro_html, euro_flag = calc_jc_euro_html(jc["had"], euro_avg)
+
         pm_data = match_all_pm_events(jc, pm_events)
 
         cur_state = {
@@ -720,12 +818,12 @@ def main():
         if not init_d:
             init_d, init_time = cur_state, now_str
 
-        anomalies = detect_anomalies(jc, init_d, prev_d, pm_data)
+        anomalies = detect_anomalies(jc, init_d, prev_d, pm_data, euro_flag)
         bf_top = sorted(jc["bf"].items(), key=lambda x: x[1])[:5]
 
         items.append({
             "jc": jc, "init": init_d, "prev": prev_d, "init_time": init_time,
-            "pm": pm_data, "anomalies": anomalies, "bf_top": bf_top,
+            "pm": pm_data, "euro_html": euro_html, "anomalies": anomalies, "bf_top": bf_top,
         })
         new_matches_snap[key] = {"init": init_d, "prev": cur_state, "init_time": init_time}
 
@@ -733,7 +831,7 @@ def main():
         keep_keys = list(new_matches_snap.keys())[-120:]
         new_matches_snap = {k: new_matches_snap[k] for k in keep_keys}
 
-    save_snapshot({"_updated_at": now_str, "matches": new_matches_snap})
+    save_snapshot({"_updated_at": now_str, "_odds_cache": new_odds_cache, "matches": new_matches_snap})
 
     ai_map, ai_mode = fetch_gemini_batch_analysis(items)
     cards = []
@@ -759,8 +857,8 @@ def main():
             f"负 {fmt_dual_odds(jc['hhad'][2], p_hhad[2], i_hhad[2])}"
             if jc["hhad"] else "未开售"
         )
-        euro_line = f"<div><strong>平均欧赔：</strong><span style='color:#0369a1;font-weight:600;'>{jc['euro']}</span></div>" if jc["euro"] else ""
-        asian_line = f"<div><strong>主流亚指：</strong><span style='color:#0369a1;font-weight:600;'>{jc['asian']}</span></div>" if jc["asian"] else ""
+        euro_line = f"<div><strong>平均欧赔：</strong><span style='color:#0369a1;font-weight:600;'>{it['euro_html']}</span></div>" if it["euro_html"] else ""
+        asian_line = f"<div><strong>国际亚指：</strong><span style='color:#0369a1;font-weight:600;'>{jc['asian']}</span></div>" if jc["asian"] else ""
 
         jqs_str = " | ".join(
             f"{k}:{fmt_dual_odds(v, (prev_d.get('jqs') or {}).get(k), (init_d.get('jqs') or {}).get(k))}"
@@ -886,17 +984,16 @@ def main():
         </div>""")
 
     err_banner = f"<div style='color:#dc2626;font-size:12px;margin-bottom:8px;'>⚠ {jc_err}</div>" if jc_err else ""
-    diag_line = f" | 欧亚诊断：{euro_diag}" if (euro_cnt == 0 and euro_diag) else f" | 欧亚指数：{euro_cnt}/{len(items)} 场"
     empty_msg = f"<p style='color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</p>"
 
     html = f"""
     <html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f1f5f9;padding:14px;">
       <div style="max-width:760px;margin:0 auto;">
-        <h2 style="margin:0 0 6px;color:#0f172a;">⚽ 今日【{target_wk}】期次竞彩 × 欧亚指数 × Polymarket 监控</h2>
+        <h2 style="margin:0 0 6px;color:#0f172a;">⚽ 今日【{target_wk}】期次竞彩 × 国际欧亚 × Polymarket 监控</h2>
         <div style="font-size:12px;color:#64748b;margin-bottom:10px;line-height:1.6;">
           本次生成：{now_str} | 上一小时基线：{prev_time}<br/>
-          当期未开赛：{len(items)} 场（🔥 异动：{anomaly_cnt} 场 | 匹配 Polymarket：{matched_cnt} 场{diag_line}）<br/>
-          分析引擎：{ai_mode}
+          当期未开赛：{len(items)} 场（🔥 异动：{anomaly_cnt} 场 | Polymarket：{matched_cnt} 场 | 欧亚指数：{euro_cnt} 场）<br/>
+          欧亚状态：{odds_note} &nbsp;|&nbsp; 分析引擎：{ai_mode}
         </div>
         {err_banner}
         {''.join(cards) if cards else empty_msg}
