@@ -3,6 +3,7 @@ import os
 import re
 import smtplib
 import time
+import unicodedata
 from datetime import datetime, timezone, timedelta
 from email.header import Header
 from email.mime.text import MIMEText
@@ -286,13 +287,21 @@ def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
     return {"bid_usd": round(bid_usd, 0), "obi": round(obi, 2)}
 
 
+def strip_accents(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+
+
+def strip_accents(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+
+
 def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
-    h_en = TEAM_NAME_MAP.get(jc["home"], "").lower()
-    a_en = TEAM_NAME_MAP.get(jc["away"], "").lower()
+    h_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], ""))
+    a_en = strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
     if not h_en or not a_en:
         return None
 
-    matched = [ev for ev in pm_events if h_en in ev.get("title", "").lower() and a_en in ev.get("title", "").lower()]
+    matched = [ev for ev in pm_events if h_en in strip_accents(ev.get("title", "")) and a_en in strip_accents(ev.get("title", ""))]
     if not matched:
         return None
 
