@@ -22,7 +22,7 @@ SNAPSHOT_FILE = "history_snapshot.json"
 RECORDS_FILE = "records.csv"
 WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 ODDS_CACHE_HOURS = 3
-MAX_SPREAD_LINE =2.0  # 过滤超过 2.0 球的超深让球盘（如 -2.5 / -3.5）
+MAX_SPREAD_LINE = 1.5  # 保留 |让球| <= 1.5 的常规让球盘，仅提取有交易的数据
 
 CSV_FIELDS = [
     "biz_date", "match_num", "league", "home", "away", "kickoff",
@@ -605,13 +605,14 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
                     result["scores"][sc_name] = {"prob": raw_prob, "vol": vol}
                 continue
 
-            # 2. 让球盘：过滤 $0 且过滤幅度超过 MAX_SPREAD_LINE 的超深盘
+            # 2. 让球盘：仅保留有交易(vol > 0)且 |让球| <= MAX_SPREAD_LINE 的盘口
             if smt == "spreads" or any(k in combined_l for k in ["spread", "handicap"]) or re.search(r"\([+-]?\d+(?:\.\d+)?\)", label):
                 if vol > 0:
                     line_m = re.search(r"\(([+-]?\d+(?:\.\d+)?)\)", label)
                     if not line_m or abs(float(line_m.group(1))) <= MAX_SPREAD_LINE:
                         short = re.sub(r"(?i)^spread:\s*", "", label).strip()
-                        result["spreads"][short] = {"prob": raw_prob, "vol": vol}
+                        if short not in result["spreads"] or vol > result["spreads"][short]["vol"]:
+                            result["spreads"][short] = {"prob": raw_prob, "vol": vol}
                 continue
 
             # 3. 大小球：统一换算为 大球 / 小球 支持率
@@ -624,7 +625,6 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
                     line_m = re.search(r"(\d+(?:\.\d+)?)", label)
                     line_val = line_m.group(1) if line_m else label
                     is_half = "半场 " if ("half" in label.lower() or "1st" in label.lower()) else ""
-                    # 剔除单队大小球前缀，聚焦全场/半场大小球盘口
                     clean_lbl = re.sub(r"(?i)will there be |goals scored.*|\?|over|under|o/u", "", label).strip()
                     team_prefix = re.sub(r"[\d.\s+\-()]+", "", clean_lbl).strip()
                     prefix_str = f"{is_half}{team_prefix} " if team_prefix and len(team_prefix) <= 20 else is_half
@@ -806,7 +806,10 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
     for it in items[:12]:
         jc, pm = it["jc"], it["pm"]
         pm_sc = sorted(pm["scores"].items(), key=lambda x: x[1]["vol"], reverse=True)[:3] if (pm and pm["scores"]) else None
-        pm_sp = sorted(pm["spreads"].items(), key=lambda x: x[1]["vol"], reverse=True)[:2] if (pm and pm["spreads"]) else None
+        pm_sp = [
+            {"盘口": k, "成交": v["vol"], "支持率": f"{v['prob']}%"}
+            for k, v in sorted(pm["spreads"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:3]
+        ] if (pm and pm["spreads"]) else None
         pm_tot = [
             {"盘口": k, "大球支持率": f"{v.get('over_prob', v.get('prob'))}%", "小球支持率": f"{v.get('under_prob', round(100-v.get('prob',50),1))}%", "成交": v["vol"]}
             for k, v in sorted(pm["totals"].items(), key=parse_total_sort_key)[:3]
@@ -821,12 +824,12 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             "signal_tags": it["signal_tags"],
             "bf_top3": [x[0] for x in it["bf_top"][:3]],
             "pm_1x2": pm["1x2"] if pm else None,
-            "pm_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
+            "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
         })
 
     prompt = (
         "你是顶级足球盘口、亚指欧赔与预测市场量化分析师。请综合每场比赛的竞彩初/即水位、欧洲平均欧赔(euro_avg)、"
-        "国际主流亚指(asian_spread)、自动预警标签(signal_tags)以及Polymarket胜平负/让球/大小球(大球/小球支持率)/比分买量与OBI，"
+        "国际主流亚指(asian_spread)、自动预警标签(signal_tags)以及Polymarket胜平负/有效让球盘(pm_active_spreads)/大小球(大球/小球支持率)/比分买量与OBI，"
         "为每场输出1段专业、果断的中文分析（70~100字），必须严格包含：\n"
         "【倾向】明确赛果与大小球/让球方向；【逻辑】交叉验证欧亚指数与PM资金面；【防冷/比分】给出1-2个参考比分及核心风险点。\n"
         "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
@@ -957,6 +960,28 @@ def main():
             pm_parts = [
                 f"<div style='font-size:12px;color:#334155;margin:8px 0 4px;'><strong>Polymarket 全玩法支持力度</strong>（总成交：${fmt_num_diff(pm['total_vol'], prev_pm.get('total_vol'), '', 0)}）</div>"
             ]
+
+            # 单独提炼：有交易且 |让球| <= 1.5 的让球盘
+            if pm["spreads"]:
+                prev_sp = prev_pm.get("spreads", {})
+                active_sp = sorted(
+                    [(k, v) for k, v in pm["spreads"].items() if v.get("vol", 0) > 0],
+                    key=lambda x: (x[1]["vol"], x[1]["prob"]),
+                    reverse=True,
+                )[:4]
+                if active_sp:
+                    sp_lines = []
+                    for k, v in active_sp:
+                        p_prob = prev_sp.get(k, {}).get("prob") if isinstance(prev_sp.get(k), dict) else None
+                        sp_lines.append(
+                            f"<div>• <strong>{k}</strong>：成交 <strong>${v['vol']:,.0f}</strong> | 支持率 {fmt_num_diff(v['prob'], p_prob, '%', 1)}</div>"
+                        )
+                    pm_parts.append(f"""
+                    <div style="background:#f5f3ff;border-left:3px solid #7c3aed;padding:7px 10px;margin:6px 0;border-radius:4px;font-size:12.5px;line-height:1.7;color:#3b0764;">
+                      <div style="font-weight:700;color:#6d28d9;margin-bottom:2px;">📌 有效让球盘提炼（有交易 · ≤{MAX_SPREAD_LINE:g}球）</div>
+                      {''.join(sp_lines)}
+                    </div>""")
+
             if pm["1x2"]:
                 prev_1x2 = prev_pm.get("1x2", {})
                 rows = []
@@ -972,7 +997,7 @@ def main():
                       <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:right;color:{obi_color};font-weight:600;">{fmt_num_diff(d_val['obi'], pd.get('obi'), '', 2)}</td>
                     </tr>""")
                 pm_parts.append(f"""
-                <table style="width:100%;border-collapse:collapse;font-size:12px;">
+                <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;">
                   <tr style="background:#f8fafc;color:#475569;">
                     <th style="padding:4px 6px;text-align:left;">胜平负方向</th>
                     <th style="padding:4px 6px;text-align:center;">支持率(概率)</th>
@@ -982,15 +1007,6 @@ def main():
                   </tr>
                   {''.join(rows)}
                 </table>""")
-
-            if pm["spreads"]:
-                prev_sp = prev_pm.get("spreads", {})
-                top_sp = sorted(pm["spreads"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:4]
-                sp_items = [
-                    f"<span style='color:#6d28d9;font-weight:700;'>{k}</span> <strong style='color:#4c1d95;'>${v['vol']:,.0f}</strong>(支持率 {fmt_num_diff(v['prob'], prev_sp.get(k, {}).get('prob') if isinstance(prev_sp.get(k), dict) else None, '%', 1)})"
-                    for k, v in top_sp
-                ]
-                pm_parts.append(f"""<div style="background:#f5f3ff;border-left:3px solid #7c3aed;padding:6px 10px;margin-top:6px;border-radius:4px;font-size:12.5px;color:#3b0764;"><strong style="color:#6d28d9;">⚖️ PM常规让球盘(≤{MAX_SPREAD_LINE:g}球)：</strong>{' &nbsp;|&nbsp; '.join(sp_items)}</div>""")
 
             if pm["totals"]:
                 sorted_tot = sorted(pm["totals"].items(), key=parse_total_sort_key)[:6]
