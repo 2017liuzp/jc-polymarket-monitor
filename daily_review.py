@@ -7,22 +7,12 @@ from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from email.header import Header
 from email.mime.text import MIMEText
-from urllib.parse import quote
 import requests
 
 # ================= 基础配置 =================
 SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
-
-_raw_relay = os.getenv("PROXY_500_URL", "").strip().strip('"').strip("'")
-if not _raw_relay:
-    RELAY_BASE = "http://47.96.67.182:8899/?token=my500key888"
-elif not _raw_relay.startswith(("http://", "https://")):
-    RELAY_BASE = "http://" + _raw_relay
-else:
-    RELAY_BASE = _raw_relay
-RELAY_TOKEN = os.getenv("RELAY_TOKEN", "my500key888").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
 RECORDS_FILE = "records.csv"
@@ -98,110 +88,26 @@ def strip_accents(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
 
 
-def clean_html_text(s: str) -> str:
-    return re.sub(r"<[^>]+>", "", s).replace("&nbsp;", " ").strip()
-
-
-def norm_cn_team(name: str) -> str:
-    """归一化中文队名（去掉排名括号、后缀及空格，统一常见异体字）"""
-    s = re.sub(r"\[[^\]]*\]|\([^)]*\)|（[^）]*）|\s+", "", name or "")
-    s = s.replace("新潟", "新泻").replace("FC", "").replace("fc", "")
-    for suffix in (
-        "冈萨多", "冈萨", "天鹅", "红钻", "鲸八", "鲸", "樱花", "蜀葵",
-        "鹿角", "水手", "三箭", "胜利", "钢巴", "黄蜂", "泽维亚", "泽维", "太阳神",
-    ):
-        if len(s) > len(suffix) + 1 and s.endswith(suffix):
-            s = s[:-len(suffix)]
-    return s.strip()
-
-
-def fetch_via_relay(target_url: str, encoding: str = "utf-8") -> tuple[int, str]:
-    if "?" in RELAY_BASE:
-        req_url = f"{RELAY_BASE}&url={quote(target_url, safe='')}"
-    else:
-        req_url = f"{RELAY_BASE.rstrip('/')}/?token={RELAY_TOKEN}&url={quote(target_url, safe='')}"
-    resp = requests.get(req_url, timeout=20)
-    resp.encoding = encoding
-    return resp.status_code, resp.text
-
-
-# ================= 1. 500完场比分页直连抓分 =================
-def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
+def fetch_scores_500_debug(pending_rows: list[dict]) -> list[dict]:
     dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
-    results = []
-    seen = set()
-
     for d_str in dates:
         url = f"https://live.500.com/wanchang.php?e={d_str}"
         try:
             resp = requests.get(url, headers=HEADERS_WEB, timeout=15)
-            if resp.status_code != 200:
-                print(f"[500完场] {d_str} HTTP {resp.status_code}")
-                continue
             resp.encoding = "gb18030"
             html = resp.text
-            cnt = 0
-
-            for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S):
-                tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
-                if len(tds) < 6:
-                    continue
-
-                # 找完场比分（排除两位分钟的开赛时间，如 13:00、20:30）
-                score = ""
-                for td in tds[3:10]:
-                    m_sc = re.search(r"(?<!\d)(\d{1,2})\s*[-:：]\s*(\d{1,2})(?!\d)", td)
-                    if m_sc:
-                        g1, g2 = m_sc.group(1), m_sc.group(2)
-                        if len(g2) == 2 and (g2.startswith("0") or int(g2) >= 15):
-                            continue
-                        score = f"{int(g1)}:{int(g2)}"
-                        break
-                if not score:
-                    continue
-
-                # 从行内提取中文队名候选（排除纯数字/时间/比分/常见状态词）
-                team_cands = []
-                for td in tds[1:10]:
-                    t_norm = norm_cn_team(td)
-                    if not re.search(r"[\u4e00-\u9fa5]{2,}", t_norm):
-                        continue
-                    if re.search(r"\d+\s*[-:：]\s*\d+", t_norm):
-                        continue
-                    if t_norm in ("完", "完场", "已完", "日职", "日乙", "韩职", "澳超", "英超", "西甲", "德甲", "意甲", "法甲"):
-                        continue
-                    team_cands.append(t_norm)
-
-                if len(team_cands) >= 2:
-                    h_txt, a_txt = team_cands[0], team_cands[1]
-                    key = (h_txt, a_txt)
-                    if key not in seen:
-                        seen.add(key)
-                        results.append({"home": h_txt, "away": a_txt, "score": score})
-                        cnt += 1
-
-            print(f"[500完场] {d_str} 获取完场比分 {cnt} 场 (html_len={len(html)})")
-            if results:
-                print(f"[500完场] 样本: {results[:3]}")
+            print(f"[诊断500] {d_str} status={resp.status_code} len={len(html)}")
+            for kw in ("札幌", "新潟", "新泻", "002"):
+                for m in re.finditer(re.escape(kw), html):
+                    start = max(0, m.start() - 150)
+                    end = min(len(html), m.end() + 250)
+                    print(f"[诊断500-命中 {kw}] {html[start:end]!r}")
+                    break
         except Exception as e:
-            print(f"[500完场] {d_str} 异常: {e}")
-
-    return results
-
-
-def lookup_cn_score(row: dict, cn_matches: list[dict]) -> str:
-    h = norm_cn_team(row.get("home", ""))
-    a = norm_cn_team(row.get("away", ""))
-    if not h or not a:
-        return ""
-    for m in cn_matches:
-        mh, ma = m["home"], m["away"]
-        if (h in mh or mh in h) and (a in ma or ma in a):
-            return m["score"]
-    return ""
+            print(f"[诊断500] {d_str} 异常: {e}")
+    return []
 
 
-# ================= 2. ESPN 官方免费 JSON 抓分（备用源） =================
 def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
     query_dates = set()
     for r in pending_rows:
@@ -268,7 +174,6 @@ def lookup_espn_score(row: dict, finished_matches: list[dict]) -> str:
     return ""
 
 
-# ================= 结算与统计 =================
 def settle_records() -> tuple[list[dict], list[dict]]:
     if not os.path.exists(RECORDS_FILE):
         print("未找到 records.csv")
@@ -283,14 +188,14 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         return [], [r for r in rows if r.get("status") == "settled"]
 
     print(f"待结算场次: {len(pending)} 场")
-    finished_500 = fetch_scores_500_wanchang(pending)
+    fetch_scores_500_debug(pending)
     finished_espn = fetch_scores_espn(pending)
 
     newly_settled = []
     for r in rows:
         if r.get("status") == "settled":
             continue
-        sc = lookup_cn_score(r, finished_500) or lookup_espn_score(r, finished_espn)
+        sc = lookup_espn_score(r, finished_espn)
         if not sc:
             continue
 
