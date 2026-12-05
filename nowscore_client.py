@@ -34,7 +34,10 @@ def goal_to_cn(val: str) -> str:
 
 
 def _fetch_via_relay(target_url: str) -> str:
-    url = f"{RELAY_BASE.rstrip('/')}/?token={RELAY_TOKEN}&url={quote(target_url, safe='')}"
+    if "?" in RELAY_BASE:
+        url = f"{RELAY_BASE}&url={quote(target_url, safe='')}"
+    else:
+        url = f"{RELAY_BASE.rstrip('/')}/?token={RELAY_TOKEN}&url={quote(target_url, safe='')}"
     r = requests.get(url, timeout=20)
     r.raise_for_status()
     r.encoding = "utf-8"
