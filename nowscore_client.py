@@ -83,23 +83,20 @@ def _parse_nowscore_txt(raw_text: str, is_euro: bool) -> dict:
         if mid not in matches:
             continue
 
-        # 兼容 8 列（含初盘+即时）和 5 列（仅即时）
-        if is_euro:
-            if len(cols) >= 8:
-                item = {
-                    "init": (cols[2], cols[3], cols[4]),
-                    "live": (cols[5], cols[6], cols[7]),
-                }
-            else:
-                item = {"init": None, "live": (cols[2], cols[3], cols[4])}
+        # 捷报部分接口 cols[2] 是赔率 ID（5位以上纯数字），自动跳过该列
+        offset = 3 if (len(cols) >= 9 and cols[2].isdigit() and len(cols[2]) >= 5) else 2
+        if len(cols) >= offset + 6:
+            item = {
+                "init": (cols[offset], cols[offset + 1], cols[offset + 2]),
+                "live": (cols[offset + 3], cols[offset + 4], cols[offset + 5]),
+            }
+        elif len(cols) >= offset + 3:
+            item = {
+                "init": None,
+                "live": (cols[offset], cols[offset + 1], cols[offset + 2]),
+            }
         else:
-            if len(cols) >= 8:
-                item = {
-                    "init": (cols[2], cols[3], cols[4]),  # (盘口, 主水, 客水)
-                    "live": (cols[5], cols[6], cols[7]),
-                }
-            else:
-                item = {"init": None, "live": (cols[2], cols[3], cols[4])}
+            continue
 
         matches[mid]["odds"][cid] = item
 
