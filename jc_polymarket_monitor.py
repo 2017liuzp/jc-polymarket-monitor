@@ -91,40 +91,93 @@ BF_CODE_MAP = {
 }
 
 TEAM_NAME_MAP = {
+    # 英超 / 英冠
     "阿森纳": "arsenal", "利物浦": "liverpool", "曼城": "manchester city",
     "曼联": "manchester united", "切尔西": "chelsea", "热刺": "tottenham",
-    "纽卡斯尔": "newcastle", "阿斯顿维拉": "aston villa", "布莱顿": "brighton",
-    "西汉姆联": "west ham", "西汉姆": "west ham", "谢菲联": "sheffield united",
-    "富勒姆": "fulham", "布伦特福德": "brentford", "水晶宫": "crystal palace",
-    "埃弗顿": "everton", "狼队": "wolves", "伯恩茅斯": "bournemouth",
-    "诺丁汉森林": "nottingham forest", "莱斯特城": "leicester", "南安普顿": "southampton",
+    "纽卡斯尔": "newcastle", "纽卡": "newcastle", "阿斯顿维拉": "aston villa", "维拉": "aston villa",
+    "布莱顿": "brighton", "西汉姆联": "west ham", "西汉姆": "west ham",
+    "谢菲联": "sheffield united", "谢菲尔德": "sheffield united", "谢周三": "sheffield wednesday",
+    "富勒姆": "fulham", "布伦特福德": "brentford", "布伦特": "brentford",
+    "水晶宫": "crystal palace", "埃弗顿": "everton", "狼队": "wolves",
+    "伯恩茅斯": "bournemouth", "诺丁汉森林": "nottingham forest", "诺丁汉": "nottingham forest",
+    "莱斯特城": "leicester", "莱斯特": "leicester", "南安普顿": "southampton",
+    "利兹联": "leeds", "伊普斯": "ipswich", "伊普斯维奇": "ipswich",
+    "考文垂": "coventry", "赫尔城": "hull", "桑德兰": "sunderland",
+    "伯恩利": "burnley", "卢顿": "luton", "米德尔斯": "middlesbrough", "米堡": "middlesbrough",
+    "西布朗": "west brom", "诺维奇": "norwich", "沃特福德": "watford",
+    "布里斯托": "bristol city", "斯旺西": "swansea", "米尔沃尔": "millwall",
+    "普雷斯顿": "preston", "布莱克本": "blackburn", "斯托克城": "stoke",
+    "女王公园": "qpr", "德比郡": "derby", "牛津联": "oxford",
+    "朴茨茅斯": "portsmouth", "卡迪夫城": "cardiff", "普利茅斯": "plymouth",
+    "伯明翰": "birmingham", "雷克瑟姆": "wrexham", "查尔顿": "charlton",
+    # 西甲 / 西乙
     "皇马": "real madrid", "巴萨": "barcelona", "马竞": "atletico madrid",
-    "阿拉维斯": "alaves", "西班牙人": "espanyol", "毕尔巴鄂": "athletic bilbao",
-    "皇家社会": "real sociedad", "比利亚雷亚尔": "villarreal", "贝蒂斯": "real betis",
-    "塞维利亚": "sevilla", "瓦伦西亚": "valencia", "赫罗纳": "girona", "塞尔塔": "celta",
-    "拜仁": "bayern", "帕德博恩": "paderborn", "多特蒙德": "dortmund",
-    "勒沃库森": "leverkusen", "莱比锡": "leipzig", "法兰克福": "frankfurt",
-    "斯图加特": "stuttgart", "比勒菲尔德": "bielefeld", "比勒费": "bielefeld",
-    "德累斯顿": "dresden", "弗赖堡": "freiburg", "沃尔夫斯堡": "wolfsburg",
-    "门兴": "monchengladbach", "国米": "inter", "AC米兰": "ac milan",
-    "尤文": "juventus", "那不勒斯": "napoli", "罗马": "roma", "博洛尼亚": "bologna",
-    "拉齐奥": "lazio", "亚特兰大": "atalanta", "佛罗伦萨": "fiorentina", "都灵": "torino",
-    "巴黎": "psg", "巴黎圣曼": "paris saint-germain", "图卢兹": "toulouse",
+    "阿拉维斯": "alaves", "西班牙人": "espanyol", "毕尔巴鄂": "athletic",
+    "皇家社会": "real sociedad", "比利亚雷亚尔": "villarreal", "比利亚雷": "villarreal",
+    "贝蒂斯": "betis", "塞维利亚": "sevilla", "瓦伦西亚": "valencia",
+    "赫罗纳": "girona", "塞尔塔": "celta", "奥萨苏纳": "osasuna",
+    "马洛卡": "mallorca", "赫塔费": "getafe", "巴列卡诺": "rayo vallecano",
+    "拉斯帕尔": "las palmas", "莱加内斯": "leganes", "巴拉多利": "valladolid",
+    "莱万特": "levante", "埃尔切": "elche", "奥维耶多": "oviedo",
+    "桑坦德竞技": "racing santander", "桑坦德": "racing santander", "拉科": "deportivo",
+    "阿尔梅里": "almeria", "格拉纳达": "granada", "加的斯": "cadiz",
+    "希洪竞技": "sporting gijon", "萨拉戈萨": "zaragoza", "马拉加": "malaga",
+    # 德甲 / 德乙
+    "拜仁": "bayern", "帕德博恩": "paderborn", "多特蒙德": "dortmund", "多特": "dortmund",
+    "勒沃库森": "leverkusen", "莱比锡": "leipzig", "莱红牛": "leipzig",
+    "法兰克福": "frankfurt", "斯图加特": "stuttgart", "比勒菲尔德": "bielefeld",
+    "比勒费": "bielefeld", "德累斯顿": "dresden", "弗赖堡": "freiburg",
+    "沃尔夫斯堡": "wolfsburg", "沃尔夫斯": "wolfsburg", "门兴": "monchengladbach",
+    "美因茨": "mainz", "奥格斯堡": "augsburg", "科隆": "koln",
+    "霍芬海姆": "hoffenheim", "不来梅": "werder bremen", "柏林联合": "union berlin",
+    "海登海姆": "heidenheim", "圣保利": "st. pauli", "波鸿": "bochum",
+    "基尔": "holstein kiel", "汉堡": "hamburger", "沙尔克": "schalke",
+    "柏林赫塔": "hertha", "汉诺威": "hannover", "杜塞尔多": "dusseldorf",
+    "凯泽斯劳": "kaiserslautern", "卡尔斯鲁": "karlsruher", "纽伦堡": "nurnberg",
+    "马格德堡": "magdeburg", "达姆施塔": "darmstadt", "菲尔特": "furth",
+    # 意甲 / 意乙
+    "国米": "inter", "AC米兰": "ac milan", "尤文": "juventus", "那不勒斯": "napoli",
+    "罗马": "roma", "博洛尼亚": "bologna", "拉齐奥": "lazio", "亚特兰大": "atalanta",
+    "佛罗伦萨": "fiorentina", "都灵": "torino", "乌迪内斯": "udinese",
+    "热那亚": "genoa", "卡利亚里": "cagliari", "帕尔马": "parma",
+    "维罗纳": "verona", "莱切": "lecce", "恩波利": "empoli",
+    "威尼斯": "venezia", "蒙扎": "monza", "科莫": "como",
+    "萨索洛": "sassuolo", "比萨": "pisa", "斯佩齐亚": "spezia",
+    "克雷莫纳": "cremonese", "巴勒莫": "palermo", "桑普多利": "sampdoria",
+    # 法甲 / 法乙
+    "巴黎": "paris", "巴黎圣曼": "paris", "图卢兹": "toulouse",
     "马赛": "marseille", "摩纳哥": "monaco", "里尔": "lille", "里昂": "lyon", "尼斯": "nice",
-    "东京FC": "fc tokyo", "川崎前锋": "kawasaki", "莫尔德": "molde", "维京": "viking",
-    "浦和红钻": "urawa", "名古屋鲸": "nagoya", "大阪樱花": "cerezo osaka",
-    "水户蜀葵": "mito hollyhock", "札幌冈萨": "sapporo", "新泻天鹅": "albirex niigata",
+    "朗斯": "lens", "雷恩": "rennes", "斯特拉斯": "strasbourg", "布雷斯特": "brest",
+    "南特": "nantes", "兰斯": "reims", "欧塞尔": "auxerre", "昂热": "angers",
+    "勒阿弗尔": "le havre", "圣埃蒂安": "saint-etienne", "蒙彼利埃": "montpellier",
+    "洛里昂": "lorient", "梅斯": "metz", "巴黎FC": "paris fc",
+    # 荷甲 / 葡超 / 挪超 / 瑞超
+    "阿贾克斯": "ajax", "埃因霍温": "psv", "费耶诺德": "feyenoord",
+    "阿尔克马": "az alkmaar", "特温特": "twente", "乌德勒支": "utrecht",
+    "奈梅亨": "nec", "海伦芬": "heerenveen", "前进之鹰": "go ahead",
+    "鹿特丹斯": "sparta rotterdam", "布雷达": "nac breda", "福图纳": "fortuna sittard",
+    "兹沃勒": "zwolle", "赫拉克勒": "heracles", "威廉二世": "willem ii",
+    "特尔斯达": "telstar", "格罗宁根": "groningen", "奥斯": "oss", "阿尔梅勒": "almere",
+    "本菲卡": "benfica", "波尔图": "porto", "葡萄牙体育": "sporting", "葡体": "sporting",
+    "布拉加": "braga", "吉马良斯": "guimaraes", "圣克拉拉": "santa clara",
+    "法马利康": "famalicao", "莫雷伦斯": "moreirense", "里奥阿维": "rio ave",
+    "卡萨皮亚": "casa pia", "埃斯托里": "estoril", "吉尔维森": "gil vicente",
+    "阿罗卡": "arouca", "博阿维斯": "boavista", "马德拉": "nacional",
+    "莫尔德": "molde", "维京": "viking", "博德闪耀": "bodo/glimt", "布兰": "brann", "罗森博格": "rosenborg",
+    # 日职 / 日乙 / 韩职 / 澳超
+    "东京FC": "tokyo", "川崎前锋": "kawasaki", "浦和红钻": "urawa",
+    "名古屋鲸": "nagoya", "大阪樱花": "cerezo osaka", "水户蜀葵": "mito hollyhock",
+    "札幌冈萨": "sapporo", "新泻天鹅": "niigata", "新潟天鹅": "niigata",
     "鹿岛鹿角": "kashima", "横滨水手": "yokohama", "广岛三箭": "sanfrecce",
     "神户胜利": "vissel kobe", "大阪钢巴": "gamba osaka", "福冈黄蜂": "avispa fukuoka",
-    "町田泽维": "machida zelvia", "柏太阳神": "kashiwa reysol",
+    "町田泽维": "machida zelvia", "柏太阳神": "kashiwa reysol", "京都不死": "kyoto sanga",
+    "湘南海洋": "shonan", "东京绿茵": "tokyo verdy", "清水鼓动": "shimizu",
+    "横滨FC": "yokohama fc", "冈山绿雉": "fagiano okayama",
     "西悉尼": "western sydney", "珀斯光荣": "perth glory", "珀斯": "perth glory",
     "墨尔本城": "melbourne city", "墨尔本胜": "melbourne victory", "悉尼FC": "sydney fc",
     "中央海岸": "central coast", "布里斯班": "brisbane roar", "阿德莱德": "adelaide united",
-    "惠灵顿": "wellington phoenix", "奥克兰FC": "auckland fc",
-    "桑坦德竞技": "racing santander", "拉科": "deportivo", "蒙扎": "monza", "科莫": "como",
-    "特尔斯达": "telstar", "格罗宁根": "groningen", "奥斯": "oss", "阿尔梅勒": "almere",
-    "阿贾克斯": "ajax", "埃因霍温": "psv", "费耶诺德": "feyenoord",
-    "本菲卡": "benfica", "波尔图": "porto", "葡萄牙体育": "sporting", "布拉加": "braga",
+    "惠灵顿": "wellington phoenix", "奥克兰FC": "auckland fc", "麦克阿瑟": "macarthur",
+    "纽卡喷气": "newcastle jets", "西部联": "western united",
 }
 
 JQS_LABELS = ["0球", "1球", "2球", "3球", "4球", "5球", "6球", "7+球"]
@@ -197,19 +250,32 @@ def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str]:
 
 
 # ================= 500彩票网：通过国内中转抓必发成交 + 大单明细 + 百家欧赔 =================
-def fetch_500_betfair(session: requests.Session, fid: str) -> dict | None:
+def fetch_500_betfair(session: requests.Session, fid: str, debug_log: list | None = None) -> dict | None:
     if not fid or not PROXY_500_URL:
         return None
     target_url = f"https://odds.500.com/fenxi/touzhu-{fid}.shtml"
     sep = "&" if "?" in PROXY_500_URL else "?"
     req_url = f"{PROXY_500_URL}{sep}url={quote(target_url, safe='')}"
-    try:
-        resp = session.get(req_url, timeout=15)
-        if resp.status_code != 200:
-            return None
-        resp.encoding = "gb18030"
-        html = resp.text
-    except Exception:
+
+    html = ""
+    last_status = None
+    last_err = ""
+    for attempt in range(2):
+        try:
+            resp = session.get(req_url, timeout=18)
+            last_status = resp.status_code
+            if resp.status_code == 200:
+                resp.encoding = "gb18030"
+                html = resp.text
+                break
+        except Exception as e:
+            last_err = f"{type(e).__name__}: {e}"
+        if attempt == 0:
+            time.sleep(0.8)
+
+    if not html:
+        if debug_log is not None and len(debug_log) < 2:
+            debug_log.append(f"fid={fid} status={last_status} err={last_err}")
         return None
 
     res = {
@@ -264,6 +330,8 @@ def fetch_500_betfair(session: requests.Session, fid: str) -> dict | None:
                 })
 
     if res["total_vol"] <= 0 and not res["big_trades"] and not res["euro_500"]:
+        if debug_log is not None and len(debug_log) < 2:
+            debug_log.append(f"fid={fid} HTTP 200 len={len(html)} has_heading={bool(hd_m)} preview={clean_html_text(html[:240])!r}")
         return None
 
     res["big_trades"].sort(key=lambda x: x["vol"], reverse=True)
@@ -848,9 +916,12 @@ def fetch_polymarket_all_events(hours: int = 168) -> list:
             all_events.extend(batch)
             if len(batch) < 200:
                 break
-        except Exception:
+        except Exception as e:
+            print(f"[PM] offset={offset} 拉取异常: {e}")
             break
-    return [ev for ev in all_events if "vs" in ev.get("title", "").lower() and ev.get("markets")]
+    valid = [ev for ev in all_events if "vs" in ev.get("title", "").lower() and ev.get("markets")]
+    print(f"[PM] 拉取到足球事件 {len(valid)} 个")
+    return valid
 
 
 def search_pm_fallback(h_en: str, a_en: str) -> list:
@@ -1278,10 +1349,17 @@ def main():
 
     items = []
     new_matches_snap = dict(prev_matches)
+    missing_teams = set()
+    bf500_debug = []
 
     for jc in jc_matches:
         key = jc["key"]
         init_d, prev_d, init_time = get_dual_history(prev_matches, key)
+
+        if jc["home"] not in TEAM_NAME_MAP:
+            missing_teams.add(jc["home"])
+        if jc["away"] not in TEAM_NAME_MAP:
+            missing_teams.add(jc["away"])
 
         ev_o = match_odds_api_event(jc, odds_events)
         jc["euro"] = ev_o.get("euro")
@@ -1298,11 +1376,11 @@ def main():
 
         # 通过国内中转抓取 500 必发成交 + 大单明细（顺手补齐缺失的百家平均欧赔）
         if jc.get("fid") and PROXY_500_URL:
-            bf500 = fetch_500_betfair(session_500, jc["fid"])
+            bf500 = fetch_500_betfair(session_500, jc["fid"], debug_log=bf500_debug)
             jc["bf500"] = bf500
             if not jc["euro"] and bf500 and bf500.get("euro_500"):
                 jc["euro"] = bf500["euro_500"]
-            time.sleep(0.25)
+            time.sleep(0.4)
 
         euro_html, euro_flag = calc_jc_euro_html(jc["had"], jc["euro"], jc["euro_pin"], prev_d.get("euro"), init_d.get("euro"))
         pm_data = match_all_pm_events(jc, pm_events)
@@ -1331,6 +1409,11 @@ def main():
             "signal_tags": signal_tags, "bf_top": bf_top,
         })
         new_matches_snap[key] = {"init": init_d, "prev": cur_state, "init_time": init_time}
+
+    if missing_teams:
+        print(f"[队名缺失] 未收录到 TEAM_NAME_MAP: {sorted(missing_teams)}")
+    if bf500_debug:
+        print(f"[500必发诊断] {' | '.join(bf500_debug)}")
 
     if len(new_matches_snap) > 120:
         keep_keys = list(new_matches_snap.keys())[-120:]
@@ -1591,7 +1674,7 @@ def main():
     with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=15) as server:
         server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
         server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
-    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 捷报命中 {ns_matched_cnt} 场 | 500必发 {bf500_cnt} 场 | {odds_note} | {ai_mode}")
+    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 捷报命中 {ns_matched_cnt} 场 | 500必发 {bf500_cnt} 场 | PM {matched_cnt} 场 | {odds_note} | {ai_mode}")
 
 
 if __name__ == "__main__":
