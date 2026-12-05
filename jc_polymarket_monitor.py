@@ -22,7 +22,7 @@ SNAPSHOT_FILE = "history_snapshot.json"
 RECORDS_FILE = "records.csv"
 WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 ODDS_CACHE_HOURS = 3
-MAX_SPREAD_LINE = 1.5  # 保留 |让球| <= 1.5 的常规让球盘，仅提取有交易的数据
+MAX_SPREAD_LINE = 1.5
 
 CSV_FIELDS = [
     "biz_date", "match_num", "league", "home", "away", "kickoff",
@@ -114,6 +114,18 @@ def strip_accents(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
 
 
+def clean_html_text(s: str) -> str:
+    return re.sub(r"<[^>]+>", "", s).replace("&nbsp;", " ").strip()
+
+
+def parse_num(s: str) -> float:
+    s = s.replace(",", "").replace("%", "").strip()
+    try:
+        return float(s)
+    except Exception:
+        return 0.0
+
+
 def norm_probs(odds: list | None) -> list | None:
     if not odds or len(odds) < 3 or any(o <= 0 for o in odds[:3]):
         return None
@@ -130,7 +142,6 @@ def calc_kelly_variance(h_list: list, d_list: list, a_list: list) -> list | None
     inv = [1.0 / o for o in avg_odds]
     s = sum(inv)
     probs = [x / s for x in inv]
-
     res = []
     for o_list, p in zip((h_list, d_list, a_list), probs):
         k_vals = [o * p for o in o_list]
@@ -162,6 +173,124 @@ def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str]:
     if "init" in entry and "prev" in entry:
         return entry["init"] or {}, entry["prev"] or {}, entry.get("init_time", "")
     return entry, entry, ""
+
+
+# ================= 500彩票网：必发成交与大单明细抓取 =================
+def fetch_500_betfair(session: requests.Session, fid: str) -> dict | None:
+    if not fid:
+        return None
+    url = f"https://odds.500.com/fenxi/touzhu-{fid}.shtml"
+    try:
+        resp = session.get(url, headers={**HEADERS_500, "Referer": "https://odds.500.com/"}, timeout=12)
+        if resp.status_code != 200:
+            return None
+        resp.encoding = "gb18030"
+        html = resp.text
+    except Exception:
+        return None
+
+    res = {"total_vol": 0, "sides": [], "big_summary": {"主": [0, 0], "平": [0, 0], "客": [0, 0]}, "big_trades": []}
+
+    # 1. 解析必发成交汇总表（odds-table-heading 后的 3 行：主、平、客）
+    hd_m = re.search(r'<tr[^>]*class="odds-table-heading"[^>]*>.*?</tr>', html, re.S)
+    if hd_m:
+        after = html[hd_m.end():hd_m.end() + 6000]
+        trs = re.findall(r'<tr[^>]*>(.*?)</tr>', after, re.S)
+        side_keys = ["主", "平", "客"]
+        for idx, tr in enumerate(trs[:3]):
+            tds = [clean_html_text(x) for x in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
+            if len(tds) >= 10:
+                vol = int(parse_num(tds[6]))
+                res["total_vol"] += vol
+                res["sides"].append({
+                    "key": side_keys[idx],
+                    "name": tds[0],
+                    "prop": tds[4],      # 必发比例
+                    "price": tds[5],     # 成交价
+                    "vol": vol,          # 成交量
+                    "pnl": tds[7],       # 庄家盈亏
+                    "hot": tds[9],       # 冷热指数
+                    "hot_num": parse_num(tds[9]),
+                })
+
+    # 2. 解析必发大额交易明细（id="touzhu-trade-details"）
+    det_m = re.search(r'id="touzhu-trade-details"(.*?)</table>', html, re.S)
+    if det_m:
+        det_html = det_m.group(1)
+        for tr in re.findall(r'<tr[^>]*>(.*?)</tr>', det_html, re.S):
+            tds = [clean_html_text(x) for x in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
+            if len(tds) == 5 and tds[0] in ("主", "平", "客") and tds[1] in ("买", "卖"):
+                amt = int(parse_num(tds[2]))
+                if amt <= 0:
+                    continue
+                if tds[1] == "买":
+                    res["big_summary"][tds[0]][0] += amt
+                else:
+                    res["big_summary"][tds[0]][1] += amt
+                t_short = tds[3][-5:] if len(tds[3]) >= 5 else tds[3]
+                res["big_trades"].append({
+                    "dir": tds[0], "side": tds[1], "vol": amt, "time": t_short, "prop": tds[4]
+                })
+
+    if res["total_vol"] <= 0 and not res["big_trades"]:
+        return None
+
+    res["big_trades"].sort(key=lambda x: x["vol"], reverse=True)
+    return res
+
+
+def build_betfair_500_html(bf500: dict | None) -> str:
+    if not bf500 or not bf500.get("sides"):
+        return ""
+    rows = []
+    for s in bf500["sides"]:
+        k = s["key"]
+        b_vol, s_vol = bf500["big_summary"].get(k, [0, 0])
+        hot_c = "#dc2626" if s["hot_num"] >= 40 else ("#16a34a" if s["hot_num"] <= -30 else "#334155")
+        pnl_c = "#dc2626" if s["pnl"].startswith("-") else "#16a34a"
+        bs_txt = f"<span style='color:#16a34a;'>买{b_vol:,}</span> / <span style='color:#dc2626;'>卖{s_vol:,}</span>" if (b_vol or s_vol) else "-"
+        rows.append(f"""
+        <tr>
+          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{s['name']}</td>
+          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:600;">{s['prop']}</td>
+          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:center;">{s['price']}</td>
+          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:right;">{s['vol']:,}</td>
+          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:right;color:{pnl_c};">{s['pnl']}</td>
+          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:center;color:{hot_c};font-weight:700;">{s['hot']}</td>
+          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:11.5px;">{bs_txt}</td>
+        </tr>""")
+
+    top_trades_html = ""
+    if bf500["big_trades"]:
+        t_items = []
+        for t in bf500["big_trades"][:4]:
+            c = "#15803d" if t["side"] == "买" else "#b91c1c"
+            bg = "#dcfce7" if t["side"] == "买" else "#fee2e2"
+            t_items.append(
+                f"<span style='background:{bg};color:{c};font-weight:700;padding:1px 5px;border-radius:3px;'>{t['dir']}{t['side']} {t['vol']:,}</span>"
+                f"<span style='color:#64748b;font-size:11px;'>({t['time']})</span>"
+            )
+        top_trades_html = f"<div style='padding:5px 8px;background:#fff7ed;border-top:1px solid #fed7aa;font-size:11.5px;color:#7c2d12;line-height:1.7;'><strong>🔥 最大单笔：</strong>{' &nbsp;|&nbsp; '.join(t_items)}</div>"
+
+    return f"""
+    <div style="border:1px solid #fed7aa;border-radius:8px;overflow:hidden;margin:8px 0;font-size:12px;">
+      <div style="background:#fff7ed;padding:5px 10px;font-weight:700;color:#9a3412;border-bottom:1px solid #fed7aa;">
+        🏦 500必发成交与大单分布 <span style="font-weight:400;color:#c2410c;">(总成交：{bf500['total_vol']:,} 港币)</span>
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:12px;background:#ffffff;">
+        <tr style="background:#fffbeb;color:#78350f;font-size:11.5px;">
+          <th style="padding:4px 6px;text-align:left;border-bottom:1px solid #fde68a;">方向</th>
+          <th style="padding:4px 6px;text-align:center;border-bottom:1px solid #fde68a;">必发比例</th>
+          <th style="padding:4px 6px;text-align:center;border-bottom:1px solid #fde68a;">成交价</th>
+          <th style="padding:4px 6px;text-align:right;border-bottom:1px solid #fde68a;">成交量</th>
+          <th style="padding:4px 6px;text-align:right;border-bottom:1px solid #fde68a;">庄家盈亏</th>
+          <th style="padding:4px 6px;text-align:center;border-bottom:1px solid #fde68a;">冷热</th>
+          <th style="padding:4px 6px;text-align:right;border-bottom:1px solid #fde68a;">大单买/卖</th>
+        </tr>
+        {''.join(rows)}
+      </table>
+      {top_trades_html}
+    </div>"""
 
 
 # ================= 三方印证分析（竞彩 × 欧亚 × PM） =================
@@ -201,7 +330,6 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
     if not any([jc_p, has_eu, has_pm]):
         return "", {}
 
-    # 仅竞彩单源数据时，渲染紧凑概率条，避免大段空白表格
     if jc_p and not has_eu and not has_pm:
         compact_html = f"""
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px 10px;margin:8px 0;font-size:12px;color:#334155;">
@@ -262,7 +390,7 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
             verdict = f"ℹ️ <strong>常规格局</strong>：热门方向为{fav_name}，概率差处于常规区间，结合亚指与临场水位判断。"
 
     html = f"""
-    <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;margin:10px 0;font-size:12px;">
+    <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;margin:8px 0;font-size:12px;">
       <div style="background:#f1f5f9;padding:6px 10px;font-weight:700;color:#0f172a;border-bottom:1px solid #e2e8f0;">
         ⚖️ 三方概率与资金印证（竞彩 × 欧赔 × Polymarket）
       </div>
@@ -291,6 +419,11 @@ def evaluate_signal_tags(jc: dict, init_d: dict, pm: dict | None, euro_flag: boo
 
     if fav_idx is not None and jc.get("kelly_var") and jc["kelly_var"][fav_idx] >= 0.15:
         tags.append("[冷-凯利分歧]")
+
+    bf500 = jc.get("bf500")
+    if fav_idx is not None and bf500 and bf500.get("total_vol", 0) >= 30000 and len(bf500.get("sides", [])) == 3:
+        if bf500["sides"][fav_idx]["hot_num"] >= 40:
+            tags.append("[冷-必发过热]")
 
     pm_top_obi = None
     if pm and pm.get("1x2") and pm.get("total_vol", 0) >= 2000:
@@ -372,7 +505,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         return [], prev_cache, "未配置 ODDS_API_KEY"
 
     now_ts = time.time()
-    window_hours = 12.0  # 放宽至 12 小时，白天 11:15 即可覆盖当晚主流赛事
+    window_hours = 12.0
 
     due_sports = set()
     for m in jc_matches:
@@ -573,7 +706,7 @@ def fetch_500_bf(session: requests.Session) -> dict:
     return result
 
 
-def fetch_jc_today() -> tuple[list, str, str, str | None]:
+def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
     now_bj = datetime.now(BJ_TZ)
     biz_dt = now_bj - timedelta(hours=10)
     target_wk = WEEKDAY_CN[biz_dt.weekday()]
@@ -582,11 +715,11 @@ def fetch_jc_today() -> tuple[list, str, str, str | None]:
     session = requests.Session()
     html, err = fetch_html(session, JC_URLS["main"], retries=3)
     if not html:
-        return [], target_wk, biz_date, f"500彩票网主页面请求失败：{err}"
+        return [], target_wk, biz_date, f"500彩票网主页面请求失败：{err}", session
 
-    time.sleep(1.2)
+    time.sleep(1.0)
     jqs_map = fetch_500_jqs(session)
-    time.sleep(1.2)
+    time.sleep(1.0)
     bf_map = fetch_500_bf(session)
 
     today_matches = []
@@ -603,6 +736,11 @@ def fetch_jc_today() -> tuple[list, str, str, str | None]:
         match_time = get_attr("data-matchtime") or get_attr("data-pendtime")
         if not home or not away or not match_num.startswith(target_wk):
             continue
+
+        fid = get_attr("data-fixtureid")
+        if not fid:
+            fm = re.search(r'fenxi/[a-z]+-(\d+)\.shtml', tr_body)
+            fid = fm.group(1) if fm else ""
 
         kickoff_ts = None
         if match_time:
@@ -644,15 +782,15 @@ def fetch_jc_today() -> tuple[list, str, str, str | None]:
 
         key = f"{home}_{away}"
         today_matches.append({
-            "key": key, "match_num": match_num, "league": league,
+            "key": key, "fid": fid, "match_num": match_num, "league": league,
             "home": home, "away": away, "kickoff_str": kickoff_str, "kickoff_ts": kickoff_ts,
             "had": had_odds, "goal_line": goal_line, "hhad": hhad_odds,
             "euro": None, "euro_pin": None, "kelly_var": None,
-            "bf_back": None, "bf_lay": None, "asian": "",
+            "bf_back": None, "bf_lay": None, "bf500": None, "asian": "",
             "jqs": jqs_map.get(key, {}), "bf": bf_map.get(key, {}),
         })
 
-    return today_matches, target_wk, biz_date, None
+    return today_matches, target_wk, biz_date, None, session
 
 
 # ================= Polymarket 全玩法拉取 =================
@@ -1016,6 +1154,16 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             for k, v in sorted(pm["totals"].items(), key=parse_total_sort_key)[:3]
         ] if (pm and pm["totals"]) else None
 
+        bf500 = jc.get("bf500")
+        bf500_brief = None
+        if bf500 and bf500.get("sides"):
+            bf500_brief = {
+                "总成交港币": bf500["total_vol"],
+                "分布": [{s["key"]: f"比例{s['prop']}/量{s['vol']}/盈亏{s['pnl']}/冷热{s['hot']}"} for s in bf500["sides"]],
+                "大单买卖": bf500["big_summary"],
+                "最大单笔": bf500["big_trades"][:3],
+            }
+
         brief_list.append({
             "key": jc["key"],
             "match": f"[{jc['match_num']}]{jc['league']} {jc['home']} vs {jc['away']}",
@@ -1024,6 +1172,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"],
             "kelly_variance": jc["kelly_var"],
             "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"],
+            "betfair_500_volume": bf500_brief,
             "asian_spread": jc["asian"] or None,
             "cross_validation": it["cross_data"],
             "signal_tags": it["signal_tags"],
@@ -1033,10 +1182,10 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
 
     prompt = (
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实JSON数据做分析：\n"
-        "【严禁编造约束】如果某场比赛的 euro_avg、kelly_variance、betfair_back、asian_spread 或 pm_* 字段为 null/空，"
-        "严禁编造或提及任何不存在的欧赔、必发或PM数据，只能客观基于已有的竞彩胜平负/让球/比分水位进行分析！\n"
-        "为每场输出1段专业、果断的中文分析（80~115字），必须严格包含：\n"
-        "【倾向】明确赛果方向（有亚指/大小球数据时一并给出）；【多维印证】仅结合实际存在的维度点评共振或背离；【防冷/比分】给出1-2个参考比分。\n"
+        "【严禁编造约束】如果某场比赛的 euro_avg、kelly_variance、betfair_back、betfair_500_volume、asian_spread 或 pm_* 字段为 null/空，"
+        "严禁编造或提及任何不存在的数据，只能客观基于已有的竞彩与实际存在的数据进行分析！\n"
+        "为每场输出1段专业、果断的中文分析（85~120字），必须严格包含：\n"
+        "【倾向】明确赛果方向（有亚指/大小球数据时一并给出）；【多维印证】仅结合实际存在的维度（竞彩/凯利方差/必发成交与大单买卖/PM）点评共振或背离；【防冷/比分】给出1-2个参考比分。\n"
         "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
     )
@@ -1075,7 +1224,7 @@ def main():
     prev_matches = prev_snap.get("matches", {})
     prev_odds_cache = prev_snap.get("_odds_cache", {})
 
-    jc_matches, target_wk, biz_date, jc_err = fetch_jc_today()
+    jc_matches, target_wk, biz_date, jc_err, session_500 = fetch_jc_today()
     odds_events, new_odds_cache, odds_note = fetch_odds_api_smart(jc_matches, prev_odds_cache) if jc_matches else ([], prev_odds_cache, "")
     pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
 
@@ -1093,6 +1242,11 @@ def main():
         jc["bf_back"] = ev_o.get("bf_back")
         jc["bf_lay"] = ev_o.get("bf_lay")
         jc["asian"] = ev_o.get("asian", "")
+
+        # 抓取 500 必发成交与大单明细
+        if jc.get("fid"):
+            jc["bf500"] = fetch_500_betfair(session_500, jc["fid"])
+            time.sleep(0.35)
 
         euro_html, euro_flag = calc_jc_euro_html(jc["had"], jc["euro"], jc["euro_pin"], prev_d.get("euro"), init_d.get("euro"))
         pm_data = match_all_pm_events(jc, pm_events)
@@ -1115,6 +1269,7 @@ def main():
         items.append({
             "jc": jc, "init": init_d, "prev": prev_d, "init_time": init_time,
             "pm": pm_data, "euro_html": euro_html, "cross_html": cross_html,
+            "bf500_html": build_betfair_500_html(jc["bf500"]),
             "cross_data": cross_data, "anomalies": anomalies,
             "signal_tags": signal_tags, "bf_top": bf_top,
         })
@@ -1133,6 +1288,7 @@ def main():
     matched_cnt = sum(1 for x in items if x["pm"])
     anomaly_cnt = sum(1 for x in items if x["anomalies"])
     euro_cnt = sum(1 for x in items if x["jc"]["euro"] or x["jc"]["asian"])
+    bf500_cnt = sum(1 for x in items if x["jc"]["bf500"])
 
     def kv_row(label: str, val_html: str) -> str:
         return (
@@ -1193,6 +1349,8 @@ def main():
                 badges.append(f'<span style="background:#fef2f2;color:#dc2626;border:1px solid #fca5a5;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-left:4px;">🚨 {tg}</span>')
             else:
                 badges.append(f'<span style="background:#ecfdf5;color:#059669;border:1px solid #6ee7b7;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-left:4px;">✅ {tg}</span>')
+        if jc["bf500"]:
+            badges.append('<span style="background:#ffedd5;color:#c2410c;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-left:4px;">必发</span>')
         if pm:
             badges.append('<span style="background:#dbeafe;color:#1d4ed8;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-left:4px;">PM</span>')
 
@@ -1299,6 +1457,7 @@ def main():
               {''.join(odds_rows)}
             </table>
             {it['cross_html']}
+            {it['bf500_html']}
             {pm_html}
             <div style="background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #f59e0b;border-radius:6px;padding:8px 10px;margin-top:10px;font-size:12.5px;color:#78350f;line-height:1.65;">
               🤖 {ai_html}
@@ -1320,21 +1479,25 @@ def main():
           </div>
           <table style="width:100%;border-collapse:separate;border-spacing:6px 0;margin-top:10px;">
             <tr>
-              <td style="background:#1e293b;border-radius:6px;padding:6px 10px;text-align:center;">
+              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;">
                 <div style="font-size:11px;color:#94a3b8;">当期未开赛</div>
-                <div style="font-size:16px;font-weight:700;color:#ffffff;">{len(items)} 场</div>
+                <div style="font-size:15px;font-weight:700;color:#ffffff;">{len(items)} 场</div>
               </td>
-              <td style="background:#1e293b;border-radius:6px;padding:6px 10px;text-align:center;">
+              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;">
                 <div style="font-size:11px;color:#94a3b8;">🔥 异动预警</div>
-                <div style="font-size:16px;font-weight:700;color:#f87171;">{anomaly_cnt} 场</div>
+                <div style="font-size:15px;font-weight:700;color:#f87171;">{anomaly_cnt} 场</div>
               </td>
-              <td style="background:#1e293b;border-radius:6px;padding:6px 10px;text-align:center;">
-                <div style="font-size:11px;color:#94a3b8;">欧亚/必发覆盖</div>
-                <div style="font-size:16px;font-weight:700;color:#38bdf8;">{euro_cnt} 场</div>
+              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;">
+                <div style="font-size:11px;color:#94a3b8;">欧亚指数</div>
+                <div style="font-size:15px;font-weight:700;color:#38bdf8;">{euro_cnt} 场</div>
               </td>
-              <td style="background:#1e293b;border-radius:6px;padding:6px 10px;text-align:center;">
+              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;">
+                <div style="font-size:11px;color:#94a3b8;">500必发</div>
+                <div style="font-size:15px;font-weight:700;color:#fb923c;">{bf500_cnt} 场</div>
+              </td>
+              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;">
                 <div style="font-size:11px;color:#94a3b8;">Polymarket</div>
-                <div style="font-size:16px;font-weight:700;color:#4ade80;">{matched_cnt} 场</div>
+                <div style="font-size:15px;font-weight:700;color:#4ade80;">{matched_cnt} 场</div>
               </td>
             </tr>
           </table>
@@ -1352,7 +1515,7 @@ def main():
     with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=15) as server:
         server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
         server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
-    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | {odds_note} | {ai_mode}")
+    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 500必发 {bf500_cnt} 场 | {odds_note} | {ai_mode}")
 
 
 if __name__ == "__main__":
