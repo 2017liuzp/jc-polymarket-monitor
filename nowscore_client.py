@@ -2,8 +2,15 @@ import os
 import requests
 from urllib.parse import quote
 
-RELAY_BASE = os.getenv("PROXY_500_URL", "http://47.96.67.182:8899/")
-RELAY_TOKEN = os.getenv("RELAY_TOKEN", "my500key888")
+_raw_relay = os.getenv("PROXY_500_URL", "").strip().strip('"').strip("'")
+if not _raw_relay:
+    RELAY_BASE = "http://47.96.67.182:8899/"
+elif not _raw_relay.startswith(("http://", "https://")):
+    RELAY_BASE = "http://" + _raw_relay
+else:
+    RELAY_BASE = _raw_relay
+
+RELAY_TOKEN = os.getenv("RELAY_TOKEN", "my500key888").strip()
 
 EURO_URL = "https://m.nowscore.com/phone/txt/euroOdds_0_0.txt"
 ASIAN_URL = "https://m.nowscore.com/phone/txt/asianOdds_0_0.txt"
