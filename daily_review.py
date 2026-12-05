@@ -1,6 +1,5 @@
 import csv
 import os
-import re
 import smtplib
 import unicodedata
 from collections import defaultdict
@@ -23,6 +22,10 @@ CSV_FIELDS = [
     "pm_vol", "pm_top_dir", "pm_top_prob", "pm_top_obi",
     "tags", "score", "result", "favorite_hit", "upset_hit", "status",
 ]
+
+HEADERS_ESPN = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+}
 
 LEAGUE_TO_ESPN = {
     "英超": "eng.1", "英冠": "eng.2",
@@ -72,54 +75,60 @@ def strip_accents(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
 
 
-# ================= ESPN 官方免费 JSON 抓分 =================
+# ================= ESPN 官方免费 JSON 抓分（单日请求版） =================
 def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
-    """按待结算场次涉及的联赛与日期范围，从 ESPN 获取已完赛比分"""
-    dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
-    if not dates:
-        return []
-
-    d_start = (datetime.strptime(dates[0], "%Y-%m-%d") - timedelta(days=1)).strftime("%Y%m%d")
-    d_end = (datetime.strptime(dates[-1], "%Y-%m-%d") + timedelta(days=1)).strftime("%Y%m%d")
-    date_range = f"{d_start}-{d_end}"
+    """按待结算场次涉及的联赛与单日日期，从 ESPN 获取已完赛比分"""
+    query_dates = set()
+    for r in pending_rows:
+        if not r.get("biz_date"):
+            continue
+        dt = datetime.strptime(r["biz_date"], "%Y-%m-%d")
+        query_dates.add(dt.strftime("%Y%m%d"))
+        query_dates.add((dt + timedelta(days=1)).strftime("%Y%m%d"))
 
     slugs = sorted({LEAGUE_TO_ESPN[r["league"]] for r in pending_rows if r.get("league") in LEAGUE_TO_ESPN})
     finished_matches = []
+    seen_ids = set()
 
     for slug in slugs:
         url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
-        try:
-            resp = requests.get(url, params={"dates": date_range}, timeout=15)
-            if resp.status_code != 200:
-                print(f"[ESPN] {slug} HTTP {resp.status_code}")
-                continue
-            events = resp.json().get("events") or []
-            cnt = 0
-            for ev in events:
-                comps = ev.get("competitions") or []
-                if not comps:
+        cnt = 0
+        for d_str in sorted(query_dates):
+            try:
+                resp = requests.get(url, params={"dates": d_str}, headers=HEADERS_ESPN, timeout=15)
+                if resp.status_code != 200:
+                    print(f"[ESPN] {slug} {d_str} HTTP {resp.status_code}: {resp.text[:120]}")
                     continue
-                comp = comps[0]
-                status = (comp.get("status") or {}).get("type") or {}
-                if not status.get("completed"):
-                    continue
-                competitors = comp.get("competitors") or []
-                home_c = next((c for c in competitors if c.get("homeAway") == "home"), None)
-                away_c = next((c for c in competitors if c.get("homeAway") == "away"), None)
-                if not home_c or not away_c:
-                    continue
-                h_score, a_score = str(home_c.get("score", "")), str(away_c.get("score", ""))
-                if not (h_score.isdigit() and a_score.isdigit()):
-                    continue
-                finished_matches.append({
-                    "home": strip_accents((home_c.get("team") or {}).get("displayName", "")),
-                    "away": strip_accents((away_c.get("team") or {}).get("displayName", "")),
-                    "score": f"{h_score}:{a_score}",
-                })
-                cnt += 1
-            print(f"[ESPN] {slug} ({date_range}) 获取完场比分 {cnt} 场")
-        except Exception as e:
-            print(f"[ESPN] {slug} 异常: {e}")
+                events = resp.json().get("events") or []
+                for ev in events:
+                    ev_id = ev.get("id")
+                    if ev_id in seen_ids:
+                        continue
+                    comps = ev.get("competitions") or []
+                    if not comps:
+                        continue
+                    comp = comps[0]
+                    status = (comp.get("status") or {}).get("type") or {}
+                    if not status.get("completed"):
+                        continue
+                    competitors = comp.get("competitors") or []
+                    home_c = next((c for c in competitors if c.get("homeAway") == "home"), None)
+                    away_c = next((c for c in competitors if c.get("homeAway") == "away"), None)
+                    if not home_c or not away_c:
+                        continue
+                    h_score, a_score = str(home_c.get("score", "")), str(away_c.get("score", ""))
+                    if not (h_score.isdigit() and a_score.isdigit()):
+                        continue
+                    seen_ids.add(ev_id)
+                    finished_matches.append({
+                        "home": strip_accents((home_c.get("team") or {}).get("displayName", "")),
+                        "away": strip_accents((away_c.get("team") or {}).get("displayName", "")),
+                        "score": f"{h_score}:{a_score}",
+                    })
+                    cnt += 1
+            except Exception as e:
+                print(f"[ESPN] {slug} {d_str} 异常: {e}")
+        print(f"[ESPN] {slug} 获取完场比分 {cnt} 场")
 
     return finished_matches
 
