@@ -91,9 +91,43 @@ def clean_html_text(s: str) -> str:
     return re.sub(r"<[^>]+>", "", s).replace("&nbsp;", " ").strip()
 
 
-# ================= 500彩票网竞彩开奖页抓分（全联赛 100% 覆盖） =================
+# ================= 1. 竞彩网官方 JSON 开奖接口（全联赛 100% 覆盖） =================
+def fetch_scores_sporttery(pending_rows: list[dict]) -> dict[tuple[str, str], str]:
+    dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
+    score_map = {}
+    if not dates:
+        return score_map
+
+    url = "https://webapi.sporttery.cn/gateway/jc/football/getMatchResultV1.qry"
+    for d_str in dates:
+        params = {
+            "matchPage": 1, "matchBeginDate": d_str, "matchEndDate": d_str,
+            "leagueId": "", "pageSize": 100, "pageNo": 1, "isFix": 0, "pcOrWap": 1,
+        }
+        try:
+            resp = requests.get(url, params=params, headers=HEADERS_WEB, timeout=15)
+            if resp.status_code != 200:
+                print(f"[竞彩官方] {d_str} HTTP {resp.status_code}")
+                continue
+            data = resp.json().get("value") or {}
+            items = data.get("matchResult") or []
+            cnt = 0
+            for it in items:
+                m_num = (it.get("matchNumStr") or "").strip()
+                raw_sc = (it.get("sectionsNo999") or "").strip()
+                m_sc = re.fullmatch(r"(\d{1,2})\s*[:\-]\s*(\d{1,2})", raw_sc)
+                if m_num and m_sc:
+                    score_map[(d_str, m_num)] = f"{int(m_sc.group(1))}:{int(m_sc.group(2))}"
+                    cnt += 1
+            print(f"[竞彩官方] {d_str} 获取完场比分 {cnt} 场")
+        except Exception as e:
+            print(f"[竞彩官方] {d_str} 异常: {e}")
+
+    return score_map
+
+
+# ================= 2. 500彩票网竞彩开奖页（放宽正则备用源） =================
 def fetch_scores_500(pending_rows: list[dict]) -> dict[tuple[str, str], str]:
-    """按 (biz_date, match_num) 从 500 竞彩开奖页抓取完场比分"""
     dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
     score_map = {}
 
@@ -109,17 +143,22 @@ def fetch_scores_500(pending_rows: list[dict]) -> dict[tuple[str, str], str]:
             cnt = 0
             for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S):
                 tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
-                if len(tds) < 7:
+                if len(tds) < 6:
                     continue
-                m_num = next((t for t in tds[:2] if re.fullmatch(r"周[一二三四五六日]\d{3}", t)), "")
-                if not m_num:
+                m_num_m = re.search(r"周[一二三四五六日]\d{3}", " ".join(tds[:3]))
+                if not m_num_m:
                     continue
-                # 提取独立比分单元格（过滤掉括号内的半场比分）
+                m_num = m_num_m.group(0)
                 score = ""
-                for td in tds[4:9]:
+                for td in tds[3:]:
                     t_clean = re.sub(r"\([^)]*\)", "", td).strip()
-                    if re.fullmatch(r"\d{1,2}:\d{1,2}", t_clean):
-                        score = t_clean
+                    m_sc = re.fullmatch(r"(\d{1,2})\s*[:：\-]\s*(\d{1,2})", t_clean)
+                    if m_sc:
+                        g1, g2 = m_sc.group(1), m_sc.group(2)
+                        # 排除 13:00 / 20:30 这类两位分钟的开赛时间
+                        if len(g2) == 2 and (g2.startswith("0") or int(g2) >= 15):
+                            continue
+                        score = f"{int(g1)}:{int(g2)}"
                         break
                 if score:
                     score_map[(d_str, m_num)] = score
@@ -131,9 +170,8 @@ def fetch_scores_500(pending_rows: list[dict]) -> dict[tuple[str, str], str]:
     return score_map
 
 
-# ================= ESPN 官方免费 JSON 抓分（备用源） =================
+# ================= 3. ESPN 官方免费 JSON 抓分（备用源） =================
 def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
-    """按待结算场次涉及的联赛与单日日期，从 ESPN 获取已完赛比分"""
     query_dates = set()
     for r in pending_rows:
         if not r.get("biz_date"):
@@ -214,6 +252,7 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         return [], [r for r in rows if r.get("status") == "settled"]
 
     print(f"待结算场次: {len(pending)} 场")
+    scores_jc = fetch_scores_sporttery(pending)
     scores_500 = fetch_scores_500(pending)
     finished_espn = fetch_scores_espn(pending)
 
@@ -221,7 +260,8 @@ def settle_records() -> tuple[list[dict], list[dict]]:
     for r in rows:
         if r.get("status") == "settled":
             continue
-        sc = scores_500.get((r.get("biz_date", ""), r.get("match_num", ""))) or lookup_espn_score(r, finished_espn)
+        rk = (r.get("biz_date", ""), r.get("match_num", ""))
+        sc = scores_jc.get(rk) or scores_500.get(rk) or lookup_espn_score(r, finished_espn)
         if not sc:
             continue
 
