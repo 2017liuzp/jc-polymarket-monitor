@@ -1,10 +1,8 @@
 import csv
-import json
 import os
 import re
 import smtplib
 import unicodedata
-import xml.etree.ElementTree as ET
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from email.header import Header
@@ -127,78 +125,57 @@ def fetch_via_relay(target_url: str, encoding: str = "utf-8") -> tuple[int, str]
     return resp.status_code, resp.text
 
 
-# ================= 1. 捷报比分接口（走阿里云中转，带响应诊断） =================
+# ================= 1. 捷报比分页面（走阿里云中转，提取已完赛对阵与比分） =================
 def fetch_scores_nowscore(pending_rows: list[dict]) -> list[dict]:
     results = []
     seen = set()
 
     candidate_urls = [
-        "https://m.nowscore.com/phone/txt/bfData.xml",
-        "https://m.nowscore.com/phone/txt/change.xml",
+        "https://m.nowscore.com/",
+        "https://m.nowscore.com/nba/",
     ]
     for d_str in sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")}):
         d_compact = d_str.replace("-", "")
-        candidate_urls.append(f"https://m.nowscore.com/phone/txt/bfData_{d_compact}.xml")
+        candidate_urls.append(f"https://m.nowscore.com/?date={d_compact}")
 
     for url in candidate_urls:
+        if "nba" in url:
+            continue
         try:
-            code, raw = fetch_via_relay(url, encoding="utf-8")
-            raw_stripped = (raw or "").strip()
-            if code != 200 or len(raw_stripped) < 20:
-                print(f"[捷报比分] {url} -> HTTP {code}, len={len(raw_stripped)}, preview={raw_stripped[:120]!r}")
+            code, html = fetch_via_relay(url, encoding="utf-8")
+            if code != 200 or not html:
+                print(f"[捷报比分] {url} -> HTTP {code}, len={len(html or '')}")
                 continue
 
             matched_here = 0
-            if "$$" in raw_stripped:
-                domains = raw_stripped.split("$$")
-                for dom in domains[1:]:
-                    for rec in dom.split("!"):
-                        cols = rec.split("^")
-                        if len(cols) < 8:
-                            continue
-                        for i in range(len(cols) - 4):
-                            h_raw, a_raw = cols[i].strip(), cols[i + 1].strip()
-                            if not (re.search(r"[\u4e00-\u9fa5]", h_raw) and re.search(r"[\u4e00-\u9fa5]", a_raw)):
-                                continue
-                            for j in range(i + 2, min(i + 6, len(cols) - 2)):
-                                if cols[j].strip() in ("-1", "FT", "完"):
-                                    hs, as_ = cols[j + 1].strip(), cols[j + 2].strip()
-                                    if hs.isdigit() and as_.isdigit():
-                                        nh, na = norm_cn_team(h_raw), norm_cn_team(a_raw)
-                                        if nh and na and (nh, na) not in seen:
-                                            seen.add((nh, na))
-                                            results.append({"home": nh, "away": na, "score": f"{int(hs)}:{int(as_)}"})
-                                            matched_here += 1
-                                        break
-                            break
+            # 提取包含两个中文队名与比分（如 1:0 或 2-1）的容器或行片段
+            for block in re.findall(r"<(?:tr|li|div|a)[^>]*>(.*?)</(?:tr|li|div|a)>", html, re.S):
+                txt = clean_html_text(block)
+                if len(txt) < 6 or len(txt) > 220:
+                    continue
+                m_sc = re.search(r"(?<!\d)(\d{1,2})\s*[:：\-]\s*(\d{1,2})(?!\d)", txt)
+                if not m_sc:
+                    continue
+                g1, g2 = m_sc.group(1), m_sc.group(2)
+                if len(g2) == 2 and (g2.startswith("0") or int(g2) >= 15):
+                    continue
+                cn_names = re.findall(r"[\u4e00-\u9fa5]{2,8}", txt)
+                # 过滤常见状态/联赛词，保留疑似队名
+                skip_words = {"完场", "已完", "日职", "日乙", "韩职", "澳超", "英超", "西甲", "德甲", "意甲", "法甲", "半场", "未开"}
+                teams = [norm_cn_team(x) for x in cn_names if x not in skip_words]
+                if len(teams) >= 2 and teams[0] != teams[1]:
+                    sc = f"{int(g1)}:{int(g2)}"
+                    key = (teams[0], teams[1])
+                    if key not in seen:
+                        seen.add(key)
+                        results.append({"home": teams[0], "away": teams[1], "score": sc})
+                        matched_here += 1
 
-            if raw_stripped.startswith("<"):
-                try:
-                    root = ET.fromstring(raw_stripped)
-                    for elem in root.iter():
-                        attr = elem.attrib or {}
-                        h_raw = attr.get("home") or attr.get("h") or ""
-                        a_raw = attr.get("away") or attr.get("a") or ""
-                        hs = attr.get("hscore") or attr.get("hs") or attr.get("homeScore") or ""
-                        as_ = attr.get("ascore") or attr.get("as") or attr.get("awayScore") or ""
-                        st = str(attr.get("status") or attr.get("state") or "")
-                        if h_raw and a_raw and hs.isdigit() and as_.isdigit():
-                            if st and st not in ("-1", "FT", "完", "结束", "已完"):
-                                continue
-                            nh, na = norm_cn_team(h_raw), norm_cn_team(a_raw)
-                            if nh and na and (nh, na) not in seen:
-                                seen.add((nh, na))
-                                results.append({"home": nh, "away": na, "score": f"{int(hs)}:{int(as_)}"})
-                                matched_here += 1
-                except ET.ParseError:
-                    pass
-
-            print(f"[捷报比分] {url} -> HTTP {code}, len={len(raw_stripped)}, 解析 {matched_here} 场, preview={raw_stripped[:120]!r}")
-
+            print(f"[捷报比分] {url} -> HTTP {code}, len={len(html)}, 解析 {matched_here} 场")
         except Exception as e:
             print(f"[捷报比分] {url} 异常: {e}")
 
-    print(f"[捷报比分] 合计获取完场比分 {len(results)} 场")
+    print(f"[捷报比分] 合计获取比分候选 {len(results)} 场")
     return results
 
 
@@ -239,7 +216,7 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
                             results.append({"home": h_txt, "away": a_txt, "score": sc})
                             cnt += 1
                         break
-            print(f"[500完场] {d_str} 获取完场比分 {cnt} 场")
+            print(f"[500完场] {d_str} 获取完场比分 {cnt} 场 (html_len={len(html)})")
         except Exception as e:
             print(f"[500完场] {d_str} 异常: {e}")
 
