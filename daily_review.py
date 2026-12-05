@@ -127,9 +127,8 @@ def fetch_via_relay(target_url: str, encoding: str = "utf-8") -> tuple[int, str]
     return resp.status_code, resp.text
 
 
-# ================= 1. 捷报比分接口（走阿里云中转，兼容 $$ 分隔与 XML 格式） =================
+# ================= 1. 捷报比分接口（走阿里云中转，带响应诊断） =================
 def fetch_scores_nowscore(pending_rows: list[dict]) -> list[dict]:
-    """通过阿里云中转请求捷报比分接口，提取已完赛比分"""
     results = []
     seen = set()
 
@@ -144,12 +143,12 @@ def fetch_scores_nowscore(pending_rows: list[dict]) -> list[dict]:
     for url in candidate_urls:
         try:
             code, raw = fetch_via_relay(url, encoding="utf-8")
-            if code != 200 or not raw or len(raw) < 30:
+            raw_stripped = (raw or "").strip()
+            if code != 200 or len(raw_stripped) < 20:
+                print(f"[捷报比分] {url} -> HTTP {code}, len={len(raw_stripped)}, preview={raw_stripped[:120]!r}")
                 continue
 
-            raw_stripped = raw.strip()
-
-            # 1) 兼容捷报 $$ / ! / ^ 文本格式（如: mid^lid^mtime^home^away^state^hscore^ascore...）
+            matched_here = 0
             if "$$" in raw_stripped:
                 domains = raw_stripped.split("$$")
                 for dom in domains[1:]:
@@ -161,7 +160,6 @@ def fetch_scores_nowscore(pending_rows: list[dict]) -> list[dict]:
                             h_raw, a_raw = cols[i].strip(), cols[i + 1].strip()
                             if not (re.search(r"[\u4e00-\u9fa5]", h_raw) and re.search(r"[\u4e00-\u9fa5]", a_raw)):
                                 continue
-                            # 常见状态为 -1 (完场)，其后通常紧跟主客队比分
                             for j in range(i + 2, min(i + 6, len(cols) - 2)):
                                 if cols[j].strip() in ("-1", "FT", "完"):
                                     hs, as_ = cols[j + 1].strip(), cols[j + 2].strip()
@@ -170,10 +168,10 @@ def fetch_scores_nowscore(pending_rows: list[dict]) -> list[dict]:
                                         if nh and na and (nh, na) not in seen:
                                             seen.add((nh, na))
                                             results.append({"home": nh, "away": na, "score": f"{int(hs)}:{int(as_)}"})
+                                            matched_here += 1
                                         break
                             break
 
-            # 2) 兼容 XML 标签/属性格式
             if raw_stripped.startswith("<"):
                 try:
                     root = ET.fromstring(raw_stripped)
@@ -191,13 +189,16 @@ def fetch_scores_nowscore(pending_rows: list[dict]) -> list[dict]:
                             if nh and na and (nh, na) not in seen:
                                 seen.add((nh, na))
                                 results.append({"home": nh, "away": na, "score": f"{int(hs)}:{int(as_)}"})
+                                matched_here += 1
                 except ET.ParseError:
                     pass
+
+            print(f"[捷报比分] {url} -> HTTP {code}, len={len(raw_stripped)}, 解析 {matched_here} 场, preview={raw_stripped[:120]!r}")
 
         except Exception as e:
             print(f"[捷报比分] {url} 异常: {e}")
 
-    print(f"[捷报比分] 获取完场比分 {len(results)} 场")
+    print(f"[捷报比分] 合计获取完场比分 {len(results)} 场")
     return results
 
 
