@@ -125,61 +125,7 @@ def fetch_via_relay(target_url: str, encoding: str = "utf-8") -> tuple[int, str]
     return resp.status_code, resp.text
 
 
-# ================= 1. 捷报比分页面（走阿里云中转，提取已完赛对阵与比分） =================
-def fetch_scores_nowscore(pending_rows: list[dict]) -> list[dict]:
-    results = []
-    seen = set()
-
-    candidate_urls = [
-        "https://m.nowscore.com/",
-        "https://m.nowscore.com/nba/",
-    ]
-    for d_str in sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")}):
-        d_compact = d_str.replace("-", "")
-        candidate_urls.append(f"https://m.nowscore.com/?date={d_compact}")
-
-    for url in candidate_urls:
-        if "nba" in url:
-            continue
-        try:
-            code, html = fetch_via_relay(url, encoding="utf-8")
-            if code != 200 or not html:
-                print(f"[捷报比分] {url} -> HTTP {code}, len={len(html or '')}")
-                continue
-
-            matched_here = 0
-            # 提取包含两个中文队名与比分（如 1:0 或 2-1）的容器或行片段
-            for block in re.findall(r"<(?:tr|li|div|a)[^>]*>(.*?)</(?:tr|li|div|a)>", html, re.S):
-                txt = clean_html_text(block)
-                if len(txt) < 6 or len(txt) > 220:
-                    continue
-                m_sc = re.search(r"(?<!\d)(\d{1,2})\s*[:：\-]\s*(\d{1,2})(?!\d)", txt)
-                if not m_sc:
-                    continue
-                g1, g2 = m_sc.group(1), m_sc.group(2)
-                if len(g2) == 2 and (g2.startswith("0") or int(g2) >= 15):
-                    continue
-                cn_names = re.findall(r"[\u4e00-\u9fa5]{2,8}", txt)
-                # 过滤常见状态/联赛词，保留疑似队名
-                skip_words = {"完场", "已完", "日职", "日乙", "韩职", "澳超", "英超", "西甲", "德甲", "意甲", "法甲", "半场", "未开"}
-                teams = [norm_cn_team(x) for x in cn_names if x not in skip_words]
-                if len(teams) >= 2 and teams[0] != teams[1]:
-                    sc = f"{int(g1)}:{int(g2)}"
-                    key = (teams[0], teams[1])
-                    if key not in seen:
-                        seen.add(key)
-                        results.append({"home": teams[0], "away": teams[1], "score": sc})
-                        matched_here += 1
-
-            print(f"[捷报比分] {url} -> HTTP {code}, len={len(html)}, 解析 {matched_here} 场")
-        except Exception as e:
-            print(f"[捷报比分] {url} 异常: {e}")
-
-    print(f"[捷报比分] 合计获取比分候选 {len(results)} 场")
-    return results
-
-
-# ================= 2. 500完场比分页直连抓分（备用源） =================
+# ================= 1. 500完场比分页直连抓分 =================
 def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
     dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
     results = []
@@ -195,28 +141,48 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
             resp.encoding = "gb18030"
             html = resp.text
             cnt = 0
+
             for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S):
                 tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
                 if len(tds) < 6:
                     continue
-                for idx in range(2, len(tds) - 1):
-                    m_sc = re.fullmatch(r"(\d{1,2})\s*[-:：]\s*(\d{1,2})", tds[idx])
-                    if not m_sc:
-                        continue
-                    g1, g2 = m_sc.group(1), m_sc.group(2)
-                    if len(g2) == 2 and (g2.startswith("0") or int(g2) >= 15):
-                        continue
-                    h_txt = norm_cn_team(tds[idx - 1])
-                    a_txt = norm_cn_team(tds[idx + 1])
-                    if len(h_txt) >= 2 and len(a_txt) >= 2:
-                        sc = f"{int(g1)}:{int(g2)}"
-                        key = (h_txt, a_txt)
-                        if key not in seen:
-                            seen.add(key)
-                            results.append({"home": h_txt, "away": a_txt, "score": sc})
-                            cnt += 1
+
+                # 找完场比分（排除两位分钟的开赛时间，如 13:00、20:30）
+                score = ""
+                for td in tds[3:10]:
+                    m_sc = re.search(r"(?<!\d)(\d{1,2})\s*[-:：]\s*(\d{1,2})(?!\d)", td)
+                    if m_sc:
+                        g1, g2 = m_sc.group(1), m_sc.group(2)
+                        if len(g2) == 2 and (g2.startswith("0") or int(g2) >= 15):
+                            continue
+                        score = f"{int(g1)}:{int(g2)}"
                         break
+                if not score:
+                    continue
+
+                # 从行内提取中文队名候选（排除纯数字/时间/比分/常见状态词）
+                team_cands = []
+                for td in tds[1:10]:
+                    t_norm = norm_cn_team(td)
+                    if not re.search(r"[\u4e00-\u9fa5]{2,}", t_norm):
+                        continue
+                    if re.search(r"\d+\s*[-:：]\s*\d+", t_norm):
+                        continue
+                    if t_norm in ("完", "完场", "已完", "日职", "日乙", "韩职", "澳超", "英超", "西甲", "德甲", "意甲", "法甲"):
+                        continue
+                    team_cands.append(t_norm)
+
+                if len(team_cands) >= 2:
+                    h_txt, a_txt = team_cands[0], team_cands[1]
+                    key = (h_txt, a_txt)
+                    if key not in seen:
+                        seen.add(key)
+                        results.append({"home": h_txt, "away": a_txt, "score": score})
+                        cnt += 1
+
             print(f"[500完场] {d_str} 获取完场比分 {cnt} 场 (html_len={len(html)})")
+            if results:
+                print(f"[500完场] 样本: {results[:3]}")
         except Exception as e:
             print(f"[500完场] {d_str} 异常: {e}")
 
@@ -235,7 +201,7 @@ def lookup_cn_score(row: dict, cn_matches: list[dict]) -> str:
     return ""
 
 
-# ================= 3. ESPN 官方免费 JSON 抓分（备用源） =================
+# ================= 2. ESPN 官方免费 JSON 抓分（备用源） =================
 def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
     query_dates = set()
     for r in pending_rows:
@@ -317,14 +283,14 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         return [], [r for r in rows if r.get("status") == "settled"]
 
     print(f"待结算场次: {len(pending)} 场")
-    cn_pool = fetch_scores_nowscore(pending) + fetch_scores_500_wanchang(pending)
+    finished_500 = fetch_scores_500_wanchang(pending)
     finished_espn = fetch_scores_espn(pending)
 
     newly_settled = []
     for r in rows:
         if r.get("status") == "settled":
             continue
-        sc = lookup_cn_score(r, cn_pool) or lookup_espn_score(r, finished_espn)
+        sc = lookup_cn_score(r, finished_500) or lookup_espn_score(r, finished_espn)
         if not sc:
             continue
 
