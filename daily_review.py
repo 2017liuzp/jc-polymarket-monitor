@@ -108,7 +108,10 @@ def norm_cn_team(name: str) -> str:
     """归一化中文队名（去掉排名括号、后缀及空格，统一常见异体字）"""
     s = re.sub(r"\[[^\]]*\]|\([^)]*\)|（[^）]*）|\s+", "", name or "")
     s = s.replace("新潟", "新泻").replace("FC", "").replace("fc", "")
-    for suffix in ("冈萨多", "冈萨", "天鹅", "红钻", "鲸八", "鲸", "樱花", "蜀葵", "鹿角", "水手", "三箭", "胜利", "钢巴", "黄蜂", "泽维亚", "泽维", "太阳神"):
+    for suffix in (
+        "冈萨多", "冈萨", "天鹅", "红钻", "鲸八", "鲸", "樱花", "蜀葵",
+        "鹿角", "水手", "三箭", "胜利", "钢巴", "黄蜂", "泽维亚", "泽维", "太阳神",
+    ):
         if len(s) > len(suffix) + 1 and s.endswith(suffix):
             s = s[:-len(suffix)]
     return s.strip()
@@ -124,13 +127,12 @@ def fetch_via_relay(target_url: str, encoding: str = "utf-8") -> tuple[int, str]
     return resp.status_code, resp.text
 
 
-# ================= 1. 捷报比分接口（走阿里云中转，覆盖日乙等全部联赛） =================
+# ================= 1. 捷报比分接口（走阿里云中转，兼容 $$ 分隔与 XML 格式） =================
 def fetch_scores_nowscore(pending_rows: list[dict]) -> list[dict]:
-    """通过阿里云中转请求捷报比分接口（XML/文本兼容解析），提取已完赛比分"""
+    """通过阿里云中转请求捷报比分接口，提取已完赛比分"""
     results = []
     seen = set()
 
-    # 尝试捷报手机端/网页端常用比分接口
     candidate_urls = [
         "https://m.nowscore.com/phone/txt/bfData.xml",
         "https://m.nowscore.com/phone/txt/change.xml",
@@ -142,16 +144,40 @@ def fetch_scores_nowscore(pending_rows: list[dict]) -> list[dict]:
     for url in candidate_urls:
         try:
             code, raw = fetch_via_relay(url, encoding="utf-8")
-            if code != 200 or not raw or len(raw) < 50:
+            if code != 200 or not raw or len(raw) < 30:
                 continue
 
-            # 尝试 XML 解析（如 <h>id,lid,...,home,away,...,status,hscore,ascore,...</h> 或 <match>）
             raw_stripped = raw.strip()
+
+            # 1) 兼容捷报 $$ / ! / ^ 文本格式（如: mid^lid^mtime^home^away^state^hscore^ascore...）
+            if "$$" in raw_stripped:
+                domains = raw_stripped.split("$$")
+                for dom in domains[1:]:
+                    for rec in dom.split("!"):
+                        cols = rec.split("^")
+                        if len(cols) < 8:
+                            continue
+                        for i in range(len(cols) - 4):
+                            h_raw, a_raw = cols[i].strip(), cols[i + 1].strip()
+                            if not (re.search(r"[\u4e00-\u9fa5]", h_raw) and re.search(r"[\u4e00-\u9fa5]", a_raw)):
+                                continue
+                            # 常见状态为 -1 (完场)，其后通常紧跟主客队比分
+                            for j in range(i + 2, min(i + 6, len(cols) - 2)):
+                                if cols[j].strip() in ("-1", "FT", "完"):
+                                    hs, as_ = cols[j + 1].strip(), cols[j + 2].strip()
+                                    if hs.isdigit() and as_.isdigit():
+                                        nh, na = norm_cn_team(h_raw), norm_cn_team(a_raw)
+                                        if nh and na and (nh, na) not in seen:
+                                            seen.add((nh, na))
+                                            results.append({"home": nh, "away": na, "score": f"{int(hs)}:{int(as_)}"})
+                                        break
+                            break
+
+            # 2) 兼容 XML 标签/属性格式
             if raw_stripped.startswith("<"):
                 try:
                     root = ET.fromstring(raw_stripped)
                     for elem in root.iter():
-                        # 兼容属性或子标签中包含主客队与比分的情况
                         attr = elem.attrib or {}
                         h_raw = attr.get("home") or attr.get("h") or ""
                         a_raw = attr.get("away") or attr.get("a") or ""
@@ -168,29 +194,6 @@ def fetch_scores_nowscore(pending_rows: list[dict]) -> list[dict]:
                 except ET.ParseError:
                     pass
 
-            # 兼容捷报常见分隔符文本（^ 或 , 或 |）
-            for line in raw.splitlines():
-                line = line.strip()
-                if not line or line.startswith("<"):
-                    continue
-                for sep in ("^", "|"):
-                    if sep in line:
-                        parts = [p.strip() for p in line.split(sep)]
-                        # 寻找连续的 (队名A, 队名B, 状态/比分...)
-                        for i in range(len(parts) - 3):
-                            p_h, p_a = parts[i], parts[i + 1]
-                            if not (re.search(r"[\u4e00-\u9fa5]", p_h) and re.search(r"[\u4e00-\u9fa5]", p_a)):
-                                continue
-                            # 检查后续字段中的完场状态与比分
-                            sub = parts[i + 2:i + 8]
-                            if any(x in ("-1", "FT", "完") for x in sub):
-                                nums = [x for x in sub if re.fullmatch(r"\d{1,2}", x)]
-                                if len(nums) >= 2:
-                                    nh, na = norm_cn_team(p_h), norm_cn_team(p_a)
-                                    if nh and na and (nh, na) not in seen:
-                                        seen.add((nh, na))
-                                        results.append({"home": nh, "away": na, "score": f"{int(nums[0])}:{int(nums[1])}"})
-                                        break
         except Exception as e:
             print(f"[捷报比分] {url} 异常: {e}")
 
