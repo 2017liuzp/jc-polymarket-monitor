@@ -176,22 +176,25 @@ def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str]:
 
 
 # ================= 500彩票网：必发成交与大单明细抓取 =================
-def fetch_500_betfair(session: requests.Session, fid: str) -> dict | None:
+def fetch_500_betfair(session: requests.Session, fid: str, debug: bool = False) -> dict | None:
     if not fid:
         return None
     url = f"https://odds.500.com/fenxi/touzhu-{fid}.shtml"
     try:
         resp = session.get(url, headers={**HEADERS_500, "Referer": "https://odds.500.com/"}, timeout=12)
         if resp.status_code != 200:
+            if debug:
+                print(f"[500必发诊断] fid={fid} | HTTP {resp.status_code}")
             return None
         resp.encoding = "gb18030"
         html = resp.text
-    except Exception:
+    except Exception as e:
+        if debug:
+            print(f"[500必发诊断] fid={fid} | 异常: {e}")
         return None
 
     res = {"total_vol": 0, "sides": [], "big_summary": {"主": [0, 0], "平": [0, 0], "客": [0, 0]}, "big_trades": []}
 
-    # 1. 解析必发成交汇总表（odds-table-heading 后的 3 行：主、平、客）
     hd_m = re.search(r'<tr[^>]*class="odds-table-heading"[^>]*>.*?</tr>', html, re.S)
     if hd_m:
         after = html[hd_m.end():hd_m.end() + 6000]
@@ -205,15 +208,14 @@ def fetch_500_betfair(session: requests.Session, fid: str) -> dict | None:
                 res["sides"].append({
                     "key": side_keys[idx],
                     "name": tds[0],
-                    "prop": tds[4],      # 必发比例
-                    "price": tds[5],     # 成交价
-                    "vol": vol,          # 成交量
-                    "pnl": tds[7],       # 庄家盈亏
-                    "hot": tds[9],       # 冷热指数
+                    "prop": tds[4],
+                    "price": tds[5],
+                    "vol": vol,
+                    "pnl": tds[7],
+                    "hot": tds[9],
                     "hot_num": parse_num(tds[9]),
                 })
 
-    # 2. 解析必发大额交易明细（id="touzhu-trade-details"）
     det_m = re.search(r'id="touzhu-trade-details"(.*?)</table>', html, re.S)
     if det_m:
         det_html = det_m.group(1)
@@ -231,6 +233,12 @@ def fetch_500_betfair(session: requests.Session, fid: str) -> dict | None:
                 res["big_trades"].append({
                     "dir": tds[0], "side": tds[1], "vol": amt, "time": t_short, "prop": tds[4]
                 })
+
+    if debug:
+        print(
+            f"[500必发诊断] fid={fid} | HTTP 200 | len={len(html)} | "
+            f"heading={bool(hd_m)} | details={bool(det_m)} | vol={res['total_vol']} | trades={len(res['big_trades'])}"
+        )
 
     if res["total_vol"] <= 0 and not res["big_trades"]:
         return None
@@ -725,9 +733,10 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
     today_matches = []
     for m in re.finditer(r'<tr[^>]*data-homesxname="([^"]+)"[^>]*>(.*?)</tr>', html, re.S):
         tr_tag, tr_body = m.group(0), m.group(2)
+        tr_head = tr_tag[:tr_tag.find(">") + 1] if ">" in tr_tag else tr_tag[:300]
 
         def get_attr(name: str) -> str:
-            r = re.search(rf'{name}="([^"]*)"', tr_tag)
+            r = re.search(rf'{name}="([^"]*)"', tr_head)
             return r.group(1).strip() if r else ""
 
         home, away = get_attr("data-homesxname"), get_attr("data-awaysxname")
@@ -737,9 +746,10 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
         if not home or not away or not match_num.startswith(target_wk):
             continue
 
-        fid = get_attr("data-fixtureid")
+        # 宽容提取 500 比赛 ID (fid)
+        fid = get_attr("data-fixtureid") or get_attr("data-fid") or get_attr("fid")
         if not fid:
-            fm = re.search(r'fenxi/[a-z]+-(\d+)\.shtml', tr_body)
+            fm = re.search(r'(?:shuju|ouzhi|yazhi|touzhu|fenxi/[a-z]+)-(\d{6,8})\.shtml', tr_tag)
             fid = fm.group(1) if fm else ""
 
         kickoff_ts = None
@@ -764,6 +774,12 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
                 kickoff_str = match_time
         else:
             kickoff_str = "待定"
+
+        if len(today_matches) < 3:
+            if fid:
+                print(f"[500诊断] {match_num} {home} vs {away} | fid={fid}")
+            else:
+                print(f"[500诊断] {match_num} {home} vs {away} | 未提取到fid | tr_head={tr_head[:240]}")
 
         rq_list = re.findall(r'class="[^"]*itm-rang[^"]*"[^>]*>\s*([+-]?\d+)\s*<', tr_body)
         goal_line = next((x for x in rq_list if x not in ("0", "")), "")
@@ -1231,7 +1247,7 @@ def main():
     items = []
     new_matches_snap = dict(prev_matches)
 
-    for jc in jc_matches:
+    for idx, jc in enumerate(jc_matches):
         key = jc["key"]
         init_d, prev_d, init_time = get_dual_history(prev_matches, key)
 
@@ -1243,9 +1259,8 @@ def main():
         jc["bf_lay"] = ev_o.get("bf_lay")
         jc["asian"] = ev_o.get("asian", "")
 
-        # 抓取 500 必发成交与大单明细
         if jc.get("fid"):
-            jc["bf500"] = fetch_500_betfair(session_500, jc["fid"])
+            jc["bf500"] = fetch_500_betfair(session_500, jc["fid"], debug=(idx < 3))
             time.sleep(0.35)
 
         euro_html, euro_flag = calc_jc_euro_html(jc["had"], jc["euro"], jc["euro_pin"], prev_d.get("euro"), init_d.get("euro"))
