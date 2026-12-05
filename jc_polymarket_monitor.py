@@ -8,6 +8,7 @@ import unicodedata
 from datetime import datetime, timezone, timedelta
 from email.header import Header
 from email.mime.text import MIMEText
+from urllib.parse import quote
 import requests
 
 # ================= 基础配置 =================
@@ -16,6 +17,7 @@ SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
+PROXY_500_URL = os.getenv("PROXY_500_URL", "").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
 SNAPSHOT_FILE = "history_snapshot.json"
@@ -175,34 +177,41 @@ def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str]:
     return entry, entry, ""
 
 
-# ================= 500彩票网：必发成交与大单明细抓取 =================
-def fetch_500_betfair(session: requests.Session, fid: str, debug: bool = False) -> dict | None:
-    if not fid:
+# ================= 500彩票网：通过国内中转抓必发成交 + 大单明细 + 百家欧赔 =================
+def fetch_500_betfair(session: requests.Session, fid: str) -> dict | None:
+    if not fid or not PROXY_500_URL:
         return None
-    url = f"https://odds.500.com/fenxi/touzhu-{fid}.shtml"
+    target_url = f"https://odds.500.com/fenxi/touzhu-{fid}.shtml"
+    sep = "&" if "?" in PROXY_500_URL else "?"
+    req_url = f"{PROXY_500_URL}{sep}url={quote(target_url, safe='')}"
     try:
-        resp = session.get(url, headers={**HEADERS_500, "Referer": "https://odds.500.com/"}, timeout=12)
+        resp = session.get(req_url, timeout=15)
         if resp.status_code != 200:
-            if debug:
-                print(f"[500必发诊断] fid={fid} | HTTP {resp.status_code}")
             return None
         resp.encoding = "gb18030"
         html = resp.text
-    except Exception as e:
-        if debug:
-            print(f"[500必发诊断] fid={fid} | 异常: {e}")
+    except Exception:
         return None
 
-    res = {"total_vol": 0, "sides": [], "big_summary": {"主": [0, 0], "平": [0, 0], "客": [0, 0]}, "big_trades": []}
+    res = {
+        "total_vol": 0, "sides": [], "euro_500": None,
+        "big_summary": {"主": [0, 0], "平": [0, 0], "客": [0, 0]},
+        "big_trades": [],
+    }
 
+    # 1. 解析必发成交汇总表 & 百家平均欧赔
     hd_m = re.search(r'<tr[^>]*class="odds-table-heading"[^>]*>.*?</tr>', html, re.S)
     if hd_m:
-        after = html[hd_m.end():hd_m.end() + 6000]
+        after = html[hd_m.end():hd_m.end() + 6500]
         trs = re.findall(r'<tr[^>]*>(.*?)</tr>', after, re.S)
         side_keys = ["主", "平", "客"]
+        eu_vals = []
         for idx, tr in enumerate(trs[:3]):
             tds = [clean_html_text(x) for x in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
             if len(tds) >= 10:
+                eu_v = parse_num(tds[1])
+                if eu_v > 1.0:
+                    eu_vals.append(round(eu_v, 2))
                 vol = int(parse_num(tds[6]))
                 res["total_vol"] += vol
                 res["sides"].append({
@@ -215,7 +224,10 @@ def fetch_500_betfair(session: requests.Session, fid: str, debug: bool = False) 
                     "hot": tds[9],
                     "hot_num": parse_num(tds[9]),
                 })
+        if len(eu_vals) == 3:
+            res["euro_500"] = eu_vals
 
+    # 2. 解析必发大额交易明细
     det_m = re.search(r'id="touzhu-trade-details"(.*?)</table>', html, re.S)
     if det_m:
         det_html = det_m.group(1)
@@ -234,13 +246,7 @@ def fetch_500_betfair(session: requests.Session, fid: str, debug: bool = False) 
                     "dir": tds[0], "side": tds[1], "vol": amt, "time": t_short, "prop": tds[4]
                 })
 
-    if debug:
-        print(
-            f"[500必发诊断] fid={fid} | HTTP 200 | len={len(html)} | "
-            f"heading={bool(hd_m)} | details={bool(det_m)} | vol={res['total_vol']} | trades={len(res['big_trades'])}"
-        )
-
-    if res["total_vol"] <= 0 and not res["big_trades"]:
+    if res["total_vol"] <= 0 and not res["big_trades"] and not res["euro_500"]:
         return None
 
     res["big_trades"].sort(key=lambda x: x["vol"], reverse=True)
@@ -248,7 +254,7 @@ def fetch_500_betfair(session: requests.Session, fid: str, debug: bool = False) 
 
 
 def build_betfair_500_html(bf500: dict | None) -> str:
-    if not bf500 or not bf500.get("sides"):
+    if not bf500 or not bf500.get("sides") or (bf500["total_vol"] <= 0 and not bf500["big_trades"]):
         return ""
     rows = []
     for s in bf500["sides"]:
@@ -746,7 +752,6 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
         if not home or not away or not match_num.startswith(target_wk):
             continue
 
-        # 宽容提取 500 比赛 ID (fid)
         fid = get_attr("data-fixtureid") or get_attr("data-fid") or get_attr("fid")
         if not fid:
             fm = re.search(r'(?:shuju|ouzhi|yazhi|touzhu|fenxi/[a-z]+)-(\d{6,8})\.shtml', tr_tag)
@@ -774,12 +779,6 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
                 kickoff_str = match_time
         else:
             kickoff_str = "待定"
-
-        if len(today_matches) < 3:
-            if fid:
-                print(f"[500诊断] {match_num} {home} vs {away} | fid={fid}")
-            else:
-                print(f"[500诊断] {match_num} {home} vs {away} | 未提取到fid | tr_head={tr_head[:240]}")
 
         rq_list = re.findall(r'class="[^"]*itm-rang[^"]*"[^>]*>\s*([+-]?\d+)\s*<', tr_body)
         goal_line = next((x for x in rq_list if x not in ("0", "")), "")
@@ -1172,7 +1171,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
 
         bf500 = jc.get("bf500")
         bf500_brief = None
-        if bf500 and bf500.get("sides"):
+        if bf500 and bf500.get("sides") and (bf500["total_vol"] > 0 or bf500["big_trades"]):
             bf500_brief = {
                 "总成交港币": bf500["total_vol"],
                 "分布": [{s["key"]: f"比例{s['prop']}/量{s['vol']}/盈亏{s['pnl']}/冷热{s['hot']}"} for s in bf500["sides"]],
@@ -1247,7 +1246,7 @@ def main():
     items = []
     new_matches_snap = dict(prev_matches)
 
-    for idx, jc in enumerate(jc_matches):
+    for jc in jc_matches:
         key = jc["key"]
         init_d, prev_d, init_time = get_dual_history(prev_matches, key)
 
@@ -1259,9 +1258,13 @@ def main():
         jc["bf_lay"] = ev_o.get("bf_lay")
         jc["asian"] = ev_o.get("asian", "")
 
-        if jc.get("fid"):
-            jc["bf500"] = fetch_500_betfair(session_500, jc["fid"], debug=(idx < 3))
-            time.sleep(0.35)
+        # 通过国内中转抓取 500 必发成交 + 大单明细（顺手补齐缺失的百家平均欧赔）
+        if jc.get("fid") and PROXY_500_URL:
+            bf500 = fetch_500_betfair(session_500, jc["fid"])
+            jc["bf500"] = bf500
+            if not jc["euro"] and bf500 and bf500.get("euro_500"):
+                jc["euro"] = bf500["euro_500"]
+            time.sleep(0.25)
 
         euro_html, euro_flag = calc_jc_euro_html(jc["had"], jc["euro"], jc["euro_pin"], prev_d.get("euro"), init_d.get("euro"))
         pm_data = match_all_pm_events(jc, pm_events)
@@ -1303,7 +1306,7 @@ def main():
     matched_cnt = sum(1 for x in items if x["pm"])
     anomaly_cnt = sum(1 for x in items if x["anomalies"])
     euro_cnt = sum(1 for x in items if x["jc"]["euro"] or x["jc"]["asian"])
-    bf500_cnt = sum(1 for x in items if x["jc"]["bf500"])
+    bf500_cnt = sum(1 for x in items if x["bf500_html"])
 
     def kv_row(label: str, val_html: str) -> str:
         return (
@@ -1361,13 +1364,25 @@ def main():
         badges = []
         for tg in it["signal_tags"]:
             if tg.startswith("[冷"):
-                badges.append(f'<span style="background:#fef2f2;color:#dc2626;border:1px solid #fca5a5;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-left:4px;">🚨 {tg}</span>')
+                badges.append(f'<span style="background:#fef2f2;color:#dc2626;border:1px solid #fca5a5;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">🚨 {tg}</span>')
             else:
-                badges.append(f'<span style="background:#ecfdf5;color:#059669;border:1px solid #6ee7b7;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-left:4px;">✅ {tg}</span>')
-        if jc["bf500"]:
-            badges.append('<span style="background:#ffedd5;color:#c2410c;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-left:4px;">必发</span>')
+                badges.append(f'<span style="background:#ecfdf5;color:#059669;border:1px solid #6ee7b7;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">✅ {tg}</span>')
+        if it["bf500_html"]:
+            badges.append('<span style="background:#ffedd5;color:#c2410c;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">必发</span>')
         if pm:
-            badges.append('<span style="background:#dbeafe;color:#1d4ed8;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-left:4px;">PM</span>')
+            badges.append('<span style="background:#dbeafe;color:#1d4ed8;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">PM</span>')
+
+        quick_links = ""
+        if jc.get("fid"):
+            fid = jc["fid"]
+            btn_s = "display:inline-block;text-decoration:none;font-size:11px;font-weight:600;padding:1px 7px;border-radius:4px;margin-right:4px;"
+            quick_links = (
+                f"<span style='margin-left:4px;'>"
+                f"<a href='https://odds.500.com/fenxi/touzhu-{fid}.shtml' target='_blank' style='{btn_s}background:#ffedd5;color:#c2410c;border:1px solid #fdba74;'>📊 500必发</a>"
+                f"<a href='https://odds.500.com/fenxi/ouzhi-{fid}.shtml' target='_blank' style='{btn_s}background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;'>📈 500欧赔</a>"
+                f"<a href='https://odds.500.com/fenxi/yazhi-{fid}.shtml' target='_blank' style='{btn_s}background:#f3e8ff;color:#7e22ce;border:1px solid #d8b4fe;'>⚖️ 500亚指</a>"
+                f"</span>"
+            )
 
         if pm:
             prev_pm = prev_d.get("pm") or {}
@@ -1465,7 +1480,7 @@ def main():
             <span style="background:#e2e8f0;color:#334155;font-size:11.5px;font-weight:600;padding:2px 6px;border-radius:4px;margin-right:6px;">{jc['league']}</span>
             <span style="font-size:15px;font-weight:700;color:#0f172a;">{jc['home']} <span style="color:#94a3b8;font-weight:400;">vs</span> {jc['away']}</span>
             <span style="font-size:12px;color:#64748b;margin-left:6px;">({jc['kickoff_str']})</span>
-            <div style="margin-top:4px;">{''.join(badges)}</div>
+            <div style="margin-top:6px;line-height:1.8;">{''.join(badges)}{quick_links}</div>
           </div>
           <div style="padding:10px 12px;">
             <table style="width:100%;border-collapse:collapse;font-size:12.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;">
