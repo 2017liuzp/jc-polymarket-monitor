@@ -1,4 +1,5 @@
 import csv
+import json
 import os
 import re
 import smtplib
@@ -7,12 +8,22 @@ from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from email.header import Header
 from email.mime.text import MIMEText
+from urllib.parse import quote, urlencode
 import requests
 
 # ================= 基础配置 =================
 SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
+
+_raw_relay = os.getenv("PROXY_500_URL", "").strip().strip('"').strip("'")
+if not _raw_relay:
+    RELAY_BASE = "http://47.96.67.182:8899/?token=my500key888"
+elif not _raw_relay.startswith(("http://", "https://")):
+    RELAY_BASE = "http://" + _raw_relay
+else:
+    RELAY_BASE = _raw_relay
+RELAY_TOKEN = os.getenv("RELAY_TOKEN", "my500key888").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
 RECORDS_FILE = "records.csv"
@@ -91,25 +102,37 @@ def clean_html_text(s: str) -> str:
     return re.sub(r"<[^>]+>", "", s).replace("&nbsp;", " ").strip()
 
 
-# ================= 1. 竞彩网官方 JSON 开奖接口（全联赛 100% 覆盖） =================
+def fetch_via_relay(target_url: str, encoding: str = "utf-8") -> tuple[int, str]:
+    """通过阿里云国内中转请求国内接口，避免海外 IP 被拦截"""
+    if "?" in RELAY_BASE:
+        req_url = f"{RELAY_BASE}&url={quote(target_url, safe='')}"
+    else:
+        req_url = f"{RELAY_BASE.rstrip('/')}/?token={RELAY_TOKEN}&url={quote(target_url, safe='')}"
+    resp = requests.get(req_url, timeout=20)
+    resp.encoding = encoding
+    return resp.status_code, resp.text
+
+
+# ================= 1. 竞彩网官方 JSON 开奖接口（走阿里云中转，全联赛 100% 覆盖） =================
 def fetch_scores_sporttery(pending_rows: list[dict]) -> dict[tuple[str, str], str]:
     dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
     score_map = {}
     if not dates:
         return score_map
 
-    url = "https://webapi.sporttery.cn/gateway/jc/football/getMatchResultV1.qry"
+    base_url = "https://webapi.sporttery.cn/gateway/jc/football/getMatchResultV1.qry"
     for d_str in dates:
-        params = {
+        qs = urlencode({
             "matchPage": 1, "matchBeginDate": d_str, "matchEndDate": d_str,
             "leagueId": "", "pageSize": 100, "pageNo": 1, "isFix": 0, "pcOrWap": 1,
-        }
+        })
+        target_url = f"{base_url}?{qs}"
         try:
-            resp = requests.get(url, params=params, headers=HEADERS_WEB, timeout=15)
-            if resp.status_code != 200:
-                print(f"[竞彩官方] {d_str} HTTP {resp.status_code}")
+            code, text = fetch_via_relay(target_url, encoding="utf-8")
+            if code != 200:
+                print(f"[竞彩官方] {d_str} HTTP {code}")
                 continue
-            data = resp.json().get("value") or {}
+            data = json.loads(text).get("value") or {}
             items = data.get("matchResult") or []
             cnt = 0
             for it in items:
@@ -126,20 +149,18 @@ def fetch_scores_sporttery(pending_rows: list[dict]) -> dict[tuple[str, str], st
     return score_map
 
 
-# ================= 2. 500彩票网竞彩开奖页（放宽正则备用源） =================
+# ================= 2. 500彩票网竞彩开奖页（走阿里云中转备用源） =================
 def fetch_scores_500(pending_rows: list[dict]) -> dict[tuple[str, str], str]:
     dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
     score_map = {}
 
     for d_str in dates:
-        url = f"https://zx.500.com/jczq/kaijiang.php?d={d_str}"
+        target_url = f"https://zx.500.com/jczq/kaijiang.php?d={d_str}"
         try:
-            resp = requests.get(url, headers=HEADERS_WEB, timeout=15)
-            if resp.status_code != 200:
-                print(f"[500开奖] {d_str} HTTP {resp.status_code}")
+            code, html = fetch_via_relay(target_url, encoding="gb18030")
+            if code != 200:
+                print(f"[500开奖] {d_str} HTTP {code}")
                 continue
-            resp.encoding = "gb18030"
-            html = resp.text
             cnt = 0
             for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S):
                 tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
@@ -155,7 +176,6 @@ def fetch_scores_500(pending_rows: list[dict]) -> dict[tuple[str, str], str]:
                     m_sc = re.fullmatch(r"(\d{1,2})\s*[:：\-]\s*(\d{1,2})", t_clean)
                     if m_sc:
                         g1, g2 = m_sc.group(1), m_sc.group(2)
-                        # 排除 13:00 / 20:30 这类两位分钟的开赛时间
                         if len(g2) == 2 and (g2.startswith("0") or int(g2) >= 15):
                             continue
                         score = f"{int(g1)}:{int(g2)}"
