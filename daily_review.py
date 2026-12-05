@@ -37,7 +37,7 @@ LEAGUE_TO_ESPN = {
     "法甲": "fra.1", "法乙": "fra.2",
     "荷甲": "ned.1", "荷乙": "ned.2",
     "葡超": "por.1", "挪超": "nor.1", "瑞超": "swe.1",
-    "日职": "jpn.1", "J联赛": "jpn.1", "日乙": "jpn.2",
+    "日职": "jpn.1", "J联赛": "jpn.1", "日乙": "jpn.2", "日职乙": "jpn.2",
     "韩职": "kor.1", "澳超": "aus.1", "美职": "usa.1",
     "欧冠": "uefa.champions", "欧联": "uefa.europa", "欧协联": "uefa.europa.conf",
 }
@@ -88,26 +88,88 @@ def strip_accents(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
 
 
-def fetch_scores_500_debug(pending_rows: list[dict]) -> list[dict]:
+def clean_html_text(s: str) -> str:
+    return re.sub(r"<[^>]+>", "", s).replace("&nbsp;", " ").strip()
+
+
+def norm_team_key(name: str) -> str:
+    """统一主客队名称格式（兼容新潟/新泻、冈萨多/冈萨等写法）"""
+    s = re.sub(r"\[[^\]]*\]|\([^)]*\)|（[^）]*）|\s+", "", name or "")
+    s = s.replace("新潟", "新泻").replace("FC", "").replace("fc", "")
+    for suffix in (
+        "冈萨多", "冈萨", "天鹅", "红钻", "鲸八", "鲸", "樱花", "蜀葵",
+        "鹿角", "水手", "三箭", "胜利", "钢巴", "黄蜂", "泽维亚", "泽维", "太阳神",
+    ):
+        if len(s) > len(suffix) + 1 and s.endswith(suffix):
+            s = s[:-len(suffix)]
+    return s.strip()
+
+
+# ================= 1. 500完场页按 <tr ... gy="联赛,主队,客队"> 抓分 =================
+def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
     dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
+    results = []
+    seen = set()
+
     for d_str in dates:
         url = f"https://live.500.com/wanchang.php?e={d_str}"
         try:
             resp = requests.get(url, headers=HEADERS_WEB, timeout=15)
+            if resp.status_code != 200:
+                print(f"[500完场] {d_str} HTTP {resp.status_code}")
+                continue
             resp.encoding = "gb18030"
             html = resp.text
-            print(f"[诊断500] {d_str} status={resp.status_code} len={len(html)}")
-            for kw in ("札幌", "新潟", "新泻", "002"):
-                for m in re.finditer(re.escape(kw), html):
-                    start = max(0, m.start() - 150)
-                    end = min(len(html), m.end() + 250)
-                    print(f"[诊断500-命中 {kw}] {html[start:end]!r}")
-                    break
+            cnt = 0
+
+            for tr_open, tr_body in re.findall(r"<tr\b([^>]*)>(.*?)</tr>", html, re.S):
+                m_gy = re.search(r'\bgy=["\']([^"\']+)["\']', tr_open)
+                if not m_gy:
+                    continue
+                parts = [p.strip() for p in m_gy.group(1).split(",")]
+                if len(parts) < 3:
+                    continue
+                _, h_raw, a_raw = parts[0], parts[1], parts[2]
+                nh, na = norm_team_key(h_raw), norm_team_key(a_raw)
+                if not nh or not na:
+                    continue
+
+                tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr_body, re.S)]
+                score = ""
+                for td in tds[3:10]:
+                    m_sc = re.search(r"(?<!\d)(\d{1,2})\s*[-:：]\s*(\d{1,2})(?!\d)", td)
+                    if m_sc:
+                        g1, g2 = m_sc.group(1), m_sc.group(2)
+                        if len(g2) == 2 and (g2.startswith("0") or int(g2) >= 15):
+                            continue
+                        score = f"{int(g1)}:{int(g2)}"
+                        break
+
+                if score and (nh, na) not in seen:
+                    seen.add((nh, na))
+                    results.append({"home": nh, "away": na, "score": score})
+                    cnt += 1
+
+            print(f"[500完场] {d_str} 获取完场比分 {cnt} 场")
         except Exception as e:
-            print(f"[诊断500] {d_str} 异常: {e}")
-    return []
+            print(f"[500完场] {d_str} 异常: {e}")
+
+    return results
 
 
+def lookup_cn_score(row: dict, cn_matches: list[dict]) -> str:
+    h = norm_team_key(row.get("home", ""))
+    a = norm_team_key(row.get("away", ""))
+    if not h or not a:
+        return ""
+    for m in cn_matches:
+        mh, ma = m["home"], m["away"]
+        if (h in mh or mh in h) and (a in ma or ma in a):
+            return m["score"]
+    return ""
+
+
+# ================= 2. ESPN 官方免费 JSON 抓分（备用源） =================
 def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
     query_dates = set()
     for r in pending_rows:
@@ -174,6 +236,7 @@ def lookup_espn_score(row: dict, finished_matches: list[dict]) -> str:
     return ""
 
 
+# ================= 结算与统计 =================
 def settle_records() -> tuple[list[dict], list[dict]]:
     if not os.path.exists(RECORDS_FILE):
         print("未找到 records.csv")
@@ -188,14 +251,14 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         return [], [r for r in rows if r.get("status") == "settled"]
 
     print(f"待结算场次: {len(pending)} 场")
-    fetch_scores_500_debug(pending)
+    finished_500 = fetch_scores_500_wanchang(pending)
     finished_espn = fetch_scores_espn(pending)
 
     newly_settled = []
     for r in rows:
         if r.get("status") == "settled":
             continue
-        sc = lookup_espn_score(r, finished_espn)
+        sc = lookup_cn_score(r, finished_500) or lookup_espn_score(r, finished_espn)
         if not sc:
             continue
 
