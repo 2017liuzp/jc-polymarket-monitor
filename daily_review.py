@@ -1,18 +1,30 @@
 import csv
+import json
 import os
 import re
 import smtplib
 import unicodedata
+import xml.etree.ElementTree as ET
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from email.header import Header
 from email.mime.text import MIMEText
+from urllib.parse import quote
 import requests
 
 # ================= 基础配置 =================
 SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
+
+_raw_relay = os.getenv("PROXY_500_URL", "").strip().strip('"').strip("'")
+if not _raw_relay:
+    RELAY_BASE = "http://47.96.67.182:8899/?token=my500key888"
+elif not _raw_relay.startswith(("http://", "https://")):
+    RELAY_BASE = "http://" + _raw_relay
+else:
+    RELAY_BASE = _raw_relay
+RELAY_TOKEN = os.getenv("RELAY_TOKEN", "my500key888").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
 RECORDS_FILE = "records.csv"
@@ -93,13 +105,100 @@ def clean_html_text(s: str) -> str:
 
 
 def norm_cn_team(name: str) -> str:
-    """归一化中文队名（去掉排名括号、空格，统一常见异体字）"""
+    """归一化中文队名（去掉排名括号、后缀及空格，统一常见异体字）"""
     s = re.sub(r"\[[^\]]*\]|\([^)]*\)|（[^）]*）|\s+", "", name or "")
     s = s.replace("新潟", "新泻").replace("FC", "").replace("fc", "")
+    for suffix in ("冈萨多", "冈萨", "天鹅", "红钻", "鲸八", "鲸", "樱花", "蜀葵", "鹿角", "水手", "三箭", "胜利", "钢巴", "黄蜂", "泽维亚", "泽维", "太阳神"):
+        if len(s) > len(suffix) + 1 and s.endswith(suffix):
+            s = s[:-len(suffix)]
     return s.strip()
 
 
-# ================= 1. 500完场比分页直连抓分（覆盖日乙等全部中文联赛） =================
+def fetch_via_relay(target_url: str, encoding: str = "utf-8") -> tuple[int, str]:
+    if "?" in RELAY_BASE:
+        req_url = f"{RELAY_BASE}&url={quote(target_url, safe='')}"
+    else:
+        req_url = f"{RELAY_BASE.rstrip('/')}/?token={RELAY_TOKEN}&url={quote(target_url, safe='')}"
+    resp = requests.get(req_url, timeout=20)
+    resp.encoding = encoding
+    return resp.status_code, resp.text
+
+
+# ================= 1. 捷报比分接口（走阿里云中转，覆盖日乙等全部联赛） =================
+def fetch_scores_nowscore(pending_rows: list[dict]) -> list[dict]:
+    """通过阿里云中转请求捷报比分接口（XML/文本兼容解析），提取已完赛比分"""
+    results = []
+    seen = set()
+
+    # 尝试捷报手机端/网页端常用比分接口
+    candidate_urls = [
+        "https://m.nowscore.com/phone/txt/bfData.xml",
+        "https://m.nowscore.com/phone/txt/change.xml",
+    ]
+    for d_str in sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")}):
+        d_compact = d_str.replace("-", "")
+        candidate_urls.append(f"https://m.nowscore.com/phone/txt/bfData_{d_compact}.xml")
+
+    for url in candidate_urls:
+        try:
+            code, raw = fetch_via_relay(url, encoding="utf-8")
+            if code != 200 or not raw or len(raw) < 50:
+                continue
+
+            # 尝试 XML 解析（如 <h>id,lid,...,home,away,...,status,hscore,ascore,...</h> 或 <match>）
+            raw_stripped = raw.strip()
+            if raw_stripped.startswith("<"):
+                try:
+                    root = ET.fromstring(raw_stripped)
+                    for elem in root.iter():
+                        # 兼容属性或子标签中包含主客队与比分的情况
+                        attr = elem.attrib or {}
+                        h_raw = attr.get("home") or attr.get("h") or ""
+                        a_raw = attr.get("away") or attr.get("a") or ""
+                        hs = attr.get("hscore") or attr.get("hs") or attr.get("homeScore") or ""
+                        as_ = attr.get("ascore") or attr.get("as") or attr.get("awayScore") or ""
+                        st = str(attr.get("status") or attr.get("state") or "")
+                        if h_raw and a_raw and hs.isdigit() and as_.isdigit():
+                            if st and st not in ("-1", "FT", "完", "结束", "已完"):
+                                continue
+                            nh, na = norm_cn_team(h_raw), norm_cn_team(a_raw)
+                            if nh and na and (nh, na) not in seen:
+                                seen.add((nh, na))
+                                results.append({"home": nh, "away": na, "score": f"{int(hs)}:{int(as_)}"})
+                except ET.ParseError:
+                    pass
+
+            # 兼容捷报常见分隔符文本（^ 或 , 或 |）
+            for line in raw.splitlines():
+                line = line.strip()
+                if not line or line.startswith("<"):
+                    continue
+                for sep in ("^", "|"):
+                    if sep in line:
+                        parts = [p.strip() for p in line.split(sep)]
+                        # 寻找连续的 (队名A, 队名B, 状态/比分...)
+                        for i in range(len(parts) - 3):
+                            p_h, p_a = parts[i], parts[i + 1]
+                            if not (re.search(r"[\u4e00-\u9fa5]", p_h) and re.search(r"[\u4e00-\u9fa5]", p_a)):
+                                continue
+                            # 检查后续字段中的完场状态与比分
+                            sub = parts[i + 2:i + 8]
+                            if any(x in ("-1", "FT", "完") for x in sub):
+                                nums = [x for x in sub if re.fullmatch(r"\d{1,2}", x)]
+                                if len(nums) >= 2:
+                                    nh, na = norm_cn_team(p_h), norm_cn_team(p_a)
+                                    if nh and na and (nh, na) not in seen:
+                                        seen.add((nh, na))
+                                        results.append({"home": nh, "away": na, "score": f"{int(nums[0])}:{int(nums[1])}"})
+                                        break
+        except Exception as e:
+            print(f"[捷报比分] {url} 异常: {e}")
+
+    print(f"[捷报比分] 获取完场比分 {len(results)} 场")
+    return results
+
+
+# ================= 2. 500完场比分页直连抓分（备用源） =================
 def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
     dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
     results = []
@@ -117,10 +216,9 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
             cnt = 0
             for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S):
                 tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
-                if len(tds) < 7:
+                if len(tds) < 6:
                     continue
-                # 500完场页常见结构：找到包含 "数字 - 数字" 或 "数字:数字" 的比分列，其左右紧邻主队和客队
-                for idx in range(3, min(len(tds) - 1, 9)):
+                for idx in range(2, len(tds) - 1):
                     m_sc = re.fullmatch(r"(\d{1,2})\s*[-:：]\s*(\d{1,2})", tds[idx])
                     if not m_sc:
                         continue
@@ -131,7 +229,7 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
                     a_txt = norm_cn_team(tds[idx + 1])
                     if len(h_txt) >= 2 and len(a_txt) >= 2:
                         sc = f"{int(g1)}:{int(g2)}"
-                        key = (d_str, h_txt, a_txt)
+                        key = (h_txt, a_txt)
                         if key not in seen:
                             seen.add(key)
                             results.append({"home": h_txt, "away": a_txt, "score": sc})
@@ -156,7 +254,7 @@ def lookup_cn_score(row: dict, cn_matches: list[dict]) -> str:
     return ""
 
 
-# ================= 2. ESPN 官方免费 JSON 抓分（备用源） =================
+# ================= 3. ESPN 官方免费 JSON 抓分（备用源） =================
 def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
     query_dates = set()
     for r in pending_rows:
@@ -238,14 +336,14 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         return [], [r for r in rows if r.get("status") == "settled"]
 
     print(f"待结算场次: {len(pending)} 场")
-    finished_500 = fetch_scores_500_wanchang(pending)
+    cn_pool = fetch_scores_nowscore(pending) + fetch_scores_500_wanchang(pending)
     finished_espn = fetch_scores_espn(pending)
 
     newly_settled = []
     for r in rows:
         if r.get("status") == "settled":
             continue
-        sc = lookup_cn_score(r, finished_500) or lookup_espn_score(r, finished_espn)
+        sc = lookup_cn_score(r, cn_pool) or lookup_espn_score(r, finished_espn)
         if not sc:
             continue
 
