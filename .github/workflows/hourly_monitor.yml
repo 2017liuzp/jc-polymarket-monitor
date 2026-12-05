@@ -33,6 +33,13 @@ jobs:
           TO_EMAIL: "1419589082@qq.com"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+        env:
+          QQ_EMAIL: ${{ secrets.QQ_EMAIL }}
+          QQ_AUTH_CODE: ${{ secrets.QQ_AUTH_CODE }}
+          TO_EMAIL: ${{ secrets.TO_EMAIL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          PROXY_500_URL: ${{ secrets.PROXY_500_URL }}
         run: python jc_polymarket_monitor.py
 
       - name: Save snapshot & CSV records
