@@ -115,6 +115,25 @@ def norm_probs(odds: list | None) -> list | None:
     return [round(x / s * 100.0, 1) for x in inv]
 
 
+def calc_kelly_variance(h_list: list, d_list: list, a_list: list) -> list | None:
+    """计算胜/平/负三项欧赔凯利方差（×100标准量纲）"""
+    n = len(h_list)
+    if n < 3:
+        return None
+    avg_odds = [sum(h_list) / n, sum(d_list) / n, sum(a_list) / n]
+    inv = [1.0 / o for o in avg_odds]
+    s = sum(inv)
+    probs = [x / s for x in inv]
+
+    res = []
+    for o_list, p in zip((h_list, d_list, a_list), probs):
+        k_vals = [o * p for o in o_list]
+        mu = sum(k_vals) / len(k_vals)
+        var = sum((k - mu) ** 2 for k in k_vals) / len(k_vals) * 100.0
+        res.append(round(var, 2))
+    return res
+
+
 def load_snapshot() -> dict:
     if not os.path.exists(SNAPSHOT_FILE):
         return {}
@@ -141,7 +160,6 @@ def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str]:
 
 # ================= 三方印证分析（竞彩 × 欧亚 × PM） =================
 def extract_pm_hda(jc: dict, pm: dict | None) -> list[dict | None]:
-    """将 PM 1x2 字典按 [主胜, 平局, 客胜] 顺序对齐"""
     if not pm or not pm.get("1x2"):
         return [None, None, None]
     h_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], ""))
@@ -166,7 +184,6 @@ def extract_pm_hda(jc: dict, pm: dict | None) -> list[dict | None]:
 
 
 def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
-    """生成三方概率对比表 HTML + 结构化印证摘要（供 AI 分析）"""
     jc_p = norm_probs(jc.get("had"))
     eu_p = norm_probs(jc.get("euro"))
     pm_hda = extract_pm_hda(jc, pm)
@@ -202,21 +219,24 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
             "PM_OBI": pm_hda[i]["obi"] if pm_hda[i] else None,
         })
 
-    # 自动提炼三方共振/背离结论
     verdict = ""
+    kv = jc.get("kelly_var")
     if jc_p:
         fav_i = max(range(3), key=lambda i: jc_p[i])
         fav_name = ["主胜", "平局", "客胜"][fav_i]
         d_eu = (jc_p[fav_i] - eu_p[fav_i]) if eu_p else 0.0
         d_pm = (jc_p[fav_i] - pm_p[fav_i]) if pm_p[fav_i] is not None else 0.0
         fav_obi = pm_hda[fav_i]["obi"] if pm_hda[fav_i] else None
+        fav_kv = kv[fav_i] if kv else None
 
         if d_eu >= 2.0 and (d_pm >= 2.0 or (fav_obi is not None and fav_obi <= -0.20)):
             verdict = f"⚠️ <strong>三方背离预警</strong>：竞彩单边压低{fav_name}（比欧赔高+{d_eu:.1f}%），但欧赔与PM支持率未跟进且PM卖压明显，谨防大热不胜！"
+        elif fav_kv is not None and fav_kv >= 0.15:
+            verdict = f"⚠️ <strong>庄家分歧预警</strong>：热门{fav_name}凯利方差偏高({fav_kv:.2f})，欧洲庄家意见不统一，建议结合必发/PM防冷。"
         elif eu_p and pm_p[fav_i] is not None and abs(d_eu) <= 1.5 and abs(d_pm) <= 2.5 and (fav_obi is None or fav_obi >= 0):
             verdict = f"✅ <strong>三方共振</strong>：竞彩({jc_p[fav_i]}%)、欧赔({eu_p[fav_i]}%)、PM({pm_p[fav_i]}%)对{fav_name}高度一致，且盘口无明显卖压。"
         elif fav_obi is not None and fav_obi <= -0.30:
-            verdict = f"⚠️ <strong>资金面警示</strong>：热门{fav_name}在PM端卖盘压制（OBI {fav_obi:+.2f}），建议结合亚指水位防冷。"
+            verdict = f"⚠️ <strong>资金面警示</strong>：热门{fav_name}在PM端卖盘压制（OBI {fav_obi:+.2f}），建议结合亚指与必发盘口防冷。"
         else:
             verdict = f"ℹ️ <strong>常规格局</strong>：热门方向为{fav_name}，三方概率差处于常规区间，结合亚指与临场水位变化判断。"
 
@@ -245,6 +265,9 @@ def evaluate_signal_tags(jc: dict, init_d: dict, pm: dict | None, euro_flag: boo
         tags.append("[稳-低赔防范]")
 
     fav_idx = min(range(3), key=lambda i: jc["had"][i]) if jc["had"] else None
+
+    if fav_idx is not None and jc.get("kelly_var") and jc["kelly_var"][fav_idx] >= 0.15:
+        tags.append("[冷-凯利分歧]")
 
     pm_top_obi = None
     if pm and pm.get("1x2") and pm.get("total_vol", 0) >= 2000:
@@ -320,7 +343,7 @@ def upsert_records_csv(items: list, biz_date: str):
         writer.writerows(row_map.values())
 
 
-# ================= The Odds API：全联赛拉取欧赔(平均+平博)与国际亚指 =================
+# ================= The Odds API：欧赔 + 凯利方差 + 必发买卖盘 + 国际亚指 =================
 def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict, str]:
     if not ODDS_API_KEY:
         return [], prev_cache, "未配置 ODDS_API_KEY"
@@ -345,74 +368,89 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         if sk in league_cache and (now_ts - league_cache[sk].get("ts", 0)) < ODDS_CACHE_HOURS * 3600:
             continue
 
-        # 全部联赛优先同时请求欧赔(h2h)与亚指(spreads)，不支持亚指时自动降级回 h2h
         url = f"https://api.the-odds-api.com/v4/sports/{sk}/odds"
-        params = {"apiKey": ODDS_API_KEY, "regions": "eu", "markets": "h2h,spreads", "oddsFormat": "decimal"}
+        resp = None
+        # 优先同时请求 欧赔(h2h) + 亚指(spreads) + 必发卖盘(h2h_lay)，不支持时逐级降级
+        for mk_try in ("h2h,spreads,h2h_lay", "h2h,spreads", "h2h"):
+            try:
+                resp = requests.get(
+                    url,
+                    params={"apiKey": ODDS_API_KEY, "regions": "eu", "markets": mk_try, "oddsFormat": "decimal"},
+                    timeout=15,
+                )
+                if "x-requests-remaining" in resp.headers:
+                    remaining = resp.headers["x-requests-remaining"]
+                if resp.status_code != 422:
+                    break
+            except Exception as e:
+                remaining = f"异常 {type(e).__name__}"
+                resp = None
+                break
 
-        try:
-            resp = requests.get(url, params=params, timeout=15)
-            if resp.status_code == 422:
-                params["markets"] = "h2h"
-                resp = requests.get(url, params=params, timeout=15)
-            if "x-requests-remaining" in resp.headers:
-                remaining = resp.headers["x-requests-remaining"]
-            if resp.status_code != 200:
+        if not resp or resp.status_code != 200:
+            if resp:
                 remaining = f"报错 HTTP {resp.status_code}"
+            continue
+
+        ev_list = []
+        for ev in resp.json():
+            home_name, away_name = ev.get("home_team", ""), ev.get("away_team", "")
+            bookmakers = ev.get("bookmakers", [])
+            if not bookmakers:
                 continue
 
-            ev_list = []
-            for ev in resp.json():
-                home_name, away_name = ev.get("home_team", ""), ev.get("away_team", "")
-                bookmakers = ev.get("bookmakers", [])
-                if not bookmakers:
-                    continue
+            h_list, d_list, a_list = [], [], []
+            pin_euro = None
+            bf_back, bf_lay = None, None
 
-                h_list, d_list, a_list = [], [], []
-                pin_euro = None
-                for bk in bookmakers:
-                    for mk in bk.get("markets", []):
-                        if mk.get("key") != "h2h":
-                            continue
-                        outs = {o["name"]: float(o["price"]) for o in mk.get("outcomes", [])}
-                        if home_name in outs and away_name in outs and "Draw" in outs:
-                            h_list.append(outs[home_name])
-                            d_list.append(outs["Draw"])
-                            a_list.append(outs[away_name])
-                            if bk.get("key") == "pinnacle":
-                                pin_euro = [round(outs[home_name], 2), round(outs["Draw"], 2), round(outs[away_name], 2)]
+            for bk in bookmakers:
+                bk_key = bk.get("key", "")
+                for mk in bk.get("markets", []):
+                    mk_key = mk.get("key")
+                    outs = {o["name"]: float(o["price"]) for o in mk.get("outcomes", [])}
+                    if mk_key == "h2h" and home_name in outs and away_name in outs and "Draw" in outs:
+                        h_list.append(outs[home_name])
+                        d_list.append(outs["Draw"])
+                        a_list.append(outs[away_name])
+                        if bk_key == "pinnacle":
+                            pin_euro = [round(outs[home_name], 2), round(outs["Draw"], 2), round(outs[away_name], 2)]
+                        elif bk_key == "betfair_ex_eu":
+                            bf_back = [round(outs[home_name], 2), round(outs["Draw"], 2), round(outs[away_name], 2)]
+                    elif mk_key == "h2h_lay" and bk_key == "betfair_ex_eu" and home_name in outs and away_name in outs and "Draw" in outs:
+                        bf_lay = [round(outs[home_name], 2), round(outs["Draw"], 2), round(outs[away_name], 2)]
 
-                euro_avg = [round(sum(h_list) / len(h_list), 2), round(sum(d_list) / len(d_list), 2), round(sum(a_list) / len(a_list), 2)] if h_list else None
+            euro_avg = [round(sum(h_list) / len(h_list), 2), round(sum(d_list) / len(d_list), 2), round(sum(a_list) / len(a_list), 2)] if h_list else None
+            kelly_var = calc_kelly_variance(h_list, d_list, a_list)
 
-                preferred_bks = ["pinnacle", "betfair_ex_eu", "1xbet", "unibet_eu", "marathonbet"]
-                bk_sorted = sorted(bookmakers, key=lambda b: preferred_bks.index(b["key"]) if b["key"] in preferred_bks else 99)
-                asian_info = ""
-                for bk in bk_sorted:
-                    for mk in bk.get("markets", []):
-                        if mk.get("key") != "spreads":
-                            continue
-                        outs = mk.get("outcomes", [])
-                        if len(outs) >= 2:
-                            o_home = next((o for o in outs if o["name"] == home_name), outs[0])
-                            o_away = next((o for o in outs if o["name"] == away_name), outs[1])
-                            pt = o_home.get("point", 0)
-                            if abs(float(pt or 0)) <= MAX_SPREAD_LINE:
-                                pt_str = f"{pt:+g}" if pt != 0 else "0"
-                                bk_title = "平博" if bk["key"] == "pinnacle" else bk.get("title", bk["key"])
-                                asian_info = f"{bk_title}：主({pt_str}) {o_home['price']:.2f} | 客 {o_away['price']:.2f}"
-                                break
-                    if asian_info:
-                        break
+            preferred_bks = ["pinnacle", "betfair_ex_eu", "1xbet", "unibet_eu", "marathonbet"]
+            bk_sorted = sorted(bookmakers, key=lambda b: preferred_bks.index(b["key"]) if b["key"] in preferred_bks else 99)
+            asian_info = ""
+            for bk in bk_sorted:
+                for mk in bk.get("markets", []):
+                    if mk.get("key") != "spreads":
+                        continue
+                    outs = mk.get("outcomes", [])
+                    if len(outs) >= 2:
+                        o_home = next((o for o in outs if o["name"] == home_name), outs[0])
+                        o_away = next((o for o in outs if o["name"] == away_name), outs[1])
+                        pt = o_home.get("point", 0)
+                        if abs(float(pt or 0)) <= MAX_SPREAD_LINE:
+                            pt_str = f"{pt:+g}" if pt != 0 else "0"
+                            bk_title = "平博" if bk["key"] == "pinnacle" else bk.get("title", bk["key"])
+                            asian_info = f"{bk_title}：主({pt_str}) {o_home['price']:.2f} | 客 {o_away['price']:.2f}"
+                            break
+                if asian_info:
+                    break
 
-                ev_list.append({
-                    "home": home_name, "away": away_name,
-                    "euro": euro_avg, "euro_pin": pin_euro, "asian": asian_info,
-                })
+            ev_list.append({
+                "home": home_name, "away": away_name,
+                "euro": euro_avg, "euro_pin": pin_euro,
+                "kelly_var": kelly_var, "bf_back": bf_back, "bf_lay": bf_lay,
+                "asian": asian_info,
+            })
 
-            league_cache[sk] = {"ts": now_ts, "events": ev_list}
-            fetched_now.append(sk)
-        except Exception as e:
-            remaining = f"异常 {type(e).__name__}"
-            continue
+        league_cache[sk] = {"ts": now_ts, "events": ev_list}
+        fetched_now.append(sk)
 
     all_events = [ev for v in league_cache.values() for ev in v.get("events", [])]
     new_cache = {"leagues": league_cache, "remaining": remaining}
@@ -420,23 +458,23 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
     if not due_sports:
         note = f"非临场窗口(>{int(window_hours)}h)，跳过API省额度（剩余：{remaining}）"
     elif fetched_now:
-        note = f"本次临场点射 {len(fetched_now)} 个联赛（含欧亚，剩余额度：{remaining}）"
+        note = f"本次临场点射 {len(fetched_now)} 个联赛（含欧亚+必发买卖，剩余额度：{remaining}）"
     else:
         note = f"命中临场缓存 0 消耗（剩余额度：{remaining}）"
 
     return all_events, new_cache, note
 
 
-def match_odds_api_event(jc: dict, odds_events: list) -> tuple[list | None, list | None, str]:
+def match_odds_api_event(jc: dict, odds_events: list) -> dict:
     h_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], ""))
     a_en = strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
     if not h_en or not a_en:
-        return None, None, ""
+        return {}
     for ev in odds_events:
         eh, ea = strip_accents(ev["home"]), strip_accents(ev["away"])
         if (h_en in eh or eh in h_en) and (a_en in ea or ea in a_en):
-            return ev.get("euro"), ev.get("euro_pin"), ev.get("asian", "")
-    return None, None, ""
+            return ev
+    return {}
 
 
 # ================= 500彩票网抓取 =================
@@ -588,7 +626,8 @@ def fetch_jc_today() -> tuple[list, str, str, str | None]:
             "key": key, "match_num": match_num, "league": league,
             "home": home, "away": away, "kickoff_str": kickoff_str, "kickoff_ts": kickoff_ts,
             "had": had_odds, "goal_line": goal_line, "hhad": hhad_odds,
-            "euro": None, "euro_pin": None, "asian": "",
+            "euro": None, "euro_pin": None, "kelly_var": None,
+            "bf_back": None, "bf_lay": None, "asian": "",
             "jqs": jqs_map.get(key, {}), "bf": bf_map.get(key, {}),
         })
 
@@ -804,6 +843,27 @@ def fmt_num_diff(cur: float, prev: float | None, unit: str = "", precision: int 
     return f'{base} <span style="color:{color};font-size:11px;">({d_str})</span>'
 
 
+def fmt_kelly_var_html(kv: list | None) -> str:
+    if not kv:
+        return ""
+    parts = []
+    for lbl, v in zip(("胜", "平", "负"), kv):
+        c = "#16a34a" if v <= 0.04 else ("#dc2626" if v >= 0.15 else "#334155")
+        parts.append(f"{lbl} <span style='color:{c};font-weight:700;'>{v:.2f}</span>")
+    return " | ".join(parts) + " <span style='color:#64748b;font-size:11px;'>(≤0.04统一 / ≥0.15分歧)</span>"
+
+
+def fmt_betfair_html(bf_back: list | None, bf_lay: list | None) -> str:
+    if not bf_back and not bf_lay:
+        return ""
+    parts = []
+    for i, lbl in enumerate(("主", "平", "客")):
+        b_s = f"{bf_back[i]:.2f}" if bf_back else "-"
+        l_s = f"{bf_lay[i]:.2f}" if bf_lay else "-"
+        parts.append(f"{lbl} <strong>{b_s}</strong>/<span style='color:#dc2626;'>{l_s}</span>")
+    return " | ".join(parts) + " <span style='color:#64748b;font-size:11px;'>(买一Back / 卖一Lay)</span>"
+
+
 def calc_jc_euro_html(had: list | None, euro: list | None, euro_pin: list | None, prev_euro: list | None, init_euro: list | None) -> tuple[str, bool]:
     if not euro:
         return "", False
@@ -834,6 +894,8 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
     reasons = []
     if euro_flag:
         reasons.append("竞彩/欧赔明显背离")
+    if jc.get("kelly_var") and any(v >= 0.15 for v in jc["kelly_var"]):
+        reasons.append("欧赔凯利分歧偏高")
     if jc["had"]:
         labels = ["主胜", "平局", "客胜"]
         base_had = init.get("had") or prev.get("had")
@@ -939,6 +1001,8 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             "had": jc["had"], "init_had": it["init"].get("had"),
             "hhad": f"({jc['goal_line']}){jc['hhad']}",
             "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"],
+            "kelly_variance": jc["kelly_var"],
+            "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"],
             "asian_spread": jc["asian"],
             "cross_validation": it["cross_data"],
             "signal_tags": it["signal_tags"],
@@ -947,9 +1011,10 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
         })
 
     prompt = (
-        "你是顶级足球盘口、亚指欧赔与预测市场量化分析师。请重点基于每场的 cross_validation（竞彩隐含概率 vs 欧赔隐含概率 vs Polymarket支持率/OBI）、"
-        "平博欧赔(euro_pinnacle)、国际亚指(asian_spread)及PM大小球/比分买量，做三方相互印证，为每场输出1段专业、果断的中文分析（80~110字），必须严格包含：\n"
-        "【倾向】明确赛果与亚指/大小球方向；【三方印证】明确点出竞彩、欧亚指数、PM三者是共振还是背离（若竞彩单边低赔但欧赔与PM不买账必须警示防冷）；【防冷/比分】给出1-2个参考比分。\n"
+        "你是顶级足球盘口、必发交易所与预测市场量化分析师。请重点基于每场的 cross_validation（竞彩 vs 欧赔 vs Polymarket）、"
+        "欧赔凯利方差(kelly_variance，≤0.04统一/≥0.15分歧)、必发买卖双盘(betfair_back/betfair_lay)、平博欧赔及国际亚指做多维交叉印证，"
+        "为每场输出1段专业、果断的中文分析（85~120字），必须严格包含：\n"
+        "【倾向】明确赛果与亚指/大小球方向；【多维印证】点出竞彩、欧赔凯利方差、必发买卖盘与PM是共振还是背离（若方差大或竞彩单边低赔而PM/必发不买账必须警示防冷）；【防冷/比分】给出1-2个参考比分。\n"
         "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
     )
@@ -999,9 +1064,15 @@ def main():
         key = jc["key"]
         init_d, prev_d, init_time = get_dual_history(prev_matches, key)
 
-        euro_avg, euro_pin, asian_str = match_odds_api_event(jc, odds_events)
-        jc["euro"], jc["euro_pin"], jc["asian"] = euro_avg, euro_pin, asian_str
-        euro_html, euro_flag = calc_jc_euro_html(jc["had"], euro_avg, euro_pin, prev_d.get("euro"), init_d.get("euro"))
+        ev_o = match_odds_api_event(jc, odds_events)
+        jc["euro"] = ev_o.get("euro")
+        jc["euro_pin"] = ev_o.get("euro_pin")
+        jc["kelly_var"] = ev_o.get("kelly_var")
+        jc["bf_back"] = ev_o.get("bf_back")
+        jc["bf_lay"] = ev_o.get("bf_lay")
+        jc["asian"] = ev_o.get("asian", "")
+
+        euro_html, euro_flag = calc_jc_euro_html(jc["had"], jc["euro"], jc["euro_pin"], prev_d.get("euro"), init_d.get("euro"))
         pm_data = match_all_pm_events(jc, pm_events)
         cross_html, cross_data = build_cross_validation(jc, pm_data)
 
@@ -1060,6 +1131,10 @@ def main():
             if jc["hhad"] else "未开售"
         )
         euro_line = f"<div><strong>平均欧赔：</strong><span style='color:#0369a1;font-weight:600;'>{it['euro_html']}</span></div>" if it["euro_html"] else ""
+        kv_html = fmt_kelly_var_html(jc.get("kelly_var"))
+        kv_line = f"<div><strong>凯利方差：</strong>{kv_html}</div>" if kv_html else ""
+        bf_html = fmt_betfair_html(jc.get("bf_back"), jc.get("bf_lay"))
+        bf_line = f"<div><strong>必发买卖：</strong>{bf_html}</div>" if bf_html else ""
         asian_line = f"<div><strong>国际亚指：</strong><span style='color:#0369a1;font-weight:600;'>{jc['asian']}</span></div>" if jc["asian"] else ""
 
         jqs_str = " | ".join(
@@ -1178,6 +1253,8 @@ def main():
             <div><strong>胜平负：</strong>{had_html}</div>
             <div><strong>让球盘：</strong>{hhad_html}</div>
             {euro_line}
+            {kv_line}
+            {bf_line}
             {asian_line}
             <div><strong>总进球(热门)：</strong>{jqs_str}</div>
             <div><strong>比分水位(Top5)：</strong>{bf_str}</div>
@@ -1195,7 +1272,7 @@ def main():
     html = f"""
     <html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f1f5f9;padding:14px;">
       <div style="max-width:760px;margin:0 auto;">
-        <h2 style="margin:0 0 6px;color:#0f172a;">⚽ 今日【{target_wk}】期次竞彩 × 国际欧亚 × Polymarket 监控</h2>
+        <h2 style="margin:0 0 6px;color:#0f172a;">⚽ 今日【{target_wk}】期次竞彩 × 欧亚 × 必发 × Polymarket 监控</h2>
         <div style="font-size:12px;color:#64748b;margin-bottom:10px;line-height:1.6;">
           本次生成：{now_str} | 上次推送：{prev_time} | 已自动归档至 records.csv<br/>
           当期未开赛：{len(items)} 场（🔥 异动：{anomaly_cnt} 场 | Polymarket：{matched_cnt} 场 | 欧亚指数：{euro_cnt} 场）<br/>
@@ -1206,7 +1283,7 @@ def main():
       </div>
     </body></html>"""
 
-    subject = f"今日【{target_wk}】竞彩×欧亚×Polymarket ({datetime.now(BJ_TZ).strftime('%m-%d %H:%M')} | 异动{anomaly_cnt}/{len(items)}场)"
+    subject = f"今日【{target_wk}】竞彩×欧亚×必发×PM ({datetime.now(BJ_TZ).strftime('%m-%d %H:%M')} | 异动{anomaly_cnt}/{len(items)}场)"
     msg = MIMEText(html, "html", "utf-8")
     msg["From"] = SENDER_EMAIL
     msg["To"] = RECEIVER_EMAIL
