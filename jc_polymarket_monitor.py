@@ -95,6 +95,7 @@ TEAM_NAME_MAP = {
     "阿森纳": "arsenal", "利物浦": "liverpool", "曼城": "manchester city",
     "曼联": "manchester united", "切尔西": "chelsea", "热刺": "tottenham",
     "纽卡斯尔": "newcastle", "纽卡": "newcastle", "阿斯顿维拉": "aston villa", "维拉": "aston villa",
+    "国际米兰": "inter", "弗洛西诺": "frosinone", "勒芒": "le mans",
     "布莱顿": "brighton", "西汉姆联": "west ham", "西汉姆": "west ham",
     "谢菲联": "sheffield united", "谢菲尔德": "sheffield united", "谢周三": "sheffield wednesday",
     "富勒姆": "fulham", "布伦特福德": "brentford", "布伦特": "brentford",
