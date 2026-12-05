@@ -2,6 +2,7 @@ import csv
 import os
 import re
 import smtplib
+import unicodedata
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from email.header import Header
@@ -23,108 +24,114 @@ CSV_FIELDS = [
     "tags", "score", "result", "favorite_hit", "upset_hit", "status",
 ]
 
-HEADERS_COMMON = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+LEAGUE_TO_ESPN = {
+    "英超": "eng.1", "英冠": "eng.2",
+    "西甲": "esp.1", "西乙": "esp.2",
+    "德甲": "ger.1", "德乙": "ger.2",
+    "意甲": "ita.1", "意乙": "ita.2",
+    "法甲": "fra.1", "法乙": "fra.2",
+    "荷甲": "ned.1", "荷乙": "ned.2",
+    "葡超": "por.1", "挪超": "nor.1", "瑞超": "swe.1",
+    "日职": "jpn.1", "J联赛": "jpn.1",
+    "韩职": "kor.1", "澳超": "aus.1", "美职": "usa.1",
+    "欧冠": "uefa.champions", "欧联": "uefa.europa", "欧协联": "uefa.europa.conf",
+}
+
+TEAM_NAME_MAP = {
+    "阿森纳": "arsenal", "利物浦": "liverpool", "曼城": "manchester city",
+    "曼联": "manchester united", "切尔西": "chelsea", "热刺": "tottenham",
+    "纽卡斯尔": "newcastle", "阿斯顿维拉": "aston villa", "布莱顿": "brighton",
+    "西汉姆联": "west ham", "西汉姆": "west ham", "谢菲联": "sheffield united",
+    "富勒姆": "fulham", "布伦特福德": "brentford", "水晶宫": "crystal palace",
+    "埃弗顿": "everton", "狼队": "wolves", "伯恩茅斯": "bournemouth",
+    "诺丁汉森林": "nottingham forest", "莱斯特城": "leicester", "南安普顿": "southampton",
+    "皇马": "real madrid", "巴萨": "barcelona", "马竞": "atletico madrid",
+    "阿拉维斯": "alaves", "西班牙人": "espanyol", "毕尔巴鄂": "athletic",
+    "皇家社会": "real sociedad", "比利亚雷亚尔": "villarreal", "贝蒂斯": "betis",
+    "塞维利亚": "sevilla", "瓦伦西亚": "valencia", "赫罗纳": "girona", "塞尔塔": "celta",
+    "拜仁": "bayern", "帕德博恩": "paderborn", "多特蒙德": "dortmund",
+    "勒沃库森": "leverkusen", "莱比锡": "leipzig", "法兰克福": "frankfurt",
+    "斯图加特": "stuttgart", "比勒菲尔德": "bielefeld", "比勒费": "bielefeld",
+    "德累斯顿": "dresden", "弗赖堡": "freiburg", "沃尔夫斯堡": "wolfsburg",
+    "门兴": "monchengladbach", "国米": "inter", "AC米兰": "ac milan",
+    "尤文": "juventus", "那不勒斯": "napoli", "罗马": "roma", "博洛尼亚": "bologna",
+    "拉齐奥": "lazio", "亚特兰大": "atalanta", "佛罗伦萨": "fiorentina", "都灵": "torino",
+    "巴黎": "paris", "巴黎圣曼": "paris", "图卢兹": "toulouse",
+    "马赛": "marseille", "摩纳哥": "monaco", "里尔": "lille", "里昂": "lyon", "尼斯": "nice",
+    "东京FC": "tokyo", "川崎前锋": "kawasaki", "莫尔德": "molde", "维京": "viking",
+    "浦和红钻": "urawa", "名古屋鲸": "nagoya", "大阪樱花": "cerezo osaka",
+    "西悉尼": "western sydney", "珀斯光荣": "perth glory",
+    "桑坦德竞技": "racing santander", "拉科": "deportivo", "蒙扎": "monza", "科莫": "como",
+    "特尔斯达": "telstar", "格罗宁根": "groningen", "奥斯": "oss", "阿尔梅勒": "almere",
+    "阿贾克斯": "ajax", "埃因霍温": "psv", "费耶诺德": "feyenoord",
+    "本菲卡": "benfica", "波尔图": "porto", "葡萄牙体育": "sporting", "布拉加": "braga",
 }
 
 
-# ================= 双源抓取完场比分 =================
-def fetch_scores_sporttery(dates: list[str]) -> dict:
-    """源1：中国体彩网官方 JSON 开奖接口"""
+def strip_accents(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+
+
+# ================= ESPN 官方免费 JSON 抓分 =================
+def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
+    """按待结算场次涉及的联赛与日期范围，从 ESPN 获取已完赛比分"""
+    dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
     if not dates:
-        return {}
-    min_d, max_d = min(dates), max(dates)
-    url = "https://webapi.sporttery.cn/gateway/jc/football/getMatchResultV1.qry"
-    params = {
-        "matchPage": 1,
-        "matchBeginDate": min_d,
-        "matchEndDate": max_d,
-        "leagueId": "",
-        "pageSize": 100,
-        "pageNo": 1,
-        "isFix": 0,
-        "pcOrWap": 1,
-    }
-    headers = {**HEADERS_COMMON, "Referer": "https://www.sporttery.cn/"}
-    results = {}
-    try:
-        resp = requests.get(url, params=params, headers=headers, timeout=15)
-        if resp.status_code != 200:
-            print(f"[体彩网] HTTP {resp.status_code}")
-            return {}
-        data = resp.json()
-        items = (data.get("value") or {}).get("matchResult") or []
-        for it in items:
-            score_raw = (it.get("sectionsNo999") or "").strip()
-            if not re.fullmatch(r"\d+:\d+", score_raw):
-                continue
-            m_date = (it.get("matchDate") or "").strip()
-            m_num = (it.get("matchNumStr") or "").strip()
-            home = (it.get("homeTeam") or "").strip()
-            away = (it.get("awayTeam") or "").strip()
-            if m_date and m_num:
-                results[f"num|{m_date}|{m_num}"] = score_raw
-            if home and away:
-                results[f"team|{home}|{away}"] = score_raw
-        print(f"[体彩网] 获取到 {len(items)} 条开奖记录，有效完场比分 {len(results)//2} 场")
-    except Exception as e:
-        print(f"[体彩网] 请求异常: {e}")
-    return results
+        return []
 
+    d_start = (datetime.strptime(dates[0], "%Y-%m-%d") - timedelta(days=1)).strftime("%Y%m%d")
+    d_end = (datetime.strptime(dates[-1], "%Y-%m-%d") + timedelta(days=1)).strftime("%Y%m%d")
+    date_range = f"{d_start}-{d_end}"
 
-def fetch_scores_500(dates: list[str]) -> dict:
-    """源2：500彩票网完场比分页面（备用）"""
-    results = {}
-    headers = {**HEADERS_COMMON, "Referer": "https://live.500.com/"}
-    for d in sorted(set(dates)):
-        url = f"https://live.500.com/2h1.php?e={d}"
+    slugs = sorted({LEAGUE_TO_ESPN[r["league"]] for r in pending_rows if r.get("league") in LEAGUE_TO_ESPN})
+    finished_matches = []
+
+    for slug in slugs:
+        url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
         try:
-            resp = requests.get(url, headers=headers, timeout=15)
+            resp = requests.get(url, params={"dates": date_range}, timeout=15)
             if resp.status_code != 200:
-                print(f"[500比分] {d} HTTP {resp.status_code}")
+                print(f"[ESPN] {slug} HTTP {resp.status_code}")
                 continue
-            resp.encoding = "gb18030"
-            html = resp.text
+            events = resp.json().get("events") or []
             cnt = 0
-            for m in re.finditer(r'<tr[^>]*id="a\d+"[^>]*>(.*?)</tr>', html, re.S):
-                row = m.group(1)
-                if "完" not in row:
+            for ev in events:
+                comps = ev.get("competitions") or []
+                if not comps:
                     continue
-                # 提取编号（如 周五001）
-                num_m = re.search(r'(周[一二三四五六日]\d{3})', row)
-                # 提取比分（clt1 和 clt3）
-                sc_m = re.search(r'class="clt1"[^>]*>(\d+)<.*?class="clt3"[^>]*>(\d+)<', row, re.S)
-                if not sc_m:
-                    sc_m = re.search(r'>\s*(\d+)\s*</a>\s*-\s*<a[^>]*>\s*(\d+)\s*<', row, re.S)
-                if not sc_m:
+                comp = comps[0]
+                status = (comp.get("status") or {}).get("type") or {}
+                if not status.get("completed"):
                     continue
-                score = f"{sc_m.group(1)}:{sc_m.group(2)}"
-                if num_m:
-                    results[f"num|{d}|{num_m.group(1)}"] = score
-                    cnt += 1
-                # 提取队名用于模糊兜底
-                teams = re.findall(r'target="_blank"[^>]*>([^<]{2,15})</a>', row)
-                if len(teams) >= 2:
-                    results[f"team|{teams[0].strip()}|{teams[1].strip()}"] = score
-            print(f"[500比分] {d} 解析到完场比分 {cnt} 场")
+                competitors = comp.get("competitors") or []
+                home_c = next((c for c in competitors if c.get("homeAway") == "home"), None)
+                away_c = next((c for c in competitors if c.get("homeAway") == "away"), None)
+                if not home_c or not away_c:
+                    continue
+                h_score, a_score = str(home_c.get("score", "")), str(away_c.get("score", ""))
+                if not (h_score.isdigit() and a_score.isdigit()):
+                    continue
+                finished_matches.append({
+                    "home": strip_accents((home_c.get("team") or {}).get("displayName", "")),
+                    "away": strip_accents((away_c.get("team") or {}).get("displayName", "")),
+                    "score": f"{h_score}:{a_score}",
+                })
+                cnt += 1
+            print(f"[ESPN] {slug} ({date_range}) 获取完场比分 {cnt} 场")
         except Exception as e:
-            print(f"[500比分] {d} 异常: {e}")
-    return results
+            print(f"[ESPN] {slug} 异常: {e}")
+
+    return finished_matches
 
 
-def lookup_score(row: dict, score_map: dict) -> str:
-    # 1. 优先按 期次日期 + 竞彩编号 精确匹配
-    k_num = f"num|{row['biz_date']}|{row['match_num']}"
-    if k_num in score_map:
-        return score_map[k_num]
-    # 2. 其次按 队名包含关系 模糊匹配
-    h, a = row["home"].strip(), row["away"].strip()
-    for k, sc in score_map.items():
-        if not k.startswith("team|"):
-            continue
-        _, th, ta = k.split("|", 2)
-        if (h in th or th in h) and (a in ta or ta in a):
-            return sc
+def lookup_espn_score(row: dict, finished_matches: list[dict]) -> str:
+    h_en = strip_accents(TEAM_NAME_MAP.get(row["home"].strip(), ""))
+    a_en = strip_accents(TEAM_NAME_MAP.get(row["away"].strip(), ""))
+    if not h_en or not a_en:
+        return ""
+    for m in finished_matches:
+        if (h_en in m["home"] or m["home"] in h_en) and (a_en in m["away"] or m["away"] in a_en):
+            return m["score"]
     return ""
 
 
@@ -142,21 +149,14 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         print("无待结算场次")
         return [], [r for r in rows if r.get("status") == "settled"]
 
-    pending_dates = sorted({r["biz_date"] for r in pending if r.get("biz_date")})
-    print(f"待结算场次: {len(pending)} 场，涉及日期: {pending_dates}")
-
-    # 双源抓取
-    score_map = fetch_scores_sporttery(pending_dates)
-    if len(score_map) < len(pending):
-        backup_map = fetch_scores_500(pending_dates)
-        for k, v in backup_map.items():
-            score_map.setdefault(k, v)
+    print(f"待结算场次: {len(pending)} 场")
+    finished_matches = fetch_scores_espn(pending)
 
     newly_settled = []
     for r in rows:
         if r.get("status") == "settled":
             continue
-        sc = lookup_score(r, score_map)
+        sc = lookup_espn_score(r, finished_matches)
         if not sc:
             continue
 
@@ -193,7 +193,6 @@ def settle_records() -> tuple[list[dict], list[dict]]:
 def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     now_str = datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M")
 
-    # 1. 最新结算明细
     if newly_settled:
         detail_rows = []
         for r in newly_settled:
@@ -220,7 +219,6 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     else:
         detail_html = "<p style='color:#64748b;font-size:13px;'>本次暂无新完赛场次结算。</p>"
 
-    # 2. 历史规则标签胜率追踪
     tag_stats = defaultdict(lambda: {"total": 0, "fav": 0, "upset": 0})
     for r in all_settled:
         if r.get("favorite_hit") not in ("0", "1"):
