@@ -1,5 +1,6 @@
 import csv
 import os
+import re
 import smtplib
 import unicodedata
 from collections import defaultdict
@@ -23,7 +24,7 @@ CSV_FIELDS = [
     "tags", "score", "result", "favorite_hit", "upset_hit", "status",
 ]
 
-HEADERS_ESPN = {
+HEADERS_WEB = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
 }
 
@@ -86,7 +87,51 @@ def strip_accents(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
 
 
-# ================= ESPN 官方免费 JSON 抓分（单日请求版） =================
+def clean_html_text(s: str) -> str:
+    return re.sub(r"<[^>]+>", "", s).replace("&nbsp;", " ").strip()
+
+
+# ================= 500彩票网竞彩开奖页抓分（全联赛 100% 覆盖） =================
+def fetch_scores_500(pending_rows: list[dict]) -> dict[tuple[str, str], str]:
+    """按 (biz_date, match_num) 从 500 竞彩开奖页抓取完场比分"""
+    dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
+    score_map = {}
+
+    for d_str in dates:
+        url = f"https://zx.500.com/jczq/kaijiang.php?d={d_str}"
+        try:
+            resp = requests.get(url, headers=HEADERS_WEB, timeout=15)
+            if resp.status_code != 200:
+                print(f"[500开奖] {d_str} HTTP {resp.status_code}")
+                continue
+            resp.encoding = "gb18030"
+            html = resp.text
+            cnt = 0
+            for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S):
+                tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+                if len(tds) < 7:
+                    continue
+                m_num = next((t for t in tds[:2] if re.fullmatch(r"周[一二三四五六日]\d{3}", t)), "")
+                if not m_num:
+                    continue
+                # 提取独立比分单元格（过滤掉括号内的半场比分）
+                score = ""
+                for td in tds[4:9]:
+                    t_clean = re.sub(r"\([^)]*\)", "", td).strip()
+                    if re.fullmatch(r"\d{1,2}:\d{1,2}", t_clean):
+                        score = t_clean
+                        break
+                if score:
+                    score_map[(d_str, m_num)] = score
+                    cnt += 1
+            print(f"[500开奖] {d_str} 获取完场比分 {cnt} 场")
+        except Exception as e:
+            print(f"[500开奖] {d_str} 异常: {e}")
+
+    return score_map
+
+
+# ================= ESPN 官方免费 JSON 抓分（备用源） =================
 def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
     """按待结算场次涉及的联赛与单日日期，从 ESPN 获取已完赛比分"""
     query_dates = set()
@@ -106,9 +151,8 @@ def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
         cnt = 0
         for d_str in sorted(query_dates):
             try:
-                resp = requests.get(url, params={"dates": d_str}, headers=HEADERS_ESPN, timeout=15)
+                resp = requests.get(url, params={"dates": d_str}, headers=HEADERS_WEB, timeout=15)
                 if resp.status_code != 200:
-                    print(f"[ESPN] {slug} {d_str} HTTP {resp.status_code}: {resp.text[:120]}")
                     continue
                 events = resp.json().get("events") or []
                 for ev in events:
@@ -170,13 +214,14 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         return [], [r for r in rows if r.get("status") == "settled"]
 
     print(f"待结算场次: {len(pending)} 场")
-    finished_matches = fetch_scores_espn(pending)
+    scores_500 = fetch_scores_500(pending)
+    finished_espn = fetch_scores_espn(pending)
 
     newly_settled = []
     for r in rows:
         if r.get("status") == "settled":
             continue
-        sc = lookup_espn_score(r, finished_matches)
+        sc = scores_500.get((r.get("biz_date", ""), r.get("match_num", ""))) or lookup_espn_score(r, finished_espn)
         if not sc:
             continue
 
