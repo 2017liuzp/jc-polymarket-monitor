@@ -1,5 +1,4 @@
 import csv
-import json
 import os
 import re
 import smtplib
@@ -8,22 +7,12 @@ from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from email.header import Header
 from email.mime.text import MIMEText
-from urllib.parse import quote, urlencode
 import requests
 
 # ================= 基础配置 =================
 SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
-
-_raw_relay = os.getenv("PROXY_500_URL", "").strip().strip('"').strip("'")
-if not _raw_relay:
-    RELAY_BASE = "http://47.96.67.182:8899/?token=my500key888"
-elif not _raw_relay.startswith(("http://", "https://")):
-    RELAY_BASE = "http://" + _raw_relay
-else:
-    RELAY_BASE = _raw_relay
-RELAY_TOKEN = os.getenv("RELAY_TOKEN", "my500key888").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
 RECORDS_FILE = "records.csv"
@@ -37,6 +26,7 @@ CSV_FIELDS = [
 
 HEADERS_WEB = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Referer": "https://live.500.com/",
 }
 
 LEAGUE_TO_ESPN = {
@@ -102,95 +92,71 @@ def clean_html_text(s: str) -> str:
     return re.sub(r"<[^>]+>", "", s).replace("&nbsp;", " ").strip()
 
 
-def fetch_via_relay(target_url: str, encoding: str = "utf-8") -> tuple[int, str]:
-    """通过阿里云国内中转请求国内接口，避免海外 IP 被拦截"""
-    if "?" in RELAY_BASE:
-        req_url = f"{RELAY_BASE}&url={quote(target_url, safe='')}"
-    else:
-        req_url = f"{RELAY_BASE.rstrip('/')}/?token={RELAY_TOKEN}&url={quote(target_url, safe='')}"
-    resp = requests.get(req_url, timeout=20)
-    resp.encoding = encoding
-    return resp.status_code, resp.text
+def norm_cn_team(name: str) -> str:
+    """归一化中文队名（去掉排名括号、空格，统一常见异体字）"""
+    s = re.sub(r"\[[^\]]*\]|\([^)]*\)|（[^）]*）|\s+", "", name or "")
+    s = s.replace("新潟", "新泻").replace("FC", "").replace("fc", "")
+    return s.strip()
 
 
-# ================= 1. 竞彩网官方 JSON 开奖接口（走阿里云中转，全联赛 100% 覆盖） =================
-def fetch_scores_sporttery(pending_rows: list[dict]) -> dict[tuple[str, str], str]:
+# ================= 1. 500完场比分页直连抓分（覆盖日乙等全部中文联赛） =================
+def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
     dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
-    score_map = {}
-    if not dates:
-        return score_map
-
-    base_url = "https://webapi.sporttery.cn/gateway/jc/football/getMatchResultV1.qry"
-    for d_str in dates:
-        qs = urlencode({
-            "matchPage": 1, "matchBeginDate": d_str, "matchEndDate": d_str,
-            "leagueId": "", "pageSize": 100, "pageNo": 1, "isFix": 0, "pcOrWap": 1,
-        })
-        target_url = f"{base_url}?{qs}"
-        try:
-            code, text = fetch_via_relay(target_url, encoding="utf-8")
-            if code != 200:
-                print(f"[竞彩官方] {d_str} HTTP {code}")
-                continue
-            data = json.loads(text).get("value") or {}
-            items = data.get("matchResult") or []
-            cnt = 0
-            for it in items:
-                m_num = (it.get("matchNumStr") or "").strip()
-                raw_sc = (it.get("sectionsNo999") or "").strip()
-                m_sc = re.fullmatch(r"(\d{1,2})\s*[:\-]\s*(\d{1,2})", raw_sc)
-                if m_num and m_sc:
-                    score_map[(d_str, m_num)] = f"{int(m_sc.group(1))}:{int(m_sc.group(2))}"
-                    cnt += 1
-            print(f"[竞彩官方] {d_str} 获取完场比分 {cnt} 场")
-        except Exception as e:
-            print(f"[竞彩官方] {d_str} 异常: {e}")
-
-    return score_map
-
-
-# ================= 2. 500彩票网竞彩开奖页（走阿里云中转备用源） =================
-def fetch_scores_500(pending_rows: list[dict]) -> dict[tuple[str, str], str]:
-    dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
-    score_map = {}
+    results = []
+    seen = set()
 
     for d_str in dates:
-        target_url = f"https://zx.500.com/jczq/kaijiang.php?d={d_str}"
+        url = f"https://live.500.com/wanchang.php?e={d_str}"
         try:
-            code, html = fetch_via_relay(target_url, encoding="gb18030")
-            if code != 200:
-                print(f"[500开奖] {d_str} HTTP {code}")
+            resp = requests.get(url, headers=HEADERS_WEB, timeout=15)
+            if resp.status_code != 200:
+                print(f"[500完场] {d_str} HTTP {resp.status_code}")
                 continue
+            resp.encoding = "gb18030"
+            html = resp.text
             cnt = 0
             for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S):
                 tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
-                if len(tds) < 6:
+                if len(tds) < 7:
                     continue
-                m_num_m = re.search(r"周[一二三四五六日]\d{3}", " ".join(tds[:3]))
-                if not m_num_m:
-                    continue
-                m_num = m_num_m.group(0)
-                score = ""
-                for td in tds[3:]:
-                    t_clean = re.sub(r"\([^)]*\)", "", td).strip()
-                    m_sc = re.fullmatch(r"(\d{1,2})\s*[:：\-]\s*(\d{1,2})", t_clean)
-                    if m_sc:
-                        g1, g2 = m_sc.group(1), m_sc.group(2)
-                        if len(g2) == 2 and (g2.startswith("0") or int(g2) >= 15):
-                            continue
-                        score = f"{int(g1)}:{int(g2)}"
+                # 500完场页常见结构：找到包含 "数字 - 数字" 或 "数字:数字" 的比分列，其左右紧邻主队和客队
+                for idx in range(3, min(len(tds) - 1, 9)):
+                    m_sc = re.fullmatch(r"(\d{1,2})\s*[-:：]\s*(\d{1,2})", tds[idx])
+                    if not m_sc:
+                        continue
+                    g1, g2 = m_sc.group(1), m_sc.group(2)
+                    if len(g2) == 2 and (g2.startswith("0") or int(g2) >= 15):
+                        continue
+                    h_txt = norm_cn_team(tds[idx - 1])
+                    a_txt = norm_cn_team(tds[idx + 1])
+                    if len(h_txt) >= 2 and len(a_txt) >= 2:
+                        sc = f"{int(g1)}:{int(g2)}"
+                        key = (d_str, h_txt, a_txt)
+                        if key not in seen:
+                            seen.add(key)
+                            results.append({"home": h_txt, "away": a_txt, "score": sc})
+                            cnt += 1
                         break
-                if score:
-                    score_map[(d_str, m_num)] = score
-                    cnt += 1
-            print(f"[500开奖] {d_str} 获取完场比分 {cnt} 场")
+            print(f"[500完场] {d_str} 获取完场比分 {cnt} 场")
         except Exception as e:
-            print(f"[500开奖] {d_str} 异常: {e}")
+            print(f"[500完场] {d_str} 异常: {e}")
 
-    return score_map
+    return results
 
 
-# ================= 3. ESPN 官方免费 JSON 抓分（备用源） =================
+def lookup_cn_score(row: dict, cn_matches: list[dict]) -> str:
+    h = norm_cn_team(row.get("home", ""))
+    a = norm_cn_team(row.get("away", ""))
+    if not h or not a:
+        return ""
+    for m in cn_matches:
+        mh, ma = m["home"], m["away"]
+        if (h in mh or mh in h) and (a in ma or ma in a):
+            return m["score"]
+    return ""
+
+
+# ================= 2. ESPN 官方免费 JSON 抓分（备用源） =================
 def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
     query_dates = set()
     for r in pending_rows:
@@ -272,16 +238,14 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         return [], [r for r in rows if r.get("status") == "settled"]
 
     print(f"待结算场次: {len(pending)} 场")
-    scores_jc = fetch_scores_sporttery(pending)
-    scores_500 = fetch_scores_500(pending)
+    finished_500 = fetch_scores_500_wanchang(pending)
     finished_espn = fetch_scores_espn(pending)
 
     newly_settled = []
     for r in rows:
         if r.get("status") == "settled":
             continue
-        rk = (r.get("biz_date", ""), r.get("match_num", ""))
-        sc = scores_jc.get(rk) or scores_500.get(rk) or lookup_espn_score(r, finished_espn)
+        sc = lookup_cn_score(r, finished_500) or lookup_espn_score(r, finished_espn)
         if not sc:
             continue
 
