@@ -190,12 +190,13 @@ TEAM_NAME_MAP = {
     "美因茨": "mainz", "奥格斯堡": "augsburg", "科隆": "koln",
     "霍芬海姆": "hoffenheim", "不来梅": "werder bremen", "柏林联合": "union berlin",
     "海登海姆": "heidenheim", "圣保利": "st. pauli", "波鸿": "bochum",
-    "基尔": "holstein kiel", "汉堡": "hamburger", "沙尔克": "schalke",
+    "基尔": "holstein kiel", "汉堡": "hamburger", "沙尔克": "schalke", "沙尔克04": "schalke",
+    "埃沃斯堡": "elversberg",
     "柏林赫塔": "hertha", "汉诺威": "hannover", "杜塞尔多": "dusseldorf",
     "凯泽斯劳": "kaiserslautern", "卡尔斯鲁": "karlsruher", "纽伦堡": "nurnberg",
     "马格德堡": "magdeburg", "达姆施塔": "darmstadt", "菲尔特": "furth",
     # 意甲 / 意乙
-    "国米": "inter", "AC米兰": "ac milan", "尤文": "juventus", "那不勒斯": "napoli",
+    "国米": "inter", "AC米兰": "ac milan", "尤文": "juventus", "尤文图斯": "juventus", "那不勒斯": "napoli",
     "罗马": "roma", "博洛尼亚": "bologna", "拉齐奥": "lazio", "亚特兰大": "atalanta",
     "佛罗伦萨": "fiorentina", "都灵": "torino", "乌迪内斯": "udinese",
     "热那亚": "genoa", "卡利亚里": "cagliari", "帕尔马": "parma",
@@ -209,20 +210,21 @@ TEAM_NAME_MAP = {
     "朗斯": "lens", "雷恩": "rennes", "斯特拉斯": "strasbourg", "布雷斯特": "brest",
     "南特": "nantes", "兰斯": "reims", "欧塞尔": "auxerre", "昂热": "angers",
     "勒阿弗尔": "le havre", "圣埃蒂安": "saint-etienne", "蒙彼利埃": "montpellier",
-    "洛里昂": "lorient", "梅斯": "metz", "巴黎FC": "paris fc",
-    # 荷甲 / 葡超 / 挪超 / 瑞超
+    "洛里昂": "lorient", "梅斯": "metz", "巴黎FC": "paris fc", "特鲁瓦": "troyes",
+    # 荷甲 / 葡超 / 挪超 / 瑞超 / 巴甲
     "阿贾克斯": "ajax", "埃因霍温": "psv", "费耶诺德": "feyenoord",
     "阿尔克马": "az alkmaar", "特温特": "twente", "乌德勒支": "utrecht",
     "奈梅亨": "nec", "海伦芬": "heerenveen", "前进之鹰": "go ahead",
     "鹿特丹斯": "sparta rotterdam", "布雷达": "nac breda", "福图纳": "fortuna sittard",
     "兹沃勒": "zwolle", "赫拉克勒": "heracles", "威廉二世": "willem ii",
-    "特尔斯达": "telstar", "格罗宁根": "groningen", "奥斯": "oss", "阿尔梅勒": "almere",
+    "特尔斯达": "telstar", "格罗宁根": "groningen", "奥斯": "oss", "阿尔梅勒": "almere", "坎布尔": "cambuur",
     "本菲卡": "benfica", "波尔图": "porto", "葡萄牙体育": "sporting", "葡体": "sporting",
     "布拉加": "braga", "吉马良斯": "guimaraes", "圣克拉拉": "santa clara",
     "法马利康": "famalicao", "莫雷伦斯": "moreirense", "里奥阿维": "rio ave",
-    "卡萨皮亚": "casa pia", "埃斯托里": "estoril", "吉尔维森": "gil vicente",
-    "阿罗卡": "arouca", "博阿维斯": "boavista", "马德拉": "nacional",
+    "卡萨皮亚": "casa pia", "埃斯托里": "estoril", "吉尔维森": "gil vicente", "吉维森特": "gil vicente",
+    "阿罗卡": "arouca", "博阿维斯": "boavista", "马德拉": "nacional", "阿马多拉": "amadora",
     "莫尔德": "molde", "维京": "viking", "博德闪耀": "bodo/glimt", "布兰": "brann", "罗森博格": "rosenborg",
+    "帕梅拉斯": "palmeiras", "格雷米奥": "gremio",
     # 日职 / 日乙 / 韩职 / 澳超
     "东京FC": "tokyo", "川崎前锋": "kawasaki", "浦和红钻": "urawa",
     "名古屋鲸": "nagoya", "大阪樱花": "cerezo osaka", "水户蜀葵": "mito hollyhock",
@@ -233,19 +235,14 @@ TEAM_NAME_MAP = {
     "湘南海洋": "shonan", "东京绿茵": "tokyo verdy", "清水鼓动": "shimizu",
     "横滨FC": "yokohama fc", "冈山绿雉": "fagiano okayama",
     "西悉尼": "western sydney", "珀斯光荣": "perth glory", "珀斯": "perth glory",
-    "墨尔本城": "melbourne city", "墨尔本胜": "melbourne victory", "悉尼FC": "sydney fc",
-    "墨胜利": "melbourne victory", "仁川联": "incheon", "全北现代": "jeonbuk",
-    "尤文图斯": "juventus", "沙尔克04": "schalke", "埃沃斯堡": "elversberg",
-    "吉维森特": "gil vicente", "阿马多拉": "amadora", "坎布尔": "cambuur",
-    "特鲁瓦": "troyes", "帕梅拉斯": "palmeiras", "格雷米奥": "gremio",
-    "墨尔本胜": "melbourne victory", "墨胜利": "melbourne victory",
+    "墨尔本城": "melbourne city", "墨尔本胜": "melbourne victory", "墨胜利": "melbourne victory",
+    "悉尼FC": "sydney fc", "中央海岸": "central coast", "布里斯班": "brisbane roar",
+    "阿德莱德": "adelaide united", "惠灵顿": "wellington phoenix", "奥克兰FC": "auckland fc",
+    "麦克阿瑟": "macarthur", "纽卡喷气": "newcastle jets", "西部联": "western united",
     "全北现代": "jeonbuk", "仁川联": "incheon", "蔚山现代": "ulsan", "蔚山HD": "ulsan",
     "浦项制铁": "pohang", "首尔FC": "seoul", "江原FC": "gangwon", "大邱FC": "daegu",
     "光州FC": "gwangju", "济州联": "jeju", "水原FC": "suwon fc", "大田市民": "daejeon",
     "金泉尚武": "gimcheon",
-    "中央海岸": "central coast", "布里斯班": "brisbane roar", "阿德莱德": "adelaide united",
-    "惠灵顿": "wellington phoenix", "奥克兰FC": "auckland fc", "麦克阿瑟": "macarthur",
-    "纽卡喷气": "newcastle jets", "西部联": "western united",
 }
 
 JQS_LABELS = ["0球", "1球", "2球", "3球", "4球", "5球", "6球", "7+球"]
@@ -1065,10 +1062,11 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
         key = f"{home}_{away}"
         tz_nums = re.findall(r'class="[^"]*(?:tzbl|touzhu|rate)[^"]*"[^>]*>\s*(\d{1,3}(?:\.\d+)?%)', tr_body)
         jc_dist = tz_nums[:3] if len(tz_nums) >= 3 else None
-        today_matches.append({"jc_dist": jc_dist,
+
+        today_matches.append({
             "key": key, "fid": fid, "match_num": match_num, "league": league,
             "home": home, "away": away, "kickoff_str": kickoff_str, "kickoff_ts": kickoff_ts,
-            "had": had_odds, "goal_line": goal_line, "hhad": hhad_odds,
+            "had": had_odds, "goal_line": goal_line, "hhad": hhad_odds, "jc_dist": jc_dist,
             "euro": None, "euro_pin": None, "kelly_var": None,
             "bf_back": None, "bf_lay": None, "bf500": None, "bf_arb": None, "asian": "",
             "ns_euro": "", "ns_asian": "", "asian_lean": {},
@@ -1457,6 +1455,8 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
                 "分布": [{s["key"]: f"比例{s['prop']}/量{s['vol']}/盈亏{s['pnl']}/冷热{s['hot']}"} for s in bf500["sides"]],
                 "大单买卖": bf500["big_summary"],
                 "最大单笔": bf500["big_trades"][:3],
+            }
+
         bf_arb = jc.get("bf_arb")
         bf_arb_brief = None
         if bf_arb and bf_arb.get("sides"):
@@ -1469,7 +1469,6 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
                 },
                 "模拟盈亏英镑": {"主": pnls[0], "平": pnls[1], "客": pnls[2]},
             }
-       
 
         brief_list.append({
             "key": jc["key"],
@@ -1494,11 +1493,11 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
 
     prompt = (
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实JSON数据做分析：\n"
-        "【严禁编造约束】如果某场比赛的 euro_avg、kelly_variance、betfair_back、betfair_moneyway、betfair_500_volume、asian_spread、asian_lean、nowscore_euro、nowscore_asian 或 pm_* 字段为 null/空，"
+        "【严禁编造约束】如果某场比赛的 euro_avg、kelly_variance、betfair_back、betfair_moneyway、betfair_500_volume、asian_spread、asian_lean、jc_selection_dist、nowscore_euro、nowscore_asian 或 pm_* 字段为 null/空，"
         "严禁编造或提及任何不存在的数据，只能客观基于实际存在的数据进行分析！\n"
         "为每场输出1段专业、果断的中文分析（90~130字），必须严格包含：\n"
         "【倾向】明确赛果方向（有亚指/大小球数据时一并给出上下盘倾向）；\n"
-        "【多维印证】结合实际存在的维度（竞彩/亚指上下盘倾向 asian_lean/必发买卖与大单 betfair_back/betfair_500_volume/必发资金流/PM）交叉印证；若亚指倾向与必发买卖/大单同向则强化信心，若背离则重点提示防冷或博下盘；\n"
+        "【多维印证】结合实际存在的维度（竞彩/选号分布/亚指上下盘倾向 asian_lean/必发买卖与模拟盈亏 betfair_moneyway/500大单/PM）交叉印证；若亚指倾向与必发资金/模拟盈亏同向则强化信心，若背离则重点提示防冷或博下盘；\n"
         "【防冷/比分】给出1-2个参考比分。\n"
         "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
@@ -1685,9 +1684,9 @@ def main():
         odds_rows = [
             kv_row("竞彩胜平负", had_html),
             kv_row("竞彩让球", hhad_html),
-            if jc.get("jc_dist"):
-            odds_rows.append(kv_row("竞彩选号", f"主 <strong>{jc['jc_dist'][0]}</strong> &nbsp;|&nbsp; 平 <strong>{jc['jc_dist'][1]}</strong> &nbsp;|&nbsp; 客 <strong>{jc['jc_dist'][2]}</strong>"))
         ]
+        if jc.get("jc_dist"):
+            odds_rows.append(kv_row("竞彩选号", f"主 <strong>{jc['jc_dist'][0]}</strong> &nbsp;|&nbsp; 平 <strong>{jc['jc_dist'][1]}</strong> &nbsp;|&nbsp; 客 <strong>{jc['jc_dist'][2]}</strong>"))
         if it["euro_html"]:
             odds_rows.append(kv_row("平均欧赔", f"<span style='color:#0369a1;'>{it['euro_html']}</span>"))
         if jc["ns_euro"]:
