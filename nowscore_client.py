@@ -45,10 +45,20 @@ def _fetch_via_relay(target_url: str) -> str:
         url = f"{RELAY_BASE}&url={quote(target_url, safe='')}"
     else:
         url = f"{RELAY_BASE.rstrip('/')}/?token={RELAY_TOKEN}&url={quote(target_url, safe='')}"
-    r = requests.get(url, timeout=20)
-    r.raise_for_status()
-    r.encoding = "utf-8"
-    return r.text
+    try:
+        r = requests.get(url, timeout=20)
+        r.raise_for_status()
+        r.encoding = "utf-8"
+        return r.text
+    except Exception:
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://m.nowscore.com/",
+        }
+        r = requests.get(target_url, headers=headers, timeout=20)
+        r.raise_for_status()
+        r.encoding = "utf-8"
+        return r.text
 
 
 def _parse_nowscore_txt(raw_text: str, is_euro: bool) -> dict:
