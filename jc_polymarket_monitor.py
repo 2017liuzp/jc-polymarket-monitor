@@ -115,7 +115,7 @@ JC_URLS = {
     "bf": "https://trade.500.com/jczq/index.php?playid=271",
 }
 SPORTTERY_MATCH_URL = "https://webapi.sporttery.cn/gateway/jc/football/getMatchCalculatorV1.qry?poolCode=had,hhad&channel=c"
-SPORTTERY_RATE_URL = "https://webapi.sporttery.cn/gateway/jc/football/getSupportRateV1.qry?matchIds={ids}"
+SPORTTERY_RATE_URL = "https://webapi.sporttery.cn/gateway/jc/football/getSupportRateV1.qry?matchIds={ids}&poolCode=had,hhad"
 GAMMA_EVENTS_URL = "https://gamma-api.polymarket.com/events"
 GAMMA_SEARCH_URL = "https://gamma-api.polymarket.com/public-search"
 CLOB_BOOK_URL = "https://clob.polymarket.com/book"
@@ -374,9 +374,8 @@ def fetch_sporttery_support_rates() -> tuple[dict, str]:
                 h_s, d_s, a_s = parse_num(had.get("h", 0)), parse_num(had.get("d", 0)), parse_num(had.get("a", 0))
                 if h_s + d_s + a_s > 0 and clean_mid in id_to_num:
                     rate_map[id_to_num[clean_mid]] = [round(h_s, 1), round(d_s, 1), round(a_s, 1)]
-            if not rate_map and val:
-                sample = next(iter(val.items()))
-                print(f"[竞彩选号样本] key={sample[0]!r} val={str(sample[1])[:120]}")
+        if not rate_map:
+            print(f"[竞彩选号原始] {str(rdata)[:220]}")
     return rate_map, f"竞彩官方已拉取 {len(rate_map)} 场"
 
 
