@@ -375,14 +375,28 @@ def match_arbworld_event(jc: dict, arb_rows: list) -> dict | None:
     return None
 
 
+def calc_arb_pnl(arb: dict | None) -> list[int] | None:
+    """根据 Arbworld 必发交易量与成交价计算各方向模拟盈亏"""
+    if not arb or not arb.get("sides") or arb.get("total_vol", 0) <= 0:
+        return None
+    tot = arb["total_vol"]
+    return [round(tot - s["vol"] * s["odd"]) for s in arb["sides"]]
+
+
 def fmt_arbworld_html(arb: dict | None) -> str:
     if not arb or not arb.get("sides"):
         return ""
-    parts = []
-    for lbl, s in zip(("主", "平", "客"), arb["sides"]):
+    pnls = calc_arb_pnl(arb) or [0, 0, 0]
+    parts, pnl_parts = [], []
+    for lbl, s, pnl in zip(("主", "平", "客"), arb["sides"], pnls):
         pct_c = "#dc2626" if (s["pct"] >= 80.0 and arb["total_vol"] >= 3000) else ("#0369a1" if s["pct"] >= 50.0 else "#475569")
         parts.append(f"{lbl} <strong style='color:{pct_c};'>{s['pct']:.1f}%</strong> <span style='color:#64748b;font-size:11px;'>(£{s['vol']:,})</span>")
-    return f"<strong style='color:#9a3412;'>总£{arb['total_vol']:,}</strong> &nbsp;|&nbsp; " + " &nbsp;|&nbsp; ".join(parts)
+        pnl_c = "#dc2626" if pnl < 0 else "#16a34a"
+        pnl_parts.append(f"{lbl} <strong style='color:{pnl_c};'>{pnl:+,}</strong>")
+    return (
+        f"<strong style='color:#9a3412;'>总£{arb['total_vol']:,}</strong> &nbsp;|&nbsp; " + " &nbsp;|&nbsp; ".join(parts)
+        + f"<div style='margin-top:2px;font-size:11.5px;color:#475569;'>模拟盈亏(£)：{' &nbsp;|&nbsp; '.join(pnl_parts)}</div>"
+    )
 
 
 # ================= 500彩票网：通过国内中转抓必发成交 + 大单明细（带自动熔断） =================
@@ -1049,7 +1063,9 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
                 hhad_odds = all_sp[:3]
 
         key = f"{home}_{away}"
-        today_matches.append({
+        tz_nums = re.findall(r'class="[^"]*(?:tzbl|touzhu|rate)[^"]*"[^>]*>\s*(\d{1,3}(?:\.\d+)?%)', tr_body)
+        jc_dist = tz_nums[:3] if len(tz_nums) >= 3 else None
+        today_matches.append({"jc_dist": jc_dist,
             "key": key, "fid": fid, "match_num": match_num, "league": league,
             "home": home, "away": away, "kickoff_str": kickoff_str, "kickoff_ts": kickoff_ts,
             "had": had_odds, "goal_line": goal_line, "hhad": hhad_odds,
@@ -1442,17 +1458,17 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
                 "大单买卖": bf500["big_summary"],
                 "最大单笔": bf500["big_trades"][:3],
             }
-
-        bf_arb = jc.get("bf_arb")
-        bf_arb_brief = None
-        if bf_arb and bf_arb.get("sides"):
+if bf_arb and bf_arb.get("sides"):
+            pnls = calc_arb_pnl(bf_arb) or [0, 0, 0]
             bf_arb_brief = {
                 "总成交英镑": bf_arb["total_vol"],
                 "主平客资金占比": {
                     lbl: f"{s['pct']}% (£{s['vol']:,} @ {s['odd']})"
                     for lbl, s in zip(("主", "平", "客"), bf_arb["sides"])
                 },
+                "模拟盈亏英镑": {"主": pnls[0], "平": pnls[1], "客": pnls[2]},
             }
+       
 
         brief_list.append({
             "key": jc["key"],
@@ -1466,6 +1482,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             "betfair_500_volume": bf500_brief,
             "asian_spread": jc["asian"] or None,
             "asian_lean": jc.get("asian_lean") or None,
+            "jc_selection_dist": jc.get("jc_dist") or None,
             "nowscore_euro": jc.get("ns_euro") or None,
             "nowscore_asian": jc.get("ns_asian") or None,
             "cross_validation": it["cross_data"],
@@ -1667,6 +1684,8 @@ def main():
         odds_rows = [
             kv_row("竞彩胜平负", had_html),
             kv_row("竞彩让球", hhad_html),
+            if jc.get("jc_dist"):
+            odds_rows.append(kv_row("竞彩选号", f"主 <strong>{jc['jc_dist'][0]}</strong> &nbsp;|&nbsp; 平 <strong>{jc['jc_dist'][1]}</strong> &nbsp;|&nbsp; 客 <strong>{jc['jc_dist'][2]}</strong>"))
         ]
         if it["euro_html"]:
             odds_rows.append(kv_row("平均欧赔", f"<span style='color:#0369a1;'>{it['euro_html']}</span>"))
