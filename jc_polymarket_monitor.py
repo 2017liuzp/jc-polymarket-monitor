@@ -800,37 +800,45 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
 
 # ================= 自动打标 & 写入 records.csv =================
 def evaluate_signal_tags(jc: dict, init_d: dict, pm: dict | None, euro_flag: bool) -> list[str]:
-    tags = []
-    if euro_flag:
-        tags.append("[稳-低赔防范]")
+    cold_tags, steady_tags = [], []
     fav_idx = min(range(3), key=lambda i: jc["had"][i]) if jc["had"] else None
+
     if fav_idx is not None and jc.get("kelly_var") and jc["kelly_var"][fav_idx] >= 0.15:
-        tags.append("[冷-凯利分歧]")
+        cold_tags.append("[冷-凯利分歧]")
+
     bf500 = jc.get("bf500")
     if fav_idx is not None and bf500 and bf500.get("total_vol", 0) >= 30000 and len(bf500.get("sides", [])) == 3:
         if bf500["sides"][fav_idx]["hot_num"] >= 40:
-            tags.append("[冷-必发过热]")
+            cold_tags.append("[冷-必发过热]")
+
     pm_top_obi = None
     if pm and pm.get("1x2") and pm.get("total_vol", 0) >= 2000:
         top_k = max(pm["1x2"], key=lambda k: pm["1x2"][k]["prob"])
         top_v = pm["1x2"][top_k]
         pm_top_obi = top_v["obi"]
         if top_v["prob"] >= 50.0 and top_v["obi"] <= -0.30:
-            tags.append("[冷-PM卖压]")
+            cold_tags.append("[冷-PM卖压]")
+
     if fav_idx in (0, 2) and pm and pm.get("scores"):
         top_sc = max(pm["scores"].items(), key=lambda x: x[1]["vol"])
         if top_sc[1]["vol"] >= 300 and ":" in top_sc[0]:
             try:
                 hg, ag = [int(x) for x in top_sc[0].split(":")]
                 if (fav_idx == 0 and hg <= ag) or (fav_idx == 2 and ag <= hg):
-                    tags.append("[冷-比分异动]")
+                    cold_tags.append("[冷-比分异动]")
             except Exception:
                 pass
-    if fav_idx is not None and init_d.get("had"):
-        drop = jc["had"][fav_idx] - init_d["had"][fav_idx]
-        if drop <= -0.02 and (euro_flag or (pm_top_obi is not None and pm_top_obi >= 0.10)):
-            tags.append("[稳-多维共振]")
-    return tags
+
+    # 只有在没有任何冷门预警时，才允许打 [稳] 标签，避免同场自相矛盾
+    if not cold_tags:
+        if euro_flag:
+            steady_tags.append("[稳-低赔防范]")
+        if fav_idx is not None and init_d.get("had"):
+            drop = jc["had"][fav_idx] - init_d["had"][fav_idx]
+            if drop <= -0.02 and (euro_flag or (pm_top_obi is not None and pm_top_obi >= 0.10)):
+                steady_tags.append("[稳-多维共振]")
+
+    return cold_tags if cold_tags else steady_tags
 
 
 def upsert_records_csv(items: list, biz_date: str):
@@ -1423,8 +1431,8 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实JSON数据做分析：\n"
         "【严禁编造约束】如果某场比赛的字段为 null/空，严禁编造或提及不存在的数据，只能客观基于实际存在的数据进行分析！\n"
         "为每场输出1段专业、果断的中文分析（90~130字），必须严格包含：\n"
-        "【倾向】明确赛果方向（有亚指/大小球数据时一并给出上下盘倾向）；\n"
-        "【多维印证】结合实际存在的维度（竞彩官方选号分布与庄家模拟盈亏 jc_official_dist_pnl/亚指上下盘倾向 asian_lean/必发买卖与模拟盈亏/PM）交叉印证；若散户支持率过高且庄家盈亏为负、或亚指与必发背离，重点提示防冷；\n"
+        "【倾向】明确赛果与竞彩让球方向；若有亚指数据，必须直接写出具体队名和让球/受让盘口（如“特温特让一球”或“水晶宫受让半/一”），不要机械地只写“上盘/下盘”；\n"
+        "【多维印证】结合实际存在的维度（竞彩官方选号分布与庄家模拟盈亏 jc_official_dist_pnl/捷报与国际亚指变化/必发买卖与模拟盈亏/PM）交叉印证；若散户支持率过高且庄家盈亏为负、或欧亚与资金背离，重点提示防冷；\n"
         "【防冷/比分】给出1-2个参考比分。\n"
         "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
