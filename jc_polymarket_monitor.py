@@ -365,7 +365,7 @@ def fetch_sporttery_support_rates() -> tuple[dict, str]:
         if not rdata:
             continue
         val = rdata.get("value") or {}
-       if isinstance(val, dict):
+        if isinstance(val, dict):
             for mid, info in val.items():
                 if not isinstance(info, dict):
                     continue
@@ -377,6 +377,7 @@ def fetch_sporttery_support_rates() -> tuple[dict, str]:
             if not rate_map and val:
                 sample = next(iter(val.items()))
                 print(f"[竞彩选号样本] key={sample[0]!r} val={str(sample[1])[:120]}")
+    return rate_map, f"竞彩官方已拉取 {len(rate_map)} 场"
 
 
 def calc_jc_official_metrics(had: list | None, dist: list | None) -> dict | None:
