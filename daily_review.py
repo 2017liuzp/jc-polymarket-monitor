@@ -428,7 +428,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
             detail_rows.append(f"""
             <tr>
               <td style="padding:6px;border-bottom:1px solid #e2e8f0;font-size:12px;">{r['match_num']}<br/><span style="color:#64748b;">{r['league']}</span></td>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{r['home']} vs {r['away']}<div style="font-size:11px;color:#64748b;font-weight:400;">赔:{had_txt} {f'| {r.get(\"asian\")}' if r.get('asian') else ''}</div></td>
+              <td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{r['home']} vs {r['away']}<div style="font-size:11px;color:#64748b;font-weight:400;">赔:{had_txt} {('| ' + r['asian']) if r.get('asian') else ''}</div></td>
               <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;font-size:11.5px;">{pm_txt}</td>
               <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:700;color:#0f172a;">{r['score']}<br/><span style="font-size:11px;font-weight:400;">{r['result']}</span></td>
               <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;">{hit_txt}</td>
