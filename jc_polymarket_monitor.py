@@ -1006,7 +1006,14 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
                     pass
             if kickoff is None and re.fullmatch(r"\d{1,2}:\d{2}", match_time):
                 hh, mm = map(int, match_time.split(":"))
-                base_date = biz_dt.date() + timedelta(days=1 if hh < 10 else 0)
+                wk_prefix = match_num[:2]
+                if wk_prefix in WEEKDAY_CN:
+                    delta = (WEEKDAY_CN.index(wk_prefix) - now_bj.weekday()) % 7
+                    if delta == 6:
+                        delta = -1
+                    base_date = now_bj.date() + timedelta(days=delta + (1 if hh < 10 else 0))
+                else:
+                    base_date = now_bj.date() + timedelta(days=1 if hh < 10 else 0)
                 kickoff = datetime(base_date.year, base_date.month, base_date.day, hh, mm, tzinfo=BJ_TZ)
             if kickoff:
                 if kickoff <= now_bj:
