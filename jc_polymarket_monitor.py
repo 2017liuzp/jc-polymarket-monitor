@@ -31,6 +31,62 @@ def match_nowscore_odds(home_name: str, away_name: str, nowscore_rows: list) -> 
     return {"euro_text": "", "asian_text": ""}
 
 
+ASIAN_LINE_MAP = {
+    "平手": 0.0, "平/半": 0.25, "平半": 0.25, "半球": 0.5, "半/一": 0.75, "半一": 0.75,
+    "一球": 1.0, "一/球半": 1.25, "球半": 1.5, "球半/两": 1.75, "两球": 2.0, "两/两球半": 2.25, "两球半": 2.5,
+}
+
+
+def _parse_cn_handicap(s: str) -> float | None:
+    if not s:
+        return None
+    neg = "受" in s
+    clean = s.replace("受", "").replace("让", "").strip()
+    for k, v in sorted(ASIAN_LINE_MAP.items(), key=lambda x: -len(x[0])):
+        if k in clean:
+            return -v if neg else v
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)", clean)
+    return float(m.group(1)) if m else None
+
+
+def analyze_asian_lean(ns_asian: str, intl_asian: str) -> dict:
+    """解析捷报初->即亚指或国际亚指，输出上下盘倾向"""
+    if ns_asian and ("→" in ns_asian or "->" in ns_asian):
+        parts = re.split(r"→|->", ns_asian, maxsplit=1)
+        p0, p1 = parts[0], parts[1]
+        l0, l1 = _parse_cn_handicap(p0), _parse_cn_handicap(p1)
+        w0 = [float(x) for x in re.findall(r"\b(0\.\d{2}|1\.\d{2})\b", p0)]
+        w1 = [float(x) for x in re.findall(r"\b(0\.\d{2}|1\.\d{2})\b", p1)]
+        if l0 is not None and l1 is not None:
+            upper = "主队(上盘)" if l1 > 0 else ("客队(上盘)" if l1 < 0 else "平手盘")
+            diff_l = abs(l1) - abs(l0)
+            if diff_l >= 0.25:
+                return {"lean": "上盘", "label": "利好上盘(升盘)", "detail": f"{upper} 盘口加深 {abs(l0)}→{abs(l1)}"}
+            if diff_l <= -0.25:
+                return {"lean": "下盘", "label": "防下盘(退盘)", "detail": f"{upper} 盘口退浅 {abs(l0)}→{abs(l1)}"}
+            if w0 and w1:
+                idx = 0 if l1 >= 0 else -1
+                dw = w1[idx] - w0[idx]
+                if dw <= -0.05:
+                    return {"lean": "上盘", "label": "利好上盘(降水)", "detail": f"{upper} 水位下降 {w0[idx]:.2f}→{w1[idx]:.2f}"}
+                if dw >= 0.05:
+                    return {"lean": "下盘", "label": "防下盘(升水)", "detail": f"{upper} 水位抬升 {w0[idx]:.2f}→{w1[idx]:.2f}"}
+            return {"lean": "平稳", "label": "盘口平稳", "detail": f"{upper} 盘口与水位无显著异动"}
+    if intl_asian:
+        m = re.search(r"主\(([+-]?\d+(?:\.\d+)?)\)\s*([\d.]+)\s*\|\s*客\s*([\d.]+)", intl_asian)
+        if m:
+            pt, h_o, a_o = float(m.group(1)), float(m.group(2)), float(m.group(3))
+            if pt < 0:
+                lean = "上盘" if h_o <= 1.85 else ("下盘" if h_o >= 2.05 else "平稳")
+                lbl = "利好上盘(低水)" if lean == "上盘" else ("防下盘(高水)" if lean == "下盘" else "盘口平稳")
+                return {"lean": lean, "label": lbl, "detail": f"主让({pt:g}) 欧水 {h_o:.2f}/{a_o:.2f}"}
+            if pt > 0:
+                lean = "上盘" if a_o <= 1.85 else ("下盘" if a_o >= 2.05 else "平稳")
+                lbl = "利好上盘(低水)" if lean == "上盘" else ("防下盘(高水)" if lean == "下盘" else "盘口平稳")
+                return {"lean": lean, "label": lbl, "detail": f"客让(-{pt:g}) 欧水 {a_o:.2f}/{h_o:.2f}"}
+    return {"lean": "", "label": "", "detail": ""}
+
+
 # ================= 基础配置 =================
 SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
@@ -931,7 +987,7 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
         league = get_attr("data-simpleleague")
         match_num = get_attr("data-matchnum") or get_attr("data-processname")
         match_time = get_attr("data-matchtime") or get_attr("data-pendtime")
-        if not home or not away or not match_num.startswith(target_wk):
+        if not home or not away:
             continue
 
         fid = get_attr("data-fixtureid") or get_attr("data-fid") or get_attr("fid")
@@ -984,11 +1040,18 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
             "had": had_odds, "goal_line": goal_line, "hhad": hhad_odds,
             "euro": None, "euro_pin": None, "kelly_var": None,
             "bf_back": None, "bf_lay": None, "bf500": None, "bf_arb": None, "asian": "",
-            "ns_euro": "", "ns_asian": "",
+            "ns_euro": "", "ns_asian": "", "asian_lean": {},
             "jqs": jqs_map.get(key, {}), "bf": bf_map.get(key, {}),
         })
 
-    return today_matches, target_wk, biz_date, None, session
+    wk_matches = [x for x in today_matches if x["match_num"].startswith(target_wk)]
+    if not wk_matches and today_matches:
+        cur_wk = WEEKDAY_CN[now_bj.weekday()]
+        cur_matches = [x for x in today_matches if x["match_num"].startswith(cur_wk)]
+        if cur_matches:
+            return cur_matches, cur_wk, now_bj.strftime("%Y-%m-%d"), None, session
+        return today_matches, f"{cur_wk}(全在售)", now_bj.strftime("%Y-%m-%d"), None, session
+    return wk_matches, target_wk, biz_date, None, session
 
 
 # ================= Polymarket 全玩法拉取 =================
@@ -1387,6 +1450,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             "betfair_moneyway": bf_arb_brief,
             "betfair_500_volume": bf500_brief,
             "asian_spread": jc["asian"] or None,
+            "asian_lean": jc.get("asian_lean") or None,
             "nowscore_euro": jc.get("ns_euro") or None,
             "nowscore_asian": jc.get("ns_asian") or None,
             "cross_validation": it["cross_data"],
@@ -1397,11 +1461,11 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
 
     prompt = (
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实JSON数据做分析：\n"
-        "【严禁编造约束】如果某场比赛的 euro_avg、kelly_variance、betfair_back、betfair_moneyway、betfair_500_volume、asian_spread、nowscore_euro、nowscore_asian 或 pm_* 字段为 null/空，"
+        "【严禁编造约束】如果某场比赛的 euro_avg、kelly_variance、betfair_back、betfair_moneyway、betfair_500_volume、asian_spread、asian_lean、nowscore_euro、nowscore_asian 或 pm_* 字段为 null/空，"
         "严禁编造或提及任何不存在的数据，只能客观基于实际存在的数据进行分析！\n"
         "为每场输出1段专业、果断的中文分析（90~130字），必须严格包含：\n"
-        "【倾向】明确赛果方向（有亚指/大小球数据时一并给出）；\n"
-        "【多维印证】结合实际存在的维度（竞彩/捷报欧赔与亚指初即变化/凯利方差/必发资金流/PM）点评共振或背离；若出现“欧强亚弱”或“赔率下调但PM/必发资金反向”的背离，重点提示防冷；\n"
+        "【倾向】明确赛果方向（有亚指/大小球数据时一并给出上下盘倾向）；\n"
+        "【多维印证】结合实际存在的维度（竞彩/亚指上下盘倾向 asian_lean/必发买卖与大单 betfair_back/betfair_500_volume/必发资金流/PM）交叉印证；若亚指倾向与必发买卖/大单同向则强化信心，若背离则重点提示防冷或博下盘；\n"
         "【防冷/比分】给出1-2个参考比分。\n"
         "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
@@ -1482,10 +1546,11 @@ def main():
         # 匹配 Arbworld 必发资金流
         jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
 
-        # 匹配捷报欧赔与亚指（含初盘 -> 即时盘变化）
+        # 匹配捷报欧赔与亚指（含初盘 -> 即时盘变化）并解析上下盘倾向
         ns = match_nowscore_odds(jc["home"], jc["away"], nowscore_rows)
         jc["ns_euro"] = ns["euro_text"]
         jc["ns_asian"] = ns["asian_text"]
+        jc["asian_lean"] = analyze_asian_lean(jc["ns_asian"], jc["asian"])
 
         # 通过国内中转抓取 500 必发成交 + 大单明细（带自动熔断）
         if jc.get("fid") and PROXY_500_URL and not bf500_cb["tripped"]:
@@ -1597,6 +1662,10 @@ def main():
             odds_rows.append(kv_row("捷报欧赔", f"<span style='color:#0f766e;font-weight:600;'>{jc['ns_euro']}</span>"))
         if jc["ns_asian"]:
             odds_rows.append(kv_row("捷报亚指", f"<span style='color:#7e22ce;font-weight:600;'>{jc['ns_asian']}</span>"))
+        if jc.get("asian_lean") and jc["asian_lean"].get("label"):
+            al = jc["asian_lean"]
+            al_c = "#15803d" if al["lean"] == "上盘" else ("#b91c1c" if al["lean"] == "下盘" else "#475569")
+            odds_rows.append(kv_row("亚指倾向", f"<strong style='color:{al_c};'>{al['label']}</strong> <span style='color:#64748b;font-size:11.5px;'>({al['detail']})</span>"))
         if kv_html := fmt_kelly_var_html(jc.get("kelly_var")):
             odds_rows.append(kv_row("凯利方差", kv_html))
         if bf_html := fmt_betfair_html(jc.get("bf_back"), jc.get("bf_lay")):
@@ -1802,6 +1871,7 @@ def main():
         server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
         server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
     print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 捷报命中 {ns_matched_cnt} 场 | 必发(Arb {arb_matched_cnt} / 500 {bf500_cnt}) | PM {matched_cnt} 场 | {odds_note} | {ai_mode}")
+
     # 自动同步全量数据到阿里云 Web 平台
     try:
         hist_rows = []
