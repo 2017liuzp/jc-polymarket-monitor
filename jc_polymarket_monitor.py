@@ -115,7 +115,7 @@ JC_URLS = {
     "bf": "https://trade.500.com/jczq/index.php?playid=271",
 }
 SPORTTERY_MATCH_URL = "https://webapi.sporttery.cn/gateway/jc/football/getMatchCalculatorV1.qry?poolCode=had,hhad&channel=c"
-SPORTTERY_RATE_URL = "https://webapi.sporttery.cn/gateway/jc/football/getSupportRateV1.qry?matchIds={ids}&poolCode=had,hhad"
+SPORTTERY_RATE_URL = "https://webapi.sporttery.cn/gateway/jc/common/getSupportRateV1.qry?matchIds={ids}&poolCode=had,hhad&sportType=1"
 GAMMA_EVENTS_URL = "https://gamma-api.polymarket.com/events"
 GAMMA_SEARCH_URL = "https://gamma-api.polymarket.com/public-search"
 CLOB_BOOK_URL = "https://clob.polymarket.com/book"
