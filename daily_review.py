@@ -1,7 +1,9 @@
 import csv
+import json
 import os
 import re
 import smtplib
+import time
 import unicodedata
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
@@ -13,6 +15,7 @@ import requests
 SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
 RECORDS_FILE = "records.csv"
@@ -59,11 +62,11 @@ TEAM_NAME_MAP = {
     "法兰克福": "frankfurt", "斯图加特": "stuttgart", "比勒菲尔德": "bielefeld",
     "比勒费": "bielefeld", "德累斯顿": "dresden", "弗赖堡": "freiburg",
     "沃尔夫斯堡": "wolfsburg", "门兴": "monchengladbach", "美因茨": "mainz",
-    "奥格斯堡": "augsburg", "科隆": "koln",
-    "国米": "inter", "AC米兰": "ac milan", "尤文": "juventus", "那不勒斯": "napoli",
+    "奥格斯堡": "augsburg", "科隆": "koln", "沙尔克04": "schalke", "埃沃斯堡": "elversberg",
+    "国米": "inter", "AC米兰": "ac milan", "尤文": "juventus", "尤文图斯": "juventus", "那不勒斯": "napoli",
     "罗马": "roma", "博洛尼亚": "bologna", "拉齐奥": "lazio", "亚特兰大": "atalanta",
     "佛罗伦萨": "fiorentina", "都灵": "torino",
-    "巴黎": "paris", "巴黎圣曼": "paris", "图卢兹": "toulouse",
+    "巴黎": "paris", "巴黎圣曼": "paris", "图卢兹": "toulouse", "特鲁瓦": "troyes",
     "马赛": "marseille", "摩纳哥": "monaco", "里尔": "lille", "里昂": "lyon", "尼斯": "nice",
     "东京FC": "tokyo", "川崎前锋": "kawasaki", "莫尔德": "molde", "维京": "viking",
     "浦和红钻": "urawa", "名古屋鲸": "nagoya", "大阪樱花": "cerezo osaka",
@@ -73,14 +76,16 @@ TEAM_NAME_MAP = {
     "神户胜利": "vissel kobe", "大阪钢巴": "gamba osaka", "福冈黄蜂": "avispa fukuoka",
     "町田泽维": "machida zelvia", "柏太阳神": "kashiwa reysol",
     "西悉尼": "western sydney", "珀斯光荣": "perth glory", "珀斯": "perth glory",
-    "墨尔本城": "melbourne city", "墨尔本胜": "melbourne victory", "悉尼FC": "sydney fc",
+    "墨尔本城": "melbourne city", "墨尔本胜": "melbourne victory", "墨胜利": "melbourne victory", "悉尼FC": "sydney fc",
     "中央海岸": "central coast", "布里斯班": "brisbane roar", "阿德莱德": "adelaide united",
     "惠灵顿": "wellington phoenix", "奥克兰FC": "auckland fc",
+    "全北现代": "jeonbuk", "仁川联": "incheon",
     "桑坦德竞技": "racing santander", "桑坦德": "racing santander", "拉科": "deportivo",
     "蒙扎": "monza", "科莫": "como",
-    "特尔斯达": "telstar", "格罗宁根": "groningen", "奥斯": "oss", "阿尔梅勒": "almere",
+    "特尔斯达": "telstar", "格罗宁根": "groningen", "奥斯": "oss", "阿尔梅勒": "almere", "坎布尔": "cambuur",
     "阿贾克斯": "ajax", "埃因霍温": "psv", "费耶诺德": "feyenoord",
     "本菲卡": "benfica", "波尔图": "porto", "葡萄牙体育": "sporting", "布拉加": "braga",
+    "吉维森特": "gil vicente", "阿马多拉": "amadora", "帕梅拉斯": "palmeiras", "格雷米奥": "gremio",
 }
 
 
@@ -93,7 +98,6 @@ def clean_html_text(s: str) -> str:
 
 
 def norm_team_key(name: str) -> str:
-    """统一主客队名称格式（兼容新潟/新泻、冈萨多/冈萨等写法）"""
     s = re.sub(r"\[[^\]]*\]|\([^)]*\)|（[^）]*）|\s+", "", name or "")
     s = s.replace("新潟", "新泻").replace("FC", "").replace("fc", "")
     for suffix in (
@@ -105,12 +109,21 @@ def norm_team_key(name: str) -> str:
     return s.strip()
 
 
-# ================= 1. 500完场页按 <tr ... gy="联赛,主队,客队"> 抓分 =================
+def _parse_had(r: dict) -> list[float] | None:
+    try:
+        if r.get("had_h") and r.get("had_d") and r.get("had_a"):
+            vals = [float(r["had_h"]), float(r["had_d"]), float(r["had_a"])]
+            if all(v > 1.0 for v in vals):
+                return vals
+    except Exception:
+        pass
+    return None
+
+
+# ================= 1. 500完场页抓分 =================
 def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
     dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
-    results = []
-    seen = set()
-
+    results, seen = [], set()
     for d_str in dates:
         url = f"https://live.500.com/wanchang.php?e={d_str}"
         try:
@@ -119,21 +132,17 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
                 print(f"[500完场] {d_str} HTTP {resp.status_code}")
                 continue
             resp.encoding = "gb18030"
-            html = resp.text
             cnt = 0
-
-            for tr_open, tr_body in re.findall(r"<tr\b([^>]*)>(.*?)</tr>", html, re.S):
+            for tr_open, tr_body in re.findall(r"<tr\b([^>]*)>(.*?)</tr>", resp.text, re.S):
                 m_gy = re.search(r'\bgy=["\']([^"\']+)["\']', tr_open)
                 if not m_gy:
                     continue
                 parts = [p.strip() for p in m_gy.group(1).split(",")]
                 if len(parts) < 3:
                     continue
-                _, h_raw, a_raw = parts[0], parts[1], parts[2]
-                nh, na = norm_team_key(h_raw), norm_team_key(a_raw)
+                nh, na = norm_team_key(parts[1]), norm_team_key(parts[2])
                 if not nh or not na:
                     continue
-
                 tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr_body, re.S)]
                 score = ""
                 for td in tds[3:10]:
@@ -144,27 +153,22 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
                             continue
                         score = f"{int(g1)}:{int(g2)}"
                         break
-
                 if score and (nh, na) not in seen:
                     seen.add((nh, na))
                     results.append({"home": nh, "away": na, "score": score})
                     cnt += 1
-
             print(f"[500完场] {d_str} 获取完场比分 {cnt} 场")
         except Exception as e:
             print(f"[500完场] {d_str} 异常: {e}")
-
     return results
 
 
 def lookup_cn_score(row: dict, cn_matches: list[dict]) -> str:
-    h = norm_team_key(row.get("home", ""))
-    a = norm_team_key(row.get("away", ""))
+    h, a = norm_team_key(row.get("home", "")), norm_team_key(row.get("away", ""))
     if not h or not a:
         return ""
     for m in cn_matches:
-        mh, ma = m["home"], m["away"]
-        if (h in mh or mh in h) and (a in ma or ma in a):
+        if (h in m["home"] or m["home"] in h) and (a in m["away"] or m["away"] in a):
             return m["score"]
     return ""
 
@@ -173,16 +177,13 @@ def lookup_cn_score(row: dict, cn_matches: list[dict]) -> str:
 def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
     query_dates = set()
     for r in pending_rows:
-        if not r.get("biz_date"):
-            continue
-        dt = datetime.strptime(r["biz_date"], "%Y-%m-%d")
-        query_dates.add(dt.strftime("%Y%m%d"))
-        query_dates.add((dt + timedelta(days=1)).strftime("%Y%m%d"))
+        if r.get("biz_date"):
+            dt = datetime.strptime(r["biz_date"], "%Y-%m-%d")
+            query_dates.add(dt.strftime("%Y%m%d"))
+            query_dates.add((dt + timedelta(days=1)).strftime("%Y%m%d"))
 
     slugs = sorted({LEAGUE_TO_ESPN[r["league"]] for r in pending_rows if r.get("league") in LEAGUE_TO_ESPN})
-    finished_matches = []
-    seen_ids = set()
-
+    finished_matches, seen_ids = [], set()
     for slug in slugs:
         url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
         cnt = 0
@@ -191,37 +192,31 @@ def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
                 resp = requests.get(url, params={"dates": d_str}, headers=HEADERS_WEB, timeout=15)
                 if resp.status_code != 200:
                     continue
-                events = resp.json().get("events") or []
-                for ev in events:
+                for ev in resp.json().get("events") or []:
                     ev_id = ev.get("id")
                     if ev_id in seen_ids:
                         continue
                     comps = ev.get("competitions") or []
-                    if not comps:
+                    if not comps or not ((comps[0].get("status") or {}).get("type") or {}).get("completed"):
                         continue
-                    comp = comps[0]
-                    status = (comp.get("status") or {}).get("type") or {}
-                    if not status.get("completed"):
-                        continue
-                    competitors = comp.get("competitors") or []
+                    competitors = comps[0].get("competitors") or []
                     home_c = next((c for c in competitors if c.get("homeAway") == "home"), None)
                     away_c = next((c for c in competitors if c.get("homeAway") == "away"), None)
                     if not home_c or not away_c:
                         continue
-                    h_score, a_score = str(home_c.get("score", "")), str(away_c.get("score", ""))
-                    if not (h_score.isdigit() and a_score.isdigit()):
+                    hs, as_ = str(home_c.get("score", "")), str(away_c.get("score", ""))
+                    if not (hs.isdigit() and as_.isdigit()):
                         continue
                     seen_ids.add(ev_id)
                     finished_matches.append({
                         "home": strip_accents((home_c.get("team") or {}).get("displayName", "")),
                         "away": strip_accents((away_c.get("team") or {}).get("displayName", "")),
-                        "score": f"{h_score}:{a_score}",
+                        "score": f"{hs}:{as_}",
                     })
                     cnt += 1
             except Exception as e:
                 print(f"[ESPN] {slug} {d_str} 异常: {e}")
         print(f"[ESPN] {slug} 获取完场比分 {cnt} 场")
-
     return finished_matches
 
 
@@ -236,12 +231,11 @@ def lookup_espn_score(row: dict, finished_matches: list[dict]) -> str:
     return ""
 
 
-# ================= 结算与统计 =================
+# ================= 3. 结算逻辑 =================
 def settle_records() -> tuple[list[dict], list[dict]]:
     if not os.path.exists(RECORDS_FILE):
         print("未找到 records.csv")
         return [], []
-
     with open(RECORDS_FILE, "r", encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
 
@@ -261,25 +255,15 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         sc = lookup_cn_score(r, finished_500) or lookup_espn_score(r, finished_espn)
         if not sc:
             continue
-
         hg, ag = map(int, sc.split(":"))
         res = "主胜" if hg > ag else ("平局" if hg == ag else "客胜")
-
         fav_hit, upset_hit = "", ""
-        try:
-            if r.get("had_h") and r.get("had_d") and r.get("had_a"):
-                odds = [float(r["had_h"]), float(r["had_d"]), float(r["had_a"])]
-                fav_dir = ["主胜", "平局", "客胜"][min(range(3), key=lambda i: odds[i])]
-                fav_hit = "1" if res == fav_dir else "0"
-                upset_hit = "0" if res == fav_dir else "1"
-        except Exception:
-            pass
-
-        r["score"] = sc
-        r["result"] = res
-        r["favorite_hit"] = fav_hit
-        r["upset_hit"] = upset_hit
-        r["status"] = "settled"
+        odds = _parse_had(r)
+        if odds:
+            fav_dir = ["主胜", "平局", "客胜"][min(range(3), key=lambda i: odds[i])]
+            fav_hit = "1" if res == fav_dir else "0"
+            upset_hit = "0" if res == fav_dir else "1"
+        r["score"], r["result"], r["favorite_hit"], r["upset_hit"], r["status"] = sc, res, fav_hit, upset_hit, "settled"
         newly_settled.append(r)
 
     if newly_settled:
@@ -288,32 +272,176 @@ def settle_records() -> tuple[list[dict], list[dict]]:
             writer.writeheader()
             writer.writerows(rows)
 
-    all_settled = [r for r in rows if r.get("status") == "settled"]
-    return newly_settled, all_settled
+    return newly_settled, [r for r in rows if r.get("status") == "settled"]
 
 
+# ================= 4. 量化统计（标签 ROI + 赔率区间 + 联赛冷热） =================
+def calc_analytics(all_settled: list[dict]) -> tuple[dict, dict, dict, dict]:
+    tag_stats = defaultdict(lambda: {"total": 0, "fav": 0, "upset": 0, "pnl": 0.0, "staked": 0.0})
+    odds_stats = {
+        "深盘 (<1.60)": {"total": 0, "fav": 0, "upset": 0},
+        "中盘 (1.60~2.10)": {"total": 0, "fav": 0, "upset": 0},
+        "均势 (>2.10)": {"total": 0, "fav": 0, "upset": 0},
+    }
+    league_stats = defaultdict(lambda: {"total": 0, "fav": 0, "upset": 0})
+    overall = {"total": 0, "fav": 0, "upset": 0}
+
+    for r in all_settled:
+        if r.get("favorite_hit") not in ("0", "1"):
+            continue
+        is_fav = r["favorite_hit"] == "1"
+        overall["total"] += 1
+        overall["fav" if is_fav else "upset"] += 1
+
+        lg = r.get("league") or "其他"
+        league_stats[lg]["total"] += 1
+        league_stats[lg]["fav" if is_fav else "upset"] += 1
+
+        odds = _parse_had(r)
+        fav_odd, dutch_odd = None, None
+        if odds:
+            fav_idx = min(range(3), key=lambda i: odds[i])
+            fav_odd = odds[fav_idx]
+            others = [odds[i] for i in range(3) if i != fav_idx]
+            dutch_odd = 1.0 / (1.0 / others[0] + 1.0 / others[1])
+
+            bucket = "深盘 (<1.60)" if fav_odd < 1.60 else ("中盘 (1.60~2.10)" if fav_odd <= 2.10 else "均势 (>2.10)")
+            odds_stats[bucket]["total"] += 1
+            odds_stats[bucket]["fav" if is_fav else "upset"] += 1
+
+        for t in [x for x in (r.get("tags") or "").split("|") if x]:
+            st = tag_stats[t]
+            st["total"] += 1
+            st["fav" if is_fav else "upset"] += 1
+            if fav_odd and dutch_odd:
+                st["staked"] += 100.0
+                if t.startswith("[冷"):
+                    st["pnl"] += (100.0 * (dutch_odd - 1.0)) if not is_fav else -100.0
+                else:
+                    st["pnl"] += (100.0 * (fav_odd - 1.0)) if is_fav else -100.0
+
+    return overall, dict(tag_stats), odds_stats, dict(league_stats)
+
+
+# ================= 5. Gemini 深度复盘诊断 =================
+def discover_best_gemini_models() -> list[str]:
+    try:
+        resp = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=12)
+        if resp.status_code != 200:
+            return ["gemini-2.5-flash", "gemini-2.5-pro"]
+        models = []
+        for m in resp.json().get("models", []):
+            name = m.get("name", "").replace("models/", "")
+            nl = name.lower()
+            if nl.startswith("gemini-") and "generateContent" in m.get("supportedGenerationMethods", []):
+                if not any(x in nl for x in ["tts", "image", "audio", "vision", "embedding", "lyria", "robotics", "thinking"]):
+                    if "flash" in nl or "pro" in nl:
+                        models.append(name)
+        models.sort(key=lambda n: (1 if ("preview" in n or "exp" in n) else 0, 0 if "flash" in n else 1, n))
+        return models[:4] or ["gemini-2.5-flash", "gemini-2.5-pro"]
+    except Exception:
+        return ["gemini-2.5-flash", "gemini-2.5-pro"]
+
+
+def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], overall: dict, tag_stats: dict, odds_stats: dict) -> tuple[str, str]:
+    # 规则兜底摘要
+    def fallback_text() -> str:
+        lines = []
+        if overall["total"] > 0:
+            up_rate = overall["upset"] / overall["total"] * 100
+            lines.append(f"• 累计已结算 {overall['total']} 场，整体冷门率 {up_rate:.1f}%。")
+        best_tags = sorted(
+            [(t, s["pnl"], (s["pnl"] / s["staked"] * 100) if s["staked"] else 0) for t, s in tag_stats.items() if s["total"] >= 3],
+            key=lambda x: x[2], reverse=True,
+        )
+        if best_tags:
+            top = best_tags[0]
+            bot = best_tags[-1]
+            lines.append(f"• 当前回报率最高标签为 <strong>{top[0]}</strong>（ROI {top[2]:+.1f}%），表现最弱为 <strong>{bot[0]}</strong>（ROI {bot[2]:+.1f}%），建议优先采信高 ROI 冷门预警信号。")
+        return "<br/>".join(lines) or "样本积累中，待更多完赛数据后生成深度诊断。"
+
+    if not GEMINI_API_KEY:
+        return fallback_text(), "内置量化规则（未配置 GEMINI_API_KEY）"
+
+    recent = newly_settled if newly_settled else all_settled[-6:]
+    recent_brief = [
+        {
+            "match": f"{r['match_num']} {r['league']} {r['home']} vs {r['away']}",
+            "had": f"{r.get('had_h')}/{r.get('had_d')}/{r.get('had_a')}",
+            "asian": r.get("asian"),
+            "pm": f"{r.get('pm_top_dir')} {r.get('pm_top_prob')}% OBI={r.get('pm_top_obi')} Vol=${r.get('pm_vol')}",
+            "tags": r.get("tags"),
+            "score": f"{r.get('score')} ({r.get('result')})",
+            "attr": "正路" if r.get("favorite_hit") == "1" else "冷门",
+        }
+        for r in recent[:10]
+    ]
+    tag_brief = {
+        t: {
+            "样本": s["total"],
+            "命中率": f"{((s['upset'] if t.startswith('[冷') else s['fav']) / s['total'] * 100):.1f}%",
+            "均注盈亏": round(s["pnl"], 1),
+            "ROI": f"{(s['pnl'] / s['staked'] * 100):+.1f}%" if s["staked"] else "N/A",
+        }
+        for t, s in tag_stats.items()
+    }
+
+    prompt = (
+        "你是足球量化交易复盘总监。请根据以下赛果复盘数据，输出一段干练、直击要害的中文诊断（180~260字，分3点，用【核心复盘】【有效/失效信号】【调优建议】分段，不要使用markdown代码块）：\n"
+        "1. 【核心复盘】点出本次新结算（或近期）场次中，赛前哪些指标（如凯利分歧、PM卖压/比分异动、亚指）准确预警了冷门或正路，哪些出现了误判；\n"
+        "2. 【有效/失效信号】结合各标签的历史命中率与均注ROI，明确指出哪些标签具备实战盈利价值，哪些标签目前亏损需要警惕；\n"
+        "3. 【调优建议】结合赔率区间冷热分布，给出1-2条具体的下一阶段过滤或选场建议。\n"
+        f"数据：{json.dumps({'overall': overall, 'recent': recent_brief, 'tags': tag_brief, 'odds_buckets': odds_stats}, ensure_ascii=False)}"
+    )
+
+    for model_name in discover_best_gemini_models():
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
+        try:
+            resp = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=45)
+            if resp.status_code == 200:
+                text = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                text = text.replace("\n", "<br/>")
+                text = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", text)
+                return text, f"{model_name} 深度复盘"
+        except Exception:
+            continue
+
+    return fallback_text(), "内置量化规则（Gemini暂不可用）"
+
+
+# ================= 6. 生成 HTML 邮件 =================
 def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     now_str = datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M")
+    overall, tag_stats, odds_stats, league_stats = calc_analytics(all_settled)
+    ai_html, ai_mode = fetch_gemini_review(newly_settled, all_settled, overall, tag_stats, odds_stats)
 
+    fav_rate = (overall["fav"] / overall["total"] * 100) if overall["total"] else 0.0
+    upset_rate = (overall["upset"] / overall["total"] * 100) if overall["total"] else 0.0
+
+    # 1. 最新结算场次明细（含赛前赔率/亚指/PM对照）
     if newly_settled:
         detail_rows = []
         for r in newly_settled:
-            hit_txt = "✅ 正路" if r["favorite_hit"] == "1" else ("🚨 冷门" if r["upset_hit"] == "1" else "-")
+            hit_txt = "<span style='color:#16a34a;font-weight:700;'>✅ 正路</span>" if r["favorite_hit"] == "1" else ("<span style='color:#dc2626;font-weight:700;'>🚨 冷门</span>" if r["upset_hit"] == "1" else "-")
+            had_txt = f"{r.get('had_h')}/{r.get('had_d')}/{r.get('had_a')}" if r.get("had_h") else "-"
+            pm_txt = f"{r.get('pm_top_dir')} {r.get('pm_top_prob')}%<br/><span style='color:#64748b;font-size:11px;'>OBI {r.get('pm_top_obi')}</span>" if r.get("pm_top_dir") else "-"
             detail_rows.append(f"""
             <tr>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;">{r['match_num']} {r['league']}</td>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{r['home']} vs {r['away']}</td>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:700;color:#0f172a;">{r['score']} ({r['result']})</td>
+              <td style="padding:6px;border-bottom:1px solid #e2e8f0;font-size:12px;">{r['match_num']}<br/><span style="color:#64748b;">{r['league']}</span></td>
+              <td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{r['home']} vs {r['away']}<div style="font-size:11px;color:#64748b;font-weight:400;">赔:{had_txt} {f'| {r.get(\"asian\")}' if r.get('asian') else ''}</div></td>
+              <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;font-size:11.5px;">{pm_txt}</td>
+              <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:700;color:#0f172a;">{r['score']}<br/><span style="font-size:11px;font-weight:400;">{r['result']}</span></td>
               <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;">{hit_txt}</td>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;font-size:11.5px;color:#475569;">{r.get('tags') or '-'}</td>
+              <td style="padding:6px;border-bottom:1px solid #e2e8f0;font-size:11px;color:#475569;">{r.get('tags') or '-'}</td>
             </tr>""")
         detail_html = f"""
         <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px;">
-          <tr style="background:#f8fafc;color:#475569;">
+          <tr style="background:#f8fafc;color:#475569;font-size:11.5px;">
             <th style="padding:6px;text-align:left;">期次/联赛</th>
-            <th style="padding:6px;text-align:left;">对阵</th>
+            <th style="padding:6px;text-align:left;">对阵 & 赛前盘口</th>
+            <th style="padding:6px;text-align:center;">PM赛前热门</th>
             <th style="padding:6px;text-align:center;">完场比分</th>
-            <th style="padding:6px;text-align:center;">赛果属性</th>
+            <th style="padding:6px;text-align:center;">属性</th>
             <th style="padding:6px;text-align:left;">赛前标签</th>
           </tr>
           {''.join(detail_rows)}
@@ -321,57 +449,111 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     else:
         detail_html = "<p style='color:#64748b;font-size:13px;'>本次暂无新完赛场次结算。</p>"
 
-    tag_stats = defaultdict(lambda: {"total": 0, "fav": 0, "upset": 0})
-    for r in all_settled:
-        if r.get("favorite_hit") not in ("0", "1"):
-            continue
-        tags = [t for t in (r.get("tags") or "").split("|") if t]
-        for t in tags:
-            tag_stats[t]["total"] += 1
-            if r["favorite_hit"] == "1":
-                tag_stats[t]["fav"] += 1
-            else:
-                tag_stats[t]["upset"] += 1
-
+    # 2. 规则标签胜率 + 均注模拟盈亏 & ROI
     if tag_stats:
         stat_rows = []
         for t, s in sorted(tag_stats.items(), key=lambda x: x[1]["total"], reverse=True):
             is_cold = t.startswith("[冷")
             hit_cnt = s["upset"] if is_cold else s["fav"]
             rate = hit_cnt / s["total"] * 100
-            metric = "冷门命中率" if is_cold else "正路命中率"
-            color = "#16a34a" if rate >= 55 else ("#dc2626" if rate < 40 else "#0f172a")
+            roi = (s["pnl"] / s["staked"] * 100) if s["staked"] > 0 else 0.0
+            r_color = "#16a34a" if rate >= 55 else ("#dc2626" if rate < 40 else "#0f172a")
+            p_color = "#16a34a" if s["pnl"] > 0 else ("#dc2626" if s["pnl"] < 0 else "#475569")
             stat_rows.append(f"""
             <tr>
               <td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{t}</td>
               <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;">{s['total']} 场</td>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;">{metric}</td>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:700;color:{color};">{hit_cnt}/{s['total']} ({rate:.1f}%)</td>
+              <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;">{'冷门命中' if is_cold else '正路命中'}</td>
+              <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:700;color:{r_color};">{hit_cnt}/{s['total']} ({rate:.1f}%)</td>
+              <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:{p_color};">{s['pnl']:+.0f}</td>
+              <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:{p_color};">{roi:+.1f}%</td>
             </tr>""")
         stat_html = f"""
         <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px;">
-          <tr style="background:#f8fafc;color:#475569;">
+          <tr style="background:#f8fafc;color:#475569;font-size:11.5px;">
             <th style="padding:6px;text-align:left;">规则标签</th>
-            <th style="padding:6px;text-align:center;">累计样本</th>
+            <th style="padding:6px;text-align:center;">样本</th>
             <th style="padding:6px;text-align:center;">考核指标</th>
             <th style="padding:6px;text-align:center;">历史命中率</th>
+            <th style="padding:6px;text-align:right;">均注盈亏(¥)</th>
+            <th style="padding:6px;text-align:right;">ROI</th>
           </tr>
           {''.join(stat_rows)}
-        </table>"""
+        </table>
+        <div style="font-size:11px;color:#94a3b8;margin-top:4px;">* 模拟盈亏按每场均注 ¥100 计算：[稳] 标签买热门正路，[冷] 标签按非热门两项均摊双选（Dutching）计算。</div>"""
     else:
-        stat_html = "<p style='color:#64748b;font-size:13px;'>暂无累计标签统计数据，运行数日后自动生成。</p>"
+        stat_html = "<p style='color:#64748b;font-size:13px;'>暂无累计标签统计数据。</p>"
+
+    # 3. 赔率区间 & 联赛冷热分布
+    odds_rows = []
+    for k, s in odds_stats.items():
+        if s["total"] == 0:
+            continue
+        ur = s["upset"] / s["total"] * 100
+        odds_rows.append(f"""
+        <tr>
+          <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{k}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;">{s['total']} 场</td>
+          <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;color:#16a34a;">{s['fav']} ({100-ur:.0f}%)</td>
+          <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;color:#dc2626;font-weight:700;">{s['upset']} ({ur:.0f}%)</td>
+        </tr>""")
+
+    lg_rows = []
+    for lg, s in sorted(league_stats.items(), key=lambda x: x[1]["total"], reverse=True)[:8]:
+        ur = s["upset"] / s["total"] * 100
+        lg_rows.append(f"""
+        <tr>
+          <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{lg}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;">{s['total']} 场</td>
+          <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;color:#16a34a;">{s['fav']}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;color:#dc2626;font-weight:700;">{s['upset']} ({ur:.0f}%)</td>
+        </tr>""")
 
     return f"""
-    <html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f1f5f9;padding:14px;">
-      <div style="max-width:760px;margin:0 auto;background:#fff;border-radius:8px;padding:16px;border:1px solid #e2e8f0;">
-        <h2 style="margin:0 0 6px;color:#0f172a;">📊 竞彩 × Polymarket 每日赛果复盘与规则统计</h2>
-        <div style="font-size:12px;color:#64748b;margin-bottom:14px;">
-          复盘时间：{now_str} | 本次新结算：{len(newly_settled)} 场 | 数据库累计已结算：{len(all_settled)} 场
+    <html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#eef2f6;padding:14px;">
+      <div style="max-width:780px;margin:0 auto;background:#fff;border-radius:10px;padding:18px;border:1px solid #cbd5e1;">
+        <div style="background:#0f172a;color:#fff;border-radius:8px;padding:14px 16px;margin-bottom:14px;">
+          <div style="font-size:17px;font-weight:700;">📊 竞彩 × Polymarket 每日量化复盘与诊断</div>
+          <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">
+            复盘时间：{now_str} &nbsp;|&nbsp; 本次新结算：<strong>{len(newly_settled)}</strong> 场 &nbsp;|&nbsp; 累计结算：<strong>{len(all_settled)}</strong> 场 &nbsp;|&nbsp; 引擎：{ai_mode}
+          </div>
+          <table style="width:100%;border-collapse:separate;border-spacing:6px 0;margin-top:10px;">
+            <tr>
+              <td style="background:#1e293b;border-radius:6px;padding:6px;text-align:center;"><div style="font-size:11px;color:#94a3b8;">有效样本</div><div style="font-size:15px;font-weight:700;">{overall['total']} 场</div></td>
+              <td style="background:#1e293b;border-radius:6px;padding:6px;text-align:center;"><div style="font-size:11px;color:#94a3b8;">正路打出</div><div style="font-size:15px;font-weight:700;color:#4ade80;">{overall['fav']} 场 ({fav_rate:.1f}%)</div></td>
+              <td style="background:#1e293b;border-radius:6px;padding:6px;text-align:center;"><div style="font-size:11px;color:#94a3b8;">冷门打出</div><div style="font-size:15px;font-weight:700;color:#f87171;">{overall['upset']} 场 ({upset_rate:.1f}%)</div></td>
+            </tr>
+          </table>
         </div>
-        <h3 style="margin:12px 0 6px;color:#1e3a8a;font-size:14px;">1. 最新结算场次明细</h3>
+
+        <div style="background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #f59e0b;border-radius:6px;padding:10px 12px;margin-bottom:16px;font-size:12.5px;color:#78350f;line-height:1.7;">
+          <div style="font-weight:700;color:#92400e;margin-bottom:4px;">🤖 量化复盘诊断</div>
+          {ai_html}
+        </div>
+
+        <h3 style="margin:14px 0 6px;color:#1e3a8a;font-size:14px;">1. 最新结算场次明细（赛前数据 vs 赛果对照）</h3>
         {detail_html}
-        <h3 style="margin:18px 0 6px;color:#1e3a8a;font-size:14px;">2. 历史规则标签胜率追踪（满 30 场可正式采信）</h3>
+
+        <h3 style="margin:18px 0 6px;color:#1e3a8a;font-size:14px;">2. 规则标签胜率 & 均注模拟盈亏（满 30 场可正式采信）</h3>
         {stat_html}
+
+        <h3 style="margin:18px 0 6px;color:#1e3a8a;font-size:14px;">3. 赔率区间 & 主要联赛冷热拆解</h3>
+        <table style="width:100%;border-collapse:collapse;">
+          <tr>
+            <td style="width:50%;vertical-align:top;padding-right:8px;">
+              <table style="width:100%;border-collapse:collapse;font-size:12px;border:1px solid #e2e8f0;">
+                <tr style="background:#f8fafc;color:#475569;"><th style="padding:5px;text-align:left;">热门赔率区间</th><th style="padding:5px;">样本</th><th style="padding:5px;">正路</th><th style="padding:5px;">冷门率</th></tr>
+                {''.join(odds_rows) or '<tr><td colspan="4" style="padding:6px;text-align:center;color:#94a3b8;">暂无数据</td></tr>'}
+              </table>
+            </td>
+            <td style="width:50%;vertical-align:top;padding-left:8px;">
+              <table style="width:100%;border-collapse:collapse;font-size:12px;border:1px solid #e2e8f0;">
+                <tr style="background:#f8fafc;color:#475569;"><th style="padding:5px;text-align:left;">主要联赛(Top8)</th><th style="padding:5px;">样本</th><th style="padding:5px;">正路</th><th style="padding:5px;">冷门率</th></tr>
+                {''.join(lg_rows) or '<tr><td colspan="4" style="padding:6px;text-align:center;color:#94a3b8;">暂无数据</td></tr>'}
+              </table>
+            </td>
+          </tr>
+        </table>
       </div>
     </body></html>"""
 
