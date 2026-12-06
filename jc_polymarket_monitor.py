@@ -1597,7 +1597,6 @@ def main():
     bf_status = f"{arb_note}（命中 {arb_matched_cnt} 场）" + (" / 500已熔断" if bf500_cb["tripped"] else (f" / 500命中 {bf500_cnt} 场" if bf500_cnt > 0 else ""))
     raw_combos = ai_map.get("_combos", "")
     if not raw_combos and items:
-        # Gemini 临时 503 时的量化规则兜底组合
         steady_list = [x for x in items if x["jc"]["had"] and not any(t.startswith("[冷") for t in x["signal_tags"])]
         steady_list.sort(key=lambda x: min(x["jc"]["had"]))
         cold_list = [x for x in items if x["jc"]["had"] and any(t.startswith("[冷") for t in x["signal_tags"])]
@@ -1623,10 +1622,6 @@ def main():
     if raw_combos:
         c_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#1e3a8a;'>\1</strong>", str(raw_combos).replace("\n", "<br/>"))
         combos_html = f"""
-        <div style="background:#ffffff;border:1px solid #93c5fd;border-left:4px solid #2563eb;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#1e293b;line-height:1.75;">
-          <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日实战组合参考（稳胆 × 二串一 × 多串博单）</div>
-          {c_html}
-        </div>"""
         <div style="background:#ffffff;border:1px solid #93c5fd;border-left:4px solid #2563eb;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#1e293b;line-height:1.75;">
           <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日实战组合参考（稳胆 × 二串一 × 多串博单）</div>
           {c_html}
