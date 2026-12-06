@@ -371,7 +371,7 @@ def fetch_sporttery_support_rates() -> tuple[dict, str]:
                     continue
                 clean_mid = str(mid).lstrip("_")
                 had = info.get("had") or info.get("HAD") or {}
-                h_s, d_s, a_s = parse_num(had.get("h", 0)), parse_num(had.get("d", 0)), parse_num(had.get("a", 0))
+                h_s, d_s, a_s = parse_num(had.get("hSupportRate") or had.get("h", 0)), parse_num(had.get("dSupportRate") or had.get("d", 0)), parse_num(had.get("aSupportRate") or had.get("a", 0))
                 if h_s + d_s + a_s > 0 and clean_mid in id_to_num:
                     rate_map[id_to_num[clean_mid]] = [round(h_s, 1), round(d_s, 1), round(a_s, 1)]
         if not rate_map:
