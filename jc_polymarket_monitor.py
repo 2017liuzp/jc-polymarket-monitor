@@ -1,4 +1,5 @@
 import csv
+import html as html_lib
 import json
 import os
 import re
@@ -60,6 +61,7 @@ JC_URLS = {
 GAMMA_EVENTS_URL = "https://gamma-api.polymarket.com/events"
 GAMMA_SEARCH_URL = "https://gamma-api.polymarket.com/public-search"
 CLOB_BOOK_URL = "https://clob.polymarket.com/book"
+ARBWORLD_MONEYWAY_URL = "https://arbworld.net/moneyway/football/1x2"
 
 HEADERS_500 = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -250,10 +252,86 @@ def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str]:
     return entry, entry, ""
 
 
-# ================= 500彩票网：通过国内中转抓必发成交 + 大单明细 + 百家欧赔 =================
-def fetch_500_betfair(session: requests.Session, fid: str, debug_log: list | None = None) -> dict | None:
+# ================= Arbworld Moneyway：必发全球资金流（无风控直连） =================
+def fetch_arbworld_moneyway() -> tuple[list, str]:
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    try:
+        resp = requests.get(ARBWORLD_MONEYWAY_URL, headers=headers, timeout=15)
+        if resp.status_code != 200:
+            return [], f"Arbworld HTTP {resp.status_code}"
+        page = resp.text
+    except Exception as e:
+        return [], f"Arbworld 异常({type(e).__name__})"
+
+    rows = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.S):
+        txt = html_lib.unescape(re.sub(r"<[^>]+>", " ", tr))
+        txt = " ".join(txt.split())
+        if "—" not in txt:
+            continue
+        triples = re.findall(r"(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s*[£€$]([\d,]+)", txt)
+        if len(triples) < 3:
+            continue
+        first_m = re.search(r"\d+(?:\.\d+)?\s+\d+(?:\.\d+)?%\s*[£€$][\d,]+", txt)
+        match_part = txt[:first_m.start()].strip() if first_m else txt
+        parts = match_part.split("—", 1)
+        if len(parts) != 2:
+            continue
+        sides = []
+        total_vol = 0
+        for odd_s, pct_s, vol_s in triples[:3]:
+            v = int(vol_s.replace(",", ""))
+            total_vol += v
+            sides.append({"odd": float(odd_s), "pct": float(pct_s), "vol": v})
+        if total_vol <= 0:
+            continue
+        rows.append({
+            "left": parts[0].strip(),
+            "right": parts[1].strip(),
+            "total_vol": total_vol,
+            "sides": sides,
+        })
+    return rows, f"Arbworld已拉取 {len(rows)} 场"
+
+
+def match_arbworld_event(jc: dict, arb_rows: list) -> dict | None:
+    h_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], ""))
+    a_en = strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
+    if not h_en or not a_en or not arb_rows:
+        return None
+    for r in arb_rows:
+        rl = strip_accents(r["left"])
+        rr = strip_accents(r["right"])
+        if h_en in rl and (a_en in rr or rr in a_en):
+            return r
+    return None
+
+
+def fmt_arbworld_html(arb: dict | None) -> str:
+    if not arb or not arb.get("sides"):
+        return ""
+    parts = []
+    for lbl, s in zip(("主", "平", "客"), arb["sides"]):
+        pct_c = "#dc2626" if (s["pct"] >= 80.0 and arb["total_vol"] >= 3000) else ("#0369a1" if s["pct"] >= 50.0 else "#475569")
+        parts.append(f"{lbl} <strong style='color:{pct_c};'>{s['pct']:.1f}%</strong> <span style='color:#64748b;font-size:11px;'>(£{s['vol']:,})</span>")
+    return f"<strong style='color:#9a3412;'>总£{arb['total_vol']:,}</strong> &nbsp;|&nbsp; " + " &nbsp;|&nbsp; ".join(parts)
+
+
+# ================= 500彩票网：通过国内中转抓必发成交 + 大单明细（带自动熔断） =================
+def fetch_500_betfair(
+    session: requests.Session,
+    fid: str,
+    debug_log: list | None = None,
+    cb_state: dict | None = None,
+) -> dict | None:
     if not fid or not PROXY_500_URL:
         return None
+    if cb_state and cb_state.get("tripped"):
+        return None
+
     target_url = f"https://odds.500.com/fenxi/touzhu-{fid}.shtml"
     sep = "&" if "?" in PROXY_500_URL else "?"
     req_url = f"{PROXY_500_URL}{sep}url={quote(target_url, safe='')}"
@@ -261,22 +339,32 @@ def fetch_500_betfair(session: requests.Session, fid: str, debug_log: list | Non
     html = ""
     last_status = None
     last_err = ""
-    for attempt in range(2):
-        try:
-            resp = session.get(req_url, timeout=18)
-            last_status = resp.status_code
-            if resp.status_code == 200:
-                resp.encoding = "gb18030"
-                html = resp.text
-                break
-        except Exception as e:
-            last_err = f"{type(e).__name__}: {e}"
-        if attempt == 0:
-            time.sleep(0.8)
+    try:
+        resp = session.get(req_url, timeout=12)
+        last_status = resp.status_code
+        if resp.status_code == 200:
+            resp.encoding = "gb18030"
+            html = resp.text
+    except Exception as e:
+        last_err = f"{type(e).__name__}: {e}"
 
     if not html:
         if debug_log is not None and len(debug_log) < 2:
             debug_log.append(f"fid={fid} status={last_status} err={last_err}")
+        if cb_state is not None:
+            cb_state["fails"] = cb_state.get("fails", 0) + 1
+            if cb_state["fails"] >= 2:
+                cb_state["tripped"] = True
+                cb_state["reason"] = f"连续{cb_state['fails']}场请求失败({last_err or last_status})，已自动熔断"
+        return None
+
+    # 命中人机验证或 EdgeOne 拦截，立刻熔断本轮剩余场次
+    if "Security Verification" in html or ("EO_Bot_Ssid" in html and len(html) < 5000):
+        if debug_log is not None and len(debug_log) < 2:
+            debug_log.append(f"fid={fid} 触发500风控(len={len(html)})，已熔断跳过剩余场次")
+        if cb_state is not None:
+            cb_state["tripped"] = True
+            cb_state["reason"] = "触发500人机验证，已自动熔断跳过"
         return None
 
     res = {
@@ -332,9 +420,16 @@ def fetch_500_betfair(session: requests.Session, fid: str, debug_log: list | Non
 
     if res["total_vol"] <= 0 and not res["big_trades"] and not res["euro_500"]:
         if debug_log is not None and len(debug_log) < 2:
-            debug_log.append(f"fid={fid} HTTP 200 len={len(html)} has_heading={bool(hd_m)} preview={clean_html_text(html[:240])!r}")
+            debug_log.append(f"fid={fid} HTTP 200 len={len(html)} has_heading={bool(hd_m)} preview={clean_html_text(html[:200])!r}")
+        if cb_state is not None and not hd_m:
+            cb_state["fails"] = cb_state.get("fails", 0) + 1
+            if cb_state["fails"] >= 2:
+                cb_state["tripped"] = True
+                cb_state["reason"] = "连续2场未解析到必发表格，已自动熔断"
         return None
 
+    if cb_state is not None:
+        cb_state["fails"] = 0
     res["big_trades"].sort(key=lambda x: x["vol"], reverse=True)
     return res
 
@@ -888,7 +983,7 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
             "home": home, "away": away, "kickoff_str": kickoff_str, "kickoff_ts": kickoff_ts,
             "had": had_odds, "goal_line": goal_line, "hhad": hhad_odds,
             "euro": None, "euro_pin": None, "kelly_var": None,
-            "bf_back": None, "bf_lay": None, "bf500": None, "asian": "",
+            "bf_back": None, "bf_lay": None, "bf500": None, "bf_arb": None, "asian": "",
             "ns_euro": "", "ns_asian": "",
             "jqs": jqs_map.get(key, {}), "bf": bf_map.get(key, {}),
         })
@@ -1270,6 +1365,17 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
                 "最大单笔": bf500["big_trades"][:3],
             }
 
+        bf_arb = jc.get("bf_arb")
+        bf_arb_brief = None
+        if bf_arb and bf_arb.get("sides"):
+            bf_arb_brief = {
+                "总成交英镑": bf_arb["total_vol"],
+                "主平客资金占比": {
+                    lbl: f"{s['pct']}% (£{s['vol']:,} @ {s['odd']})"
+                    for lbl, s in zip(("主", "平", "客"), bf_arb["sides"])
+                },
+            }
+
         brief_list.append({
             "key": jc["key"],
             "match": f"[{jc['match_num']}]{jc['league']} {jc['home']} vs {jc['away']}",
@@ -1278,6 +1384,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"],
             "kelly_variance": jc["kelly_var"],
             "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"],
+            "betfair_moneyway": bf_arb_brief,
             "betfair_500_volume": bf500_brief,
             "asian_spread": jc["asian"] or None,
             "nowscore_euro": jc.get("ns_euro") or None,
@@ -1290,11 +1397,11 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
 
     prompt = (
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实JSON数据做分析：\n"
-        "【严禁编造约束】如果某场比赛的 euro_avg、kelly_variance、betfair_back、betfair_500_volume、asian_spread、nowscore_euro、nowscore_asian 或 pm_* 字段为 null/空，"
+        "【严禁编造约束】如果某场比赛的 euro_avg、kelly_variance、betfair_back、betfair_moneyway、betfair_500_volume、asian_spread、nowscore_euro、nowscore_asian 或 pm_* 字段为 null/空，"
         "严禁编造或提及任何不存在的数据，只能客观基于实际存在的数据进行分析！\n"
         "为每场输出1段专业、果断的中文分析（90~130字），必须严格包含：\n"
         "【倾向】明确赛果方向（有亚指/大小球数据时一并给出）；\n"
-        "【多维印证】结合实际存在的维度（竞彩/捷报欧赔与亚指初即变化/凯利方差/必发/PM）点评共振或背离；若出现“欧强亚弱”或“赔率下调但PM资金反向”的背离，重点提示防冷；\n"
+        "【多维印证】结合实际存在的维度（竞彩/捷报欧赔与亚指初即变化/凯利方差/必发资金流/PM）点评共振或背离；若出现“欧强亚弱”或“赔率下调但PM/必发资金反向”的背离，重点提示防冷；\n"
         "【防冷/比分】给出1-2个参考比分。\n"
         "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
@@ -1337,6 +1444,7 @@ def main():
     jc_matches, target_wk, biz_date, jc_err, session_500 = fetch_jc_today()
     odds_events, new_odds_cache, odds_note = fetch_odds_api_smart(jc_matches, prev_odds_cache) if jc_matches else ([], prev_odds_cache, "")
     pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
+    arb_rows, arb_note = fetch_arbworld_moneyway() if jc_matches else ([], "未拉取")
 
     nowscore_rows = []
     ns_note = "未拉取"
@@ -1352,6 +1460,7 @@ def main():
     new_matches_snap = dict(prev_matches)
     missing_teams = set()
     bf500_debug = []
+    bf500_cb = {"tripped": False, "fails": 0, "reason": ""}
 
     for jc in jc_matches:
         key = jc["key"]
@@ -1370,18 +1479,22 @@ def main():
         jc["bf_lay"] = ev_o.get("bf_lay")
         jc["asian"] = ev_o.get("asian", "")
 
+        # 匹配 Arbworld 必发资金流
+        jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
+
         # 匹配捷报欧赔与亚指（含初盘 -> 即时盘变化）
         ns = match_nowscore_odds(jc["home"], jc["away"], nowscore_rows)
         jc["ns_euro"] = ns["euro_text"]
         jc["ns_asian"] = ns["asian_text"]
 
-        # 通过国内中转抓取 500 必发成交 + 大单明细（顺手补齐缺失的百家平均欧赔）
-        if jc.get("fid") and PROXY_500_URL:
-            bf500 = fetch_500_betfair(session_500, jc["fid"], debug_log=bf500_debug)
+        # 通过国内中转抓取 500 必发成交 + 大单明细（带自动熔断）
+        if jc.get("fid") and PROXY_500_URL and not bf500_cb["tripped"]:
+            bf500 = fetch_500_betfair(session_500, jc["fid"], debug_log=bf500_debug, cb_state=bf500_cb)
             jc["bf500"] = bf500
             if not jc["euro"] and bf500 and bf500.get("euro_500"):
                 jc["euro"] = bf500["euro_500"]
-            time.sleep(0.4)
+            if not bf500_cb["tripped"]:
+                time.sleep(0.4)
 
         euro_html, euro_flag = calc_jc_euro_html(jc["had"], jc["euro"], jc["euro_pin"], prev_d.get("euro"), init_d.get("euro"))
         pm_data = match_all_pm_events(jc, pm_events)
@@ -1415,6 +1528,8 @@ def main():
         print(f"[队名缺失] 未收录到 TEAM_NAME_MAP: {sorted(missing_teams)}")
     if bf500_debug:
         print(f"[500必发诊断] {' | '.join(bf500_debug)}")
+    if bf500_cb["tripped"]:
+        print(f"[500必发熔断] {bf500_cb['reason']}")
 
     if len(new_matches_snap) > 120:
         keep_keys = list(new_matches_snap.keys())[-120:]
@@ -1431,6 +1546,8 @@ def main():
     euro_cnt = sum(1 for x in items if x["jc"]["euro"] or x["jc"]["asian"] or x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
     ns_matched_cnt = sum(1 for x in items if x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
     bf500_cnt = sum(1 for x in items if x["bf500_html"])
+    arb_matched_cnt = sum(1 for x in items if x["jc"].get("bf_arb"))
+    bf_any_cnt = sum(1 for x in items if x["bf500_html"] or x["jc"].get("bf_arb"))
 
     def kv_row(label: str, val_html: str) -> str:
         return (
@@ -1484,6 +1601,8 @@ def main():
             odds_rows.append(kv_row("凯利方差", kv_html))
         if bf_html := fmt_betfair_html(jc.get("bf_back"), jc.get("bf_lay")):
             odds_rows.append(kv_row("必发买卖", bf_html))
+        if arb_html := fmt_arbworld_html(jc.get("bf_arb")):
+            odds_rows.append(kv_row("必发资金流", arb_html))
         if jc["asian"]:
             odds_rows.append(kv_row("国际亚指", f"<span style='color:#0369a1;font-weight:600;'>{jc['asian']}</span>"))
         odds_rows.append(kv_row("热门总进球", jqs_str))
@@ -1497,7 +1616,7 @@ def main():
                 badges.append(f'<span style="background:#ecfdf5;color:#059669;border:1px solid #6ee7b7;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">✅ {tg}</span>')
         if jc["ns_euro"] or jc["ns_asian"]:
             badges.append('<span style="background:#ccfbf1;color:#0f766e;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">捷报</span>')
-        if it["bf500_html"]:
+        if it["bf500_html"] or jc.get("bf_arb"):
             badges.append('<span style="background:#ffedd5;color:#c2410c;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">必发</span>')
         if pm:
             badges.append('<span style="background:#dbeafe;color:#1d4ed8;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">PM</span>')
@@ -1625,6 +1744,12 @@ def main():
           </div>
         </div>""")
 
+    bf_status = f"{arb_note}（命中 {arb_matched_cnt} 场）"
+    if bf500_cb["tripped"]:
+        bf_status += " / 500已熔断"
+    elif bf500_cnt > 0:
+        bf_status += f" / 500命中 {bf500_cnt} 场"
+
     err_banner = f"<div style='background:#fef2f2;color:#b91c1c;padding:8px 12px;border-radius:6px;font-size:12px;margin-bottom:12px;'>⚠ {jc_err}</div>" if jc_err else ""
     empty_msg = f"<div style='background:#fff;padding:20px;border-radius:8px;text-align:center;color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</div>"
 
@@ -1635,7 +1760,8 @@ def main():
           <div style="font-size:18px;font-weight:700;margin-bottom:4px;">⚽ 今日【{target_wk}】竞彩 × 欧亚 × 必发 × Polymarket 监控</div>
           <div style="font-size:12px;color:#cbd5e1;line-height:1.6;">
             生成时间：{now_str} &nbsp;|&nbsp; 上次推送：{prev_time} &nbsp;|&nbsp; 已归档 records.csv<br/>
-            欧亚状态：{odds_note} &nbsp;|&nbsp; 捷报：{ns_note}（命中 {ns_matched_cnt} 场） &nbsp;|&nbsp; 引擎：{ai_mode}
+            欧亚状态：{odds_note} &nbsp;|&nbsp; 捷报：{ns_note}（命中 {ns_matched_cnt} 场）<br/>
+            必发状态：{bf_status} &nbsp;|&nbsp; 引擎：{ai_mode}
           </div>
           <table style="width:100%;border-collapse:separate;border-spacing:6px 0;margin-top:10px;">
             <tr>
@@ -1652,8 +1778,8 @@ def main():
                 <div style="font-size:15px;font-weight:700;color:#38bdf8;">{euro_cnt} 场</div>
               </td>
               <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;">
-                <div style="font-size:11px;color:#94a3b8;">500必发</div>
-                <div style="font-size:15px;font-weight:700;color:#fb923c;">{bf500_cnt} 场</div>
+                <div style="font-size:11px;color:#94a3b8;">必发资金</div>
+                <div style="font-size:15px;font-weight:700;color:#fb923c;">{bf_any_cnt} 场</div>
               </td>
               <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;">
                 <div style="font-size:11px;color:#94a3b8;">Polymarket</div>
@@ -1675,7 +1801,7 @@ def main():
     with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=15) as server:
         server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
         server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
-    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 捷报命中 {ns_matched_cnt} 场 | 500必发 {bf500_cnt} 场 | PM {matched_cnt} 场 | {odds_note} | {ai_mode}")
+    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 捷报命中 {ns_matched_cnt} 场 | 必发(Arb {arb_matched_cnt} / 500 {bf500_cnt}) | PM {matched_cnt} 场 | {odds_note} | {ai_mode}")
 
 
 if __name__ == "__main__":
