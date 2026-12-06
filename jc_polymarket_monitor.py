@@ -1457,8 +1457,9 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
                 "分布": [{s["key"]: f"比例{s['prop']}/量{s['vol']}/盈亏{s['pnl']}/冷热{s['hot']}"} for s in bf500["sides"]],
                 "大单买卖": bf500["big_summary"],
                 "最大单笔": bf500["big_trades"][:3],
-            }
-if bf_arb and bf_arb.get("sides"):
+        bf_arb = jc.get("bf_arb")
+        bf_arb_brief = None
+        if bf_arb and bf_arb.get("sides"):
             pnls = calc_arb_pnl(bf_arb) or [0, 0, 0]
             bf_arb_brief = {
                 "总成交英镑": bf_arb["total_vol"],
