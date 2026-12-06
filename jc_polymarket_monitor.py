@@ -365,15 +365,18 @@ def fetch_sporttery_support_rates() -> tuple[dict, str]:
         if not rdata:
             continue
         val = rdata.get("value") or {}
-        if isinstance(val, dict):
+       if isinstance(val, dict):
             for mid, info in val.items():
                 if not isinstance(info, dict):
                     continue
+                clean_mid = str(mid).lstrip("_")
                 had = info.get("had") or info.get("HAD") or {}
                 h_s, d_s, a_s = parse_num(had.get("h", 0)), parse_num(had.get("d", 0)), parse_num(had.get("a", 0))
-                if h_s + d_s + a_s > 0 and mid in id_to_num:
-                    rate_map[id_to_num[mid]] = [round(h_s, 1), round(d_s, 1), round(a_s, 1)]
-    return rate_map, f"竞彩官方已拉取 {len(rate_map)} 场"
+                if h_s + d_s + a_s > 0 and clean_mid in id_to_num:
+                    rate_map[id_to_num[clean_mid]] = [round(h_s, 1), round(d_s, 1), round(a_s, 1)]
+            if not rate_map and val:
+                sample = next(iter(val.items()))
+                print(f"[竞彩选号样本] key={sample[0]!r} val={str(sample[1])[:120]}")
 
 
 def calc_jc_official_metrics(had: list | None, dist: list | None) -> dict | None:
