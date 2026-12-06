@@ -114,6 +114,8 @@ JC_URLS = {
     "jqs": "https://trade.500.com/jczq/index.php?playid=270",
     "bf": "https://trade.500.com/jczq/index.php?playid=271",
 }
+SPORTTERY_MATCH_URL = "https://webapi.sporttery.cn/gateway/jc/football/getMatchCalculatorV1.qry?poolCode=had,hhad&channel=c"
+SPORTTERY_RATE_URL = "https://webapi.sporttery.cn/gateway/jc/football/getSupportRateV1.qry?matchIds={ids}"
 GAMMA_EVENTS_URL = "https://gamma-api.polymarket.com/events"
 GAMMA_SEARCH_URL = "https://gamma-api.polymarket.com/public-search"
 CLOB_BOOK_URL = "https://clob.polymarket.com/book"
@@ -258,7 +260,7 @@ def clean_html_text(s: str) -> str:
 
 
 def parse_num(s: str) -> float:
-    s = s.replace(",", "").replace("%", "").strip()
+    s = str(s).replace(",", "").replace("%", "").strip()
     try:
         return float(s)
     except Exception:
@@ -305,16 +307,185 @@ def save_snapshot(data: dict):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str]:
+def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str, list]:
     entry = prev_matches.get(key)
     if not entry:
-        return {}, {}, ""
+        return {}, {}, "", []
     if "init" in entry and "prev" in entry:
-        return entry["init"] or {}, entry["prev"] or {}, entry.get("init_time", "")
-    return entry, entry, ""
+        return entry["init"] or {}, entry["prev"] or {}, entry.get("init_time", ""), list(entry.get("history") or [])
+    return entry, entry, "", []
 
 
-# ================= Arbworld Moneyway：必发全球资金流（无风控直连） =================
+# ================= 竞彩官方接口（同 VIPC.CN 数据源）：彩民支持率 + 差异值 + 庄家模拟盈亏 =================
+def _get_json_with_relay(url: str, timeout: int = 12) -> dict | None:
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": "https://www.sporttery.cn/",
+        "Origin": "https://www.sporttery.cn",
+    }
+    try:
+        r = requests.get(url, headers=headers, timeout=timeout)
+        if r.status_code == 200 and r.text.strip().startswith("{"):
+            return r.json()
+    except Exception:
+        pass
+    if PROXY_500_URL:
+        try:
+            sep = "&" if "?" in PROXY_500_URL else "?"
+            r = requests.get(f"{PROXY_500_URL}{sep}url={quote(url, safe='')}", timeout=timeout)
+            if r.status_code == 200 and r.text.strip().startswith("{"):
+                return r.json()
+        except Exception:
+            pass
+    return None
+
+
+def fetch_sporttery_support_rates() -> tuple[dict, str]:
+    """从竞彩官方拉取全量彩民支持率（与 vipc.cn 同源），按 match_num 索引"""
+    data = _get_json_with_relay(SPORTTERY_MATCH_URL, timeout=15)
+    if not data:
+        return {}, "竞彩官方暂不可达"
+    m_list = (data.get("value") or {}).get("matchInfoList") or []
+    id_to_num = {}
+    for grp in m_list:
+        for sub in grp.get("subMatchList") or []:
+            mid = str(sub.get("matchId") or "")
+            mnum = str(sub.get("matchNumStr") or "").strip()
+            if mid and mnum:
+                id_to_num[mid] = mnum
+    if not id_to_num:
+        return {}, "竞彩官方无在售场次"
+
+    rate_map = {}
+    all_ids = list(id_to_num.keys())
+    for i in range(0, len(all_ids), 30):
+        chunk = ",".join(all_ids[i:i + 30])
+        rdata = _get_json_with_relay(SPORTTERY_RATE_URL.format(ids=chunk), timeout=15)
+        if not rdata:
+            continue
+        val = rdata.get("value") or {}
+        if isinstance(val, dict):
+            for mid, info in val.items():
+                if not isinstance(info, dict):
+                    continue
+                had = info.get("had") or info.get("HAD") or {}
+                h_s, d_s, a_s = parse_num(had.get("h", 0)), parse_num(had.get("d", 0)), parse_num(had.get("a", 0))
+                if h_s + d_s + a_s > 0 and mid in id_to_num:
+                    rate_map[id_to_num[mid]] = [round(h_s, 1), round(d_s, 1), round(a_s, 1)]
+    return rate_map, f"竞彩官方已拉取 {len(rate_map)} 场"
+
+
+def calc_jc_official_metrics(had: list | None, dist: list | None) -> dict | None:
+    """复刻 vipc.cn 算法：彩民支持率、误差(差异值)、庄家模拟盈亏%"""
+    if not had or not dist or len(dist) < 3:
+        return None
+    probs = norm_probs(had)
+    if not probs:
+        return None
+    diffs = [round(dist[i] - probs[i], 1) for i in range(3)]
+    pnls = [round(100.0 - dist[i] * had[i], 2) for i in range(3)]
+    return {"dist": dist, "probs": probs, "diffs": diffs, "pnls": pnls}
+
+
+def build_jc_dist_html(jc: dict) -> str:
+    m = jc.get("jc_official")
+    if not m:
+        return ""
+    d, df, pnls = m["dist"], m["diffs"], m["pnls"]
+    bar = f"""
+    <div style="display:flex;height:14px;border-radius:4px;overflow:hidden;margin:4px 0 6px;font-size:10px;color:#fff;font-weight:700;text-align:center;line-height:14px;">
+      <div style="width:{max(d[0],8)}%;background:#2563eb;">主 {d[0]:.0f}%</div>
+      <div style="width:{max(d[1],8)}%;background:#64748b;">平 {d[1]:.0f}%</div>
+      <div style="width:{max(d[2],8)}%;background:#e11d48;">客 {d[2]:.0f}%</div>
+    </div>"""
+    rows = []
+    for lbl, s, p, err, pnl in zip((f"主胜({jc['home']})", "平局", f"客胜({jc['away']})"), d, m["probs"], df, pnls):
+        err_c = "#dc2626" if err >= 5 else ("#16a34a" if err <= -5 else "#475569")
+        pnl_c = "#dc2626" if pnl < 0 else "#16a34a"
+        rows.append(f"""
+        <tr>
+          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{lbl}</td>
+          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:center;">{p:.1f}%</td>
+          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:700;color:#0f172a;">{s:.1f}%</td>
+          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:center;color:{err_c};font-weight:700;">{err:+.1f}%</td>
+          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:right;color:{pnl_c};font-weight:700;">{pnl:+.2f}%</td>
+        </tr>""")
+    return f"""
+    <div style="border:1px solid #bfdbfe;border-radius:8px;overflow:hidden;margin:8px 0;font-size:12px;">
+      <div style="background:#eff6ff;padding:5px 10px;font-weight:700;color:#1e40af;border-bottom:1px solid #bfdbfe;">
+        📊 竞彩官方选号分布 × 模拟盈亏 <span style="font-weight:400;color:#3b82f6;font-size:11px;">(同 VIPC.CN 官方源 · 盈亏为负=庄家赔付压力)</span>
+      </div>
+      <div style="padding:6px 10px 2px;background:#ffffff;">{bar}</div>
+      <table style="width:100%;border-collapse:collapse;font-size:12px;background:#ffffff;">
+        <tr style="background:#f8fafc;color:#475569;font-size:11.5px;">
+          <th style="padding:4px 6px;text-align:left;border-bottom:1px solid #e2e8f0;">方向</th>
+          <th style="padding:4px 6px;text-align:center;border-bottom:1px solid #e2e8f0;">隐含概率</th>
+          <th style="padding:4px 6px;text-align:center;border-bottom:1px solid #e2e8f0;">彩民支持率</th>
+          <th style="padding:4px 6px;text-align:center;border-bottom:1px solid #e2e8f0;">差异值</th>
+          <th style="padding:4px 6px;text-align:right;border-bottom:1px solid #e2e8f0;">庄家模拟盈亏</th>
+        </tr>
+        {''.join(rows)}
+      </table>
+    </div>"""
+
+
+# ================= QuickChart 图表：赔率走势折线图 + 资金分布圆盘图 =================
+def build_charts_html(jc: dict, history: list, pm: dict | None) -> str:
+    imgs = []
+    valid_hist = [h for h in history if h.get("had") and len(h["had"]) == 3][-10:]
+    if len(valid_hist) >= 2:
+        cfg_line = {
+            "type": "line",
+            "data": {
+                "labels": [h["t"] for h in valid_hist],
+                "datasets": [
+                    {"label": "主胜", "data": [h["had"][0] for h in valid_hist], "borderColor": "#2563eb", "fill": False, "tension": 0.25, "pointRadius": 2},
+                    {"label": "平局", "data": [h["had"][1] for h in valid_hist], "borderColor": "#64748b", "fill": False, "tension": 0.25, "pointRadius": 2},
+                    {"label": "客胜", "data": [h["had"][2] for h in valid_hist], "borderColor": "#e11d48", "fill": False, "tension": 0.25, "pointRadius": 2},
+                ],
+            },
+            "options": {
+                "plugins": {"title": {"display": True, "text": "竞彩赔率走势", "font": {"size": 11}}, "legend": {"labels": {"boxWidth": 10, "font": {"size": 10}}}},
+                "scales": {"x": {"ticks": {"font": {"size": 9}}}, "y": {"ticks": {"font": {"size": 9}}}},
+            },
+        }
+        url_line = "https://quickchart.io/chart?w=340&h=170&bkg=white&v=4&c=" + quote(json.dumps(cfg_line, ensure_ascii=False, separators=(",", ":")))
+        imgs.append(f"<td style='width:50%;padding:4px;text-align:center;vertical-align:top;'><img src='{url_line}' style='max-width:100%;border:1px solid #e2e8f0;border-radius:6px;' alt='赔率走势'/></td>")
+
+    donut_title, donut_vals = "", None
+    if jc.get("bf_arb") and jc["bf_arb"].get("sides"):
+        donut_title = f"必发资金分布 (£{jc['bf_arb']['total_vol']:,})"
+        donut_vals = [s["vol"] for s in jc["bf_arb"]["sides"]]
+    elif pm and pm.get("1x2"):
+        pm_hda = extract_pm_hda(jc, pm)
+        vols = [int(x["vol"]) if x else 0 for x in pm_hda]
+        if sum(vols) > 0:
+            donut_title = f"PM胜平负成交 (${sum(vols):,})"
+            donut_vals = vols
+
+    if donut_vals and sum(donut_vals) > 0:
+        cfg_pie = {
+            "type": "doughnut",
+            "data": {
+                "labels": ["主胜", "平局", "客胜"],
+                "datasets": [{"data": donut_vals, "backgroundColor": ["#2563eb", "#94a3b8", "#e11d48"]}],
+            },
+            "options": {
+                "plugins": {
+                    "title": {"display": True, "text": donut_title, "font": {"size": 11}},
+                    "legend": {"position": "right", "labels": {"boxWidth": 10, "font": {"size": 10}}},
+                }
+            },
+        }
+        url_pie = "https://quickchart.io/chart?w=340&h=170&bkg=white&v=4&c=" + quote(json.dumps(cfg_pie, ensure_ascii=False, separators=(",", ":")))
+        imgs.append(f"<td style='width:50%;padding:4px;text-align:center;vertical-align:top;'><img src='{url_pie}' style='max-width:100%;border:1px solid #e2e8f0;border-radius:6px;' alt='资金圆盘'/></td>")
+
+    if not imgs:
+        return ""
+    return f"<table style='width:100%;border-collapse:collapse;margin:6px 0;'><tr>{''.join(imgs)}</tr></table>"
+
+
+# ================= Arbworld Moneyway：必发全球资金流 =================
 def fetch_arbworld_moneyway() -> tuple[list, str]:
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -342,20 +513,14 @@ def fetch_arbworld_moneyway() -> tuple[list, str]:
         parts = match_part.split("—", 1)
         if len(parts) != 2:
             continue
-        sides = []
-        total_vol = 0
+        sides, total_vol = [], 0
         for odd_s, pct_s, vol_s in triples[:3]:
             v = int(vol_s.replace(",", ""))
             total_vol += v
             sides.append({"odd": float(odd_s), "pct": float(pct_s), "vol": v})
         if total_vol <= 0:
             continue
-        rows.append({
-            "left": parts[0].strip(),
-            "right": parts[1].strip(),
-            "total_vol": total_vol,
-            "sides": sides,
-        })
+        rows.append({"left": parts[0].strip(), "right": parts[1].strip(), "total_vol": total_vol, "sides": sides})
     return rows, f"Arbworld已拉取 {len(rows)} 场"
 
 
@@ -365,15 +530,13 @@ def match_arbworld_event(jc: dict, arb_rows: list) -> dict | None:
     if not h_en or not a_en or not arb_rows:
         return None
     for r in arb_rows:
-        rl = strip_accents(r["left"])
-        rr = strip_accents(r["right"])
+        rl, rr = strip_accents(r["left"]), strip_accents(r["right"])
         if h_en in rl and (a_en in rr or rr in a_en):
             return r
     return None
 
 
 def calc_arb_pnl(arb: dict | None) -> list[int] | None:
-    """根据 Arbworld 必发交易量与成交价计算各方向模拟盈亏"""
     if not arb or not arb.get("sides") or arb.get("total_vol", 0) <= 0:
         return None
     tot = arb["total_vol"]
@@ -392,29 +555,19 @@ def fmt_arbworld_html(arb: dict | None) -> str:
         pnl_parts.append(f"{lbl} <strong style='color:{pnl_c};'>{pnl:+,}</strong>")
     return (
         f"<strong style='color:#9a3412;'>总£{arb['total_vol']:,}</strong> &nbsp;|&nbsp; " + " &nbsp;|&nbsp; ".join(parts)
-        + f"<div style='margin-top:2px;font-size:11.5px;color:#475569;'>模拟盈亏(£)：{' &nbsp;|&nbsp; '.join(pnl_parts)}</div>"
+        + f"<div style='margin-top:2px;font-size:11.5px;color:#475569;'>必发模拟盈亏(£)：{' &nbsp;|&nbsp; '.join(pnl_parts)}</div>"
     )
 
 
 # ================= 500彩票网：通过国内中转抓必发成交 + 大单明细（带自动熔断） =================
-def fetch_500_betfair(
-    session: requests.Session,
-    fid: str,
-    debug_log: list | None = None,
-    cb_state: dict | None = None,
-) -> dict | None:
-    if not fid or not PROXY_500_URL:
+def fetch_500_betfair(session: requests.Session, fid: str, debug_log: list | None = None, cb_state: dict | None = None) -> dict | None:
+    if not fid or not PROXY_500_URL or (cb_state and cb_state.get("tripped")):
         return None
-    if cb_state and cb_state.get("tripped"):
-        return None
-
     target_url = f"https://odds.500.com/fenxi/touzhu-{fid}.shtml"
     sep = "&" if "?" in PROXY_500_URL else "?"
     req_url = f"{PROXY_500_URL}{sep}url={quote(target_url, safe='')}"
 
-    html = ""
-    last_status = None
-    last_err = ""
+    html, last_status, last_err = "", None, ""
     try:
         resp = session.get(req_url, timeout=12)
         last_status = resp.status_code
@@ -442,18 +595,11 @@ def fetch_500_betfair(
             cb_state["reason"] = "触发500人机验证，已自动熔断跳过"
         return None
 
-    res = {
-        "total_vol": 0, "sides": [], "euro_500": None,
-        "big_summary": {"主": [0, 0], "平": [0, 0], "客": [0, 0]},
-        "big_trades": [],
-    }
-
+    res = {"total_vol": 0, "sides": [], "euro_500": None, "big_summary": {"主": [0, 0], "平": [0, 0], "客": [0, 0]}, "big_trades": []}
     hd_m = re.search(r'<tr[^>]*class="odds-table-heading"[^>]*>.*?</tr>', html, re.S)
     if hd_m:
-        after = html[hd_m.end():hd_m.end() + 6500]
-        trs = re.findall(r'<tr[^>]*>(.*?)</tr>', after, re.S)
-        side_keys = ["主", "平", "客"]
-        eu_vals = []
+        trs = re.findall(r'<tr[^>]*>(.*?)</tr>', html[hd_m.end():hd_m.end() + 6500], re.S)
+        side_keys, eu_vals = ["主", "平", "客"], []
         for idx, tr in enumerate(trs[:3]):
             tds = [clean_html_text(x) for x in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
             if len(tds) >= 10:
@@ -462,47 +608,27 @@ def fetch_500_betfair(
                     eu_vals.append(round(eu_v, 2))
                 vol = int(parse_num(tds[6]))
                 res["total_vol"] += vol
-                res["sides"].append({
-                    "key": side_keys[idx],
-                    "name": tds[0],
-                    "prop": tds[4],
-                    "price": tds[5],
-                    "vol": vol,
-                    "pnl": tds[7],
-                    "hot": tds[9],
-                    "hot_num": parse_num(tds[9]),
-                })
+                res["sides"].append({"key": side_keys[idx], "name": tds[0], "prop": tds[4], "price": tds[5], "vol": vol, "pnl": tds[7], "hot": tds[9], "hot_num": parse_num(tds[9])})
         if len(eu_vals) == 3:
             res["euro_500"] = eu_vals
 
     det_m = re.search(r'id="touzhu-trade-details"(.*?)</table>', html, re.S)
     if det_m:
-        det_html = det_m.group(1)
-        for tr in re.findall(r'<tr[^>]*>(.*?)</tr>', det_html, re.S):
+        for tr in re.findall(r'<tr[^>]*>(.*?)</tr>', det_m.group(1), re.S):
             tds = [clean_html_text(x) for x in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
             if len(tds) == 5 and tds[0] in ("主", "平", "客") and tds[1] in ("买", "卖"):
                 amt = int(parse_num(tds[2]))
-                if amt <= 0:
-                    continue
-                if tds[1] == "买":
-                    res["big_summary"][tds[0]][0] += amt
-                else:
-                    res["big_summary"][tds[0]][1] += amt
-                t_short = tds[3][-5:] if len(tds[3]) >= 5 else tds[3]
-                res["big_trades"].append({
-                    "dir": tds[0], "side": tds[1], "vol": amt, "time": t_short, "prop": tds[4]
-                })
+                if amt > 0:
+                    res["big_summary"][tds[0]][0 if tds[1] == "买" else 1] += amt
+                    res["big_trades"].append({"dir": tds[0], "side": tds[1], "vol": amt, "time": tds[3][-5:], "prop": tds[4]})
 
     if res["total_vol"] <= 0 and not res["big_trades"] and not res["euro_500"]:
-        if debug_log is not None and len(debug_log) < 2:
-            debug_log.append(f"fid={fid} HTTP 200 len={len(html)} has_heading={bool(hd_m)} preview={clean_html_text(html[:200])!r}")
         if cb_state is not None and not hd_m:
             cb_state["fails"] = cb_state.get("fails", 0) + 1
             if cb_state["fails"] >= 2:
                 cb_state["tripped"] = True
                 cb_state["reason"] = "连续2场未解析到必发表格，已自动熔断"
         return None
-
     if cb_state is not None:
         cb_state["fails"] = 0
     res["big_trades"].sort(key=lambda x: x["vol"], reverse=True)
@@ -529,19 +655,13 @@ def build_betfair_500_html(bf500: dict | None) -> str:
           <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:center;color:{hot_c};font-weight:700;">{s['hot']}</td>
           <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:11.5px;">{bs_txt}</td>
         </tr>""")
-
     top_trades_html = ""
     if bf500["big_trades"]:
-        t_items = []
-        for t in bf500["big_trades"][:4]:
-            c = "#15803d" if t["side"] == "买" else "#b91c1c"
-            bg = "#dcfce7" if t["side"] == "买" else "#fee2e2"
-            t_items.append(
-                f"<span style='background:{bg};color:{c};font-weight:700;padding:1px 5px;border-radius:3px;'>{t['dir']}{t['side']} {t['vol']:,}</span>"
-                f"<span style='color:#64748b;font-size:11px;'>({t['time']})</span>"
-            )
+        t_items = [
+            f"<span style='background:{'#dcfce7' if t['side']=='买' else '#fee2e2'};color:{'#15803d' if t['side']=='买' else '#b91c1c'};font-weight:700;padding:1px 5px;border-radius:3px;'>{t['dir']}{t['side']} {t['vol']:,}</span><span style='color:#64748b;font-size:11px;'>({t['time']})</span>"
+            for t in bf500["big_trades"][:4]
+        ]
         top_trades_html = f"<div style='padding:5px 8px;background:#fff7ed;border-top:1px solid #fed7aa;font-size:11.5px;color:#7c2d12;line-height:1.7;'><strong>🔥 最大单笔：</strong>{' &nbsp;|&nbsp; '.join(t_items)}</div>"
-
     return f"""
     <div style="border:1px solid #fed7aa;border-radius:8px;overflow:hidden;margin:8px 0;font-size:12px;">
       <div style="background:#fff7ed;padding:5px 10px;font-weight:700;color:#9a3412;border-bottom:1px solid #fed7aa;">
@@ -563,14 +683,13 @@ def build_betfair_500_html(bf500: dict | None) -> str:
     </div>"""
 
 
-# ================= 三方印证分析（竞彩 × 欧亚 × PM） =================
+# ================= 三方印证分析（竞彩 × 欧亚 × PM，含柱状条 & OBI 能量条） =================
 def extract_pm_hda(jc: dict, pm: dict | None) -> list[dict | None]:
     if not pm or not pm.get("1x2"):
         return [None, None, None]
     h_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], ""))
     a_en = strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
-    res = [None, None, None]
-    unassigned = []
+    res, unassigned = [None, None, None], []
     for k, v in pm["1x2"].items():
         if k == "平局":
             res[1] = v
@@ -588,18 +707,29 @@ def extract_pm_hda(jc: dict, pm: dict | None) -> list[dict | None]:
     return res
 
 
+def _mini_bar(pct: float | None, color: str) -> str:
+    if pct is None:
+        return "-"
+    w = max(2, min(100, int(pct)))
+    return f"<div style='font-weight:700;color:{color};'>{pct:.1f}%</div><div style='background:#e2e8f0;height:4px;border-radius:2px;margin-top:2px;'><div style='width:{w}%;background:{color};height:4px;border-radius:2px;'></div></div>"
+
+
+def _obi_bar(obi: float) -> str:
+    w = max(4, min(100, int(abs(obi) * 100)))
+    c = "#16a34a" if obi >= 0 else "#dc2626"
+    align = "left" if obi >= 0 else "right"
+    return f"<span style='color:{c};font-size:11px;font-weight:700;'>OBI {obi:+.2f}</span><div style='background:#e2e8f0;height:4px;border-radius:2px;margin-top:2px;text-align:{align};'><div style='display:inline-block;width:{w}%;background:{c};height:4px;border-radius:2px;'></div></div>"
+
+
 def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
     jc_p = norm_probs(jc.get("had"))
     eu_p = norm_probs(jc.get("euro"))
     pm_hda = extract_pm_hda(jc, pm)
     pm_p = [x["prob"] if x else None for x in pm_hda]
-
-    has_eu = eu_p is not None
-    has_pm = any(pm_p)
+    has_eu, has_pm = eu_p is not None, any(pm_p)
 
     if not any([jc_p, has_eu, has_pm]):
         return "", {}
-
     if jc_p and not has_eu and not has_pm:
         compact_html = f"""
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px 10px;margin:8px 0;font-size:12px;color:#334155;">
@@ -612,31 +742,22 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
         return compact_html, {"jc_only_probs": jc_p, "verdict": "仅竞彩数据，暂缺欧赔与PM交叉印证"}
 
     labels = [f"主胜 ({jc['home']})", "平局", f"客胜 ({jc['away']})"]
-    rows_html = []
-    summary_rows = []
+    rows_html, summary_rows = [], []
     for i in range(3):
-        jp = f"<strong>{jc_p[i]:.1f}%</strong>" if jc_p else "-"
-        ep = f"<strong>{eu_p[i]:.1f}%</strong>" if eu_p else "-"
+        jp = _mini_bar(jc_p[i] if jc_p else None, "#0f172a")
+        ep = _mini_bar(eu_p[i] if eu_p else None, "#0369a1")
         if pm_hda[i]:
-            obi = pm_hda[i]["obi"]
-            obi_c = "#16a34a" if obi >= 0.1 else ("#dc2626" if obi <= -0.1 else "#64748b")
-            pp = f"<strong>{pm_p[i]:.1f}%</strong> <span style='color:{obi_c};font-size:11px;'>(OBI {obi:+.2f})</span>"
+            pp = f"<div style='font-weight:700;'>{pm_p[i]:.1f}%</div>{_obi_bar(pm_hda[i]['obi'])}"
         else:
             pp = "-"
         rows_html.append(f"""
         <tr>
           <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;color:#1e293b;">{labels[i]}</td>
-          <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;color:#0f172a;">{jp}</td>
-          <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;color:#0369a1;">{ep}</td>
-          <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;color:#0f172a;">{pp}</td>
+          <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">{jp}</td>
+          <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">{ep}</td>
+          <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">{pp}</td>
         </tr>""")
-        summary_rows.append({
-            "方向": labels[i],
-            "竞彩概率": jc_p[i] if jc_p else None,
-            "欧赔概率": eu_p[i] if eu_p else None,
-            "PM概率": pm_p[i],
-            "PM_OBI": pm_hda[i]["obi"] if pm_hda[i] else None,
-        })
+        summary_rows.append({"方向": labels[i], "竞彩概率": jc_p[i] if jc_p else None, "欧赔概率": eu_p[i] if eu_p else None, "PM概率": pm_p[i], "PM_OBI": pm_hda[i]["obi"] if pm_hda[i] else None})
 
     verdict = ""
     kv = jc.get("kelly_var")
@@ -675,7 +796,6 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
       </table>
       {f"<div style='padding:6px 10px;background:#f8fafc;color:#334155;line-height:1.5;font-size:12px;'>{verdict}</div>" if verdict else ""}
     </div>"""
-
     return html, {"table": summary_rows, "verdict": re.sub(r"<[^>]+>", "", verdict)}
 
 
@@ -684,17 +804,13 @@ def evaluate_signal_tags(jc: dict, init_d: dict, pm: dict | None, euro_flag: boo
     tags = []
     if euro_flag:
         tags.append("[稳-低赔防范]")
-
     fav_idx = min(range(3), key=lambda i: jc["had"][i]) if jc["had"] else None
-
     if fav_idx is not None and jc.get("kelly_var") and jc["kelly_var"][fav_idx] >= 0.15:
         tags.append("[冷-凯利分歧]")
-
     bf500 = jc.get("bf500")
     if fav_idx is not None and bf500 and bf500.get("total_vol", 0) >= 30000 and len(bf500.get("sides", [])) == 3:
         if bf500["sides"][fav_idx]["hot_num"] >= 40:
             tags.append("[冷-必发过热]")
-
     pm_top_obi = None
     if pm and pm.get("1x2") and pm.get("total_vol", 0) >= 2000:
         top_k = max(pm["1x2"], key=lambda k: pm["1x2"][k]["prob"])
@@ -702,7 +818,6 @@ def evaluate_signal_tags(jc: dict, init_d: dict, pm: dict | None, euro_flag: boo
         pm_top_obi = top_v["obi"]
         if top_v["prob"] >= 50.0 and top_v["obi"] <= -0.30:
             tags.append("[冷-PM卖压]")
-
     if fav_idx in (0, 2) and pm and pm.get("scores"):
         top_sc = max(pm["scores"].items(), key=lambda x: x[1]["vol"])
         if top_sc[1]["vol"] >= 300 and ":" in top_sc[0]:
@@ -712,12 +827,10 @@ def evaluate_signal_tags(jc: dict, init_d: dict, pm: dict | None, euro_flag: boo
                     tags.append("[冷-比分异动]")
             except Exception:
                 pass
-
     if fav_idx is not None and init_d.get("had"):
         drop = jc["had"][fav_idx] - init_d["had"][fav_idx]
         if drop <= -0.02 and (euro_flag or (pm_top_obi is not None and pm_top_obi >= 0.10)):
             tags.append("[稳-多维共振]")
-
     return tags
 
 
@@ -729,33 +842,25 @@ def upsert_records_csv(items: list, biz_date: str):
                 existing_rows = list(csv.DictReader(f))
         except Exception:
             existing_rows = []
-
     row_map = {(r["biz_date"], r["match_num"], r["home"], r["away"]): r for r in existing_rows}
-
     for it in items:
         jc, pm = it["jc"], it["pm"]
         rk = (biz_date, jc["match_num"], jc["home"], jc["away"])
         old = row_map.get(rk, {})
         if old.get("status") == "settled":
             continue
-
         pm_top_dir, pm_top_prob, pm_top_obi = "", "", ""
         if pm and pm.get("1x2"):
             tk = max(pm["1x2"], key=lambda k: pm["1x2"][k]["prob"])
-            pm_top_dir = tk
-            pm_top_prob = str(pm["1x2"][tk]["prob"])
-            pm_top_obi = str(pm["1x2"][tk]["obi"])
-
+            pm_top_dir, pm_top_prob, pm_top_obi = tk, str(pm["1x2"][tk]["prob"]), str(pm["1x2"][tk]["obi"])
         had = jc["had"] or ["", "", ""]
         euro = jc["euro"] or ["", "", ""]
-        asian_val = jc["asian"] or jc.get("ns_asian", "")
-
         row_map[rk] = {
             "biz_date": biz_date, "match_num": jc["match_num"], "league": jc["league"],
             "home": jc["home"], "away": jc["away"], "kickoff": jc["kickoff_str"],
             "had_h": had[0], "had_d": had[1], "had_a": had[2],
             "euro_h": euro[0], "euro_d": euro[1], "euro_a": euro[2],
-            "asian": asian_val,
+            "asian": jc["asian"] or jc.get("ns_asian", ""),
             "pm_vol": pm["total_vol"] if pm else 0,
             "pm_top_dir": pm_top_dir, "pm_top_prob": pm_top_prob, "pm_top_obi": pm_top_obi,
             "tags": "|".join(it["signal_tags"]),
@@ -763,7 +868,6 @@ def upsert_records_csv(items: list, biz_date: str):
             "favorite_hit": old.get("favorite_hit", ""), "upset_hit": old.get("upset_hit", ""),
             "status": "pending",
         }
-
     with open(RECORDS_FILE, "w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_FIELDS)
         writer.writeheader()
@@ -774,79 +878,51 @@ def upsert_records_csv(items: list, biz_date: str):
 def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict, str]:
     if not ODDS_API_KEY:
         return [], prev_cache, "未配置 ODDS_API_KEY"
-
-    now_ts = time.time()
-    window_hours = 12.0
-
-    due_sports = set()
-    for m in jc_matches:
-        sk = LEAGUE_TO_ODDS_API.get(m["league"])
-        k_ts = m.get("kickoff_ts")
-        if sk and k_ts and 0 < (k_ts - now_ts) <= window_hours * 3600:
-            due_sports.add(sk)
-
-    league_cache = dict(prev_cache.get("leagues", {}))
+    now_ts, window_hours = time.time(), 12.0
+    due_sports = {LEAGUE_TO_ODDS_API[m["league"]] for m in jc_matches if m["league"] in LEAGUE_TO_ODDS_API and m.get("kickoff_ts") and 0 < (m["kickoff_ts"] - now_ts) <= window_hours * 3600}
+    league_cache = {sk: v for sk, v in dict(prev_cache.get("leagues", {})).items() if (now_ts - v.get("ts", 0)) < 18 * 3600}
     remaining = prev_cache.get("remaining", "未知")
-    league_cache = {sk: v for sk, v in league_cache.items() if (now_ts - v.get("ts", 0)) < 18 * 3600}
-
     fetched_now = []
     for sk in sorted(due_sports):
         if sk in league_cache and (now_ts - league_cache[sk].get("ts", 0)) < ODDS_CACHE_HOURS * 3600:
             continue
-
         url = f"https://api.the-odds-api.com/v4/sports/{sk}/odds"
         resp = None
         for mk_try in ("h2h,spreads,h2h_lay", "h2h,spreads", "h2h"):
             try:
-                resp = requests.get(
-                    url,
-                    params={"apiKey": ODDS_API_KEY, "regions": "eu", "markets": mk_try, "oddsFormat": "decimal"},
-                    timeout=15,
-                )
+                resp = requests.get(url, params={"apiKey": ODDS_API_KEY, "regions": "eu", "markets": mk_try, "oddsFormat": "decimal"}, timeout=15)
                 if "x-requests-remaining" in resp.headers:
                     remaining = resp.headers["x-requests-remaining"]
                 if resp.status_code != 422:
                     break
             except Exception as e:
-                remaining = f"异常 {type(e).__name__}"
-                resp = None
+                remaining, resp = f"异常 {type(e).__name__}", None
                 break
-
         if not resp or resp.status_code != 200:
             if resp:
                 remaining = f"报错 HTTP {resp.status_code}"
             continue
-
         ev_list = []
         for ev in resp.json():
-            home_name, away_name = ev.get("home_team", ""), ev.get("away_team", "")
-            bookmakers = ev.get("bookmakers", [])
+            home_name, away_name, bookmakers = ev.get("home_team", ""), ev.get("away_team", ""), ev.get("bookmakers", [])
             if not bookmakers:
                 continue
-
-            h_list, d_list, a_list = [], [], []
-            pin_euro = None
-            bf_back, bf_lay = None, None
-
+            h_list, d_list, a_list, pin_euro, bf_back, bf_lay = [], [], [], None, None, None
             for bk in bookmakers:
                 bk_key = bk.get("key", "")
                 for mk in bk.get("markets", []):
                     mk_key = mk.get("key")
                     outs = {o["name"]: float(o["price"]) for o in mk.get("outcomes", [])}
                     if mk_key == "h2h" and home_name in outs and away_name in outs and "Draw" in outs:
-                        h_list.append(outs[home_name])
-                        d_list.append(outs["Draw"])
-                        a_list.append(outs[away_name])
+                        h_list.append(outs[home_name]); d_list.append(outs["Draw"]); a_list.append(outs[away_name])
                         if bk_key == "pinnacle":
                             pin_euro = [round(outs[home_name], 2), round(outs["Draw"], 2), round(outs[away_name], 2)]
                         elif bk_key == "betfair_ex_eu":
                             bf_back = [round(outs[home_name], 2), round(outs["Draw"], 2), round(outs[away_name], 2)]
                     elif mk_key == "h2h_lay" and bk_key == "betfair_ex_eu" and home_name in outs and away_name in outs and "Draw" in outs:
                         bf_lay = [round(outs[home_name], 2), round(outs["Draw"], 2), round(outs[away_name], 2)]
-
             euro_avg = [round(sum(h_list) / len(h_list), 2), round(sum(d_list) / len(d_list), 2), round(sum(a_list) / len(a_list), 2)] if h_list else None
             kelly_var = calc_kelly_variance(h_list, d_list, a_list)
-
             preferred_bks = ["pinnacle", "betfair_ex_eu", "1xbet", "unibet_eu", "marathonbet"]
             bk_sorted = sorted(bookmakers, key=lambda b: preferred_bks.index(b["key"]) if b["key"] in preferred_bks else 99)
             asian_info = ""
@@ -866,33 +942,16 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
                             break
                 if asian_info:
                     break
-
-            ev_list.append({
-                "home": home_name, "away": away_name,
-                "euro": euro_avg, "euro_pin": pin_euro,
-                "kelly_var": kelly_var, "bf_back": bf_back, "bf_lay": bf_lay,
-                "asian": asian_info,
-            })
-
+            ev_list.append({"home": home_name, "away": away_name, "euro": euro_avg, "euro_pin": pin_euro, "kelly_var": kelly_var, "bf_back": bf_back, "bf_lay": bf_lay, "asian": asian_info})
         league_cache[sk] = {"ts": now_ts, "events": ev_list}
         fetched_now.append(sk)
-
     all_events = [ev for v in league_cache.values() for ev in v.get("events", [])]
-    new_cache = {"leagues": league_cache, "remaining": remaining}
-
-    if not due_sports:
-        note = f"暂无12小时内开赛联赛（剩余额度：{remaining}）"
-    elif fetched_now:
-        note = f"本次点射 {len(fetched_now)} 个联赛（含欧亚+必发，剩余额度：{remaining}）"
-    else:
-        note = f"命中缓存 0 消耗（剩余额度：{remaining}）"
-
-    return all_events, new_cache, note
+    note = f"暂无12小时内开赛联赛（剩余额度：{remaining}）" if not due_sports else (f"本次点射 {len(fetched_now)} 个联赛（含欧亚+必发，剩余额度：{remaining}）" if fetched_now else f"命中缓存 0 消耗（剩余额度：{remaining}）")
+    return all_events, {"leagues": league_cache, "remaining": remaining}, note
 
 
 def match_odds_api_event(jc: dict, odds_events: list) -> dict:
-    h_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], ""))
-    a_en = strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
+    h_en, a_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], "")), strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
     if not h_en or not a_en:
         return {}
     for ev in odds_events:
@@ -935,8 +994,7 @@ def fetch_500_jqs(session: requests.Session) -> dict:
         return result
     for m in re.finditer(r'<tr[^>]*data-homesxname="([^"]+)"[^>]*>(.*?)</tr>', html, re.S):
         tr_tag, tr_body = m.group(0), m.group(2)
-        home = re.search(r'data-homesxname="([^"]*)"', tr_tag)
-        away = re.search(r'data-awaysxname="([^"]*)"', tr_tag)
+        home, away = re.search(r'data-homesxname="([^"]*)"', tr_tag), re.search(r'data-awaysxname="([^"]*)"', tr_tag)
         if not home or not away:
             continue
         key = f"{home.group(1).strip()}_{away.group(1).strip()}"
@@ -956,17 +1014,13 @@ def fetch_500_bf(session: requests.Session) -> dict:
         return result
     starts = [m.start() for m in re.finditer(r'<tr[^>]*data-homesxname="[^"]+"', html)]
     for i, st in enumerate(starts):
-        end = starts[i + 1] if i + 1 < len(starts) else min(st + 25000, len(html))
-        chunk = html[st:end]
-        home = re.search(r'data-homesxname="([^"]*)"', chunk)
-        away = re.search(r'data-awaysxname="([^"]*)"', chunk)
+        chunk = html[st:starts[i + 1] if i + 1 < len(starts) else min(st + 25000, len(html))]
+        home, away = re.search(r'data-homesxname="([^"]*)"', chunk), re.search(r'data-awaysxname="([^"]*)"', chunk)
         if not home or not away:
             continue
-        key = f"{home.group(1).strip()}_{away.group(1).strip()}"
-        scores = {}
+        key, scores = f"{home.group(1).strip()}_{away.group(1).strip()}", {}
         for tag in re.findall(r'<[^>]+data-sp="[\d.]+"[^>]*>', chunk):
-            v_m = re.search(r'data-value="(\d{2})"', tag)
-            sp_m = re.search(r'data-sp="([\d.]+)"', tag)
+            v_m, sp_m = re.search(r'data-value="(\d{2})"', tag), re.search(r'data-sp="([\d.]+)"', tag)
             if v_m and sp_m and v_m.group(1) in BF_CODE_MAP:
                 scores[BF_CODE_MAP[v_m.group(1)]] = float(sp_m.group(1))
         if not scores:
@@ -980,8 +1034,7 @@ def fetch_500_bf(session: requests.Session) -> dict:
 def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
     now_bj = datetime.now(BJ_TZ)
     biz_dt = now_bj - timedelta(hours=10)
-    target_wk = WEEKDAY_CN[biz_dt.weekday()]
-    biz_date = biz_dt.strftime("%Y-%m-%d")
+    target_wk, biz_date = WEEKDAY_CN[biz_dt.weekday()], biz_dt.strftime("%Y-%m-%d")
 
     session = requests.Session()
     html, err = fetch_html(session, JC_URLS["main"], retries=3)
@@ -1037,8 +1090,7 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
             if kickoff:
                 if kickoff <= now_bj:
                     continue
-                kickoff_ts = kickoff.timestamp()
-                kickoff_str = kickoff.strftime("%m-%d %H:%M")
+                kickoff_ts, kickoff_str = kickoff.timestamp(), kickoff.strftime("%m-%d %H:%M")
             else:
                 kickoff_str = match_time
         else:
@@ -1050,8 +1102,7 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
         had_odds, hhad_odds = None, None
         bet_rows = re.findall(r'<p[^>]*class="[^"]*betbtn-row[^"]*"[^>]*>(.*?)</p>', tr_body, re.S)
         if len(bet_rows) >= 2:
-            had_odds = extract_row_odds(bet_rows[0])
-            hhad_odds = extract_row_odds(bet_rows[1])
+            had_odds, hhad_odds = extract_row_odds(bet_rows[0]), extract_row_odds(bet_rows[1])
         else:
             all_sp = [float(x) for x in re.findall(r'data-sp="([\d.]+)"', tr_body)]
             if len(all_sp) >= 6:
@@ -1060,13 +1111,10 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
                 hhad_odds = all_sp[:3]
 
         key = f"{home}_{away}"
-        tz_nums = re.findall(r'class="[^"]*(?:tzbl|touzhu|rate)[^"]*"[^>]*>\s*(\d{1,3}(?:\.\d+)?%)', tr_body)
-        jc_dist = tz_nums[:3] if len(tz_nums) >= 3 else None
-
         today_matches.append({
             "key": key, "fid": fid, "match_num": match_num, "league": league,
             "home": home, "away": away, "kickoff_str": kickoff_str, "kickoff_ts": kickoff_ts,
-            "had": had_odds, "goal_line": goal_line, "hhad": hhad_odds, "jc_dist": jc_dist,
+            "had": had_odds, "goal_line": goal_line, "hhad": hhad_odds, "jc_official": None,
             "euro": None, "euro_pin": None, "kelly_var": None,
             "bf_back": None, "bf_lay": None, "bf500": None, "bf_arb": None, "asian": "",
             "ns_euro": "", "ns_asian": "", "asian_lean": {},
@@ -1086,19 +1134,11 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
 # ================= Polymarket 全玩法拉取 =================
 def fetch_polymarket_all_events(hours: int = 168) -> list:
     now_utc = datetime.now(timezone.utc)
-    end_min = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
-    end_max = (now_utc + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
-
+    end_min, end_max = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), (now_utc + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
     all_events = []
     for offset in (0, 200, 400):
-        params = {
-            "closed": "false", "tag_slug": "soccer",
-            "end_date_min": end_min, "end_date_max": end_max,
-            "limit": 200, "offset": offset,
-            "order": "volume", "ascending": "false",
-        }
         try:
-            resp = requests.get(GAMMA_EVENTS_URL, params=params, timeout=20)
+            resp = requests.get(GAMMA_EVENTS_URL, params={"closed": "false", "tag_slug": "soccer", "end_date_min": end_min, "end_date_max": end_max, "limit": 200, "offset": offset, "order": "volume", "ascending": "false"}, timeout=20)
             resp.raise_for_status()
             batch = resp.json()
             all_events.extend(batch)
@@ -1117,8 +1157,7 @@ def search_pm_fallback(h_en: str, a_en: str) -> list:
         resp = requests.get(GAMMA_SEARCH_URL, params={"q": f"{h_en} {a_en}", "limit_per_type": 15}, timeout=12)
         if resp.status_code != 200:
             return []
-        events = resp.json().get("events") or []
-        return [ev for ev in events if not ev.get("closed") and h_en in strip_accents(ev.get("title", "")) and a_en in strip_accents(ev.get("title", ""))]
+        return [ev for ev in (resp.json().get("events") or []) if not ev.get("closed") and h_en in strip_accents(ev.get("title", "")) and a_en in strip_accents(ev.get("title", ""))]
     except Exception:
         return []
 
@@ -1134,10 +1173,8 @@ def fetch_pm_sub_events_by_slug(existing_events: list) -> list:
                 continue
             try:
                 resp = requests.get(GAMMA_EVENTS_URL, params={"slug": target}, timeout=10)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    if isinstance(data, list):
-                        extra.extend(ev for ev in data if not ev.get("closed") and ev.get("markets"))
+                if resp.status_code == 200 and isinstance(resp.json(), list):
+                    extra.extend(ev for ev in resp.json() if not ev.get("closed") and ev.get("markets"))
             except Exception:
                 pass
     return extra
@@ -1151,31 +1188,24 @@ def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
         book = resp.json()
     except requests.RequestException:
         return {"bid_usd": 0.0, "obi": 0.0}
-
     bids = [(float(b["price"]), float(b["size"])) for b in book.get("bids", []) if float(b["size"]) > 0]
     asks = [(float(a["price"]), float(a["size"])) for a in book.get("asks", []) if float(a["size"]) > 0]
-    best_bid = max((p for p, _ in bids), default=None)
-    best_ask = min((p for p, _ in asks), default=None)
-
+    best_bid, best_ask = max((p for p, _ in bids), default=None), min((p for p, _ in asks), default=None)
     bid_usd = sum(p * s for p, s in bids if best_bid and p >= best_bid - depth_band)
     ask_usd = sum(p * s for p, s in asks if best_ask and p <= best_ask + depth_band)
     total = bid_usd + ask_usd
-    obi = (bid_usd - ask_usd) / total if total > 0 else 0.0
-    return {"bid_usd": round(bid_usd, 0), "obi": round(obi, 2)}
+    return {"bid_usd": round(bid_usd, 0), "obi": round((bid_usd - ask_usd) / total if total > 0 else 0.0, 2)}
 
 
 def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
-    h_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], ""))
-    a_en = strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
+    h_en, a_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], "")), strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
     if not h_en or not a_en:
         return None
-
     matched_raw = [ev for ev in pm_events if h_en in strip_accents(ev.get("title", "")) and a_en in strip_accents(ev.get("title", ""))]
     if len(matched_raw) < 3:
         matched_raw.extend(search_pm_fallback(h_en, a_en))
     if matched_raw:
         matched_raw.extend(fetch_pm_sub_events_by_slug(matched_raw))
-
     dedup = {}
     for ev in matched_raw:
         uid = str(ev.get("id") or ev.get("slug") or ev.get("title"))
@@ -1187,21 +1217,15 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
 
     result = {"total_vol": 0.0, "1x2": {}, "totals": {}, "spreads": {}, "scores": {}}
     for ev in matched:
-        ev_title_l = ev.get("title", "").lower()
-        markets = ev.get("markets", [])
+        ev_title_l, markets = ev.get("title", "").lower(), ev.get("markets", [])
         result["total_vol"] += sum(float(m.get("volume", 0) or 0) for m in markets)
-
         for m in markets:
             prices = json.loads(m["outcomePrices"]) if isinstance(m.get("outcomePrices"), str) else m.get("outcomePrices", [])
             tokens = json.loads(m["clobTokenIds"]) if isinstance(m.get("clobTokenIds"), str) else m.get("clobTokenIds", [])
             if not prices:
                 continue
-
-            raw_prob = round(float(prices[0]) * 100, 1)
-            vol = round(float(m.get("volume", 0) or 0), 0)
-            label = (m.get("groupItemTitle") or m.get("question") or "").strip()
-            q_text = (m.get("question") or label).strip()
-            smt = (m.get("sportsMarketType") or "").lower()
+            raw_prob, vol = round(float(prices[0]) * 100, 1), round(float(m.get("volume", 0) or 0), 0)
+            label, q_text, smt = (m.get("groupItemTitle") or m.get("question") or "").strip(), (m.get("question") or "").strip(), (m.get("sportsMarketType") or "").lower()
             combined_l = f"{ev_title_l} {label.lower()} {q_text.lower()}"
 
             sc_m = re.search(r"\b(\d+)\s*-\s*(\d+)\b", label)
@@ -1210,7 +1234,6 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
                     sc_name = f"{sc_m.group(1)}:{sc_m.group(2)}" if sc_m else ("其它比分" if "other" in label.lower() else label)
                     result["scores"][sc_name] = {"prob": raw_prob, "vol": vol}
                 continue
-
             if smt == "spreads" or any(k in combined_l for k in ["spread", "handicap"]) or re.search(r"\([+-]?\d+(?:\.\d+)?\)", label):
                 if vol > 0:
                     line_m = re.search(r"\(([+-]?\d+(?:\.\d+)?)\)", label)
@@ -1219,39 +1242,26 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
                         if short not in result["spreads"] or vol > result["spreads"][short]["vol"]:
                             result["spreads"][short] = {"prob": raw_prob, "vol": vol}
                 continue
-
             if (smt == "totals" or any(k in combined_l for k in ["o/u", "over/under", "total goals", "over ", "under "])) and not any(k in combined_l for k in ["corner", "card"]):
                 if vol > 0:
                     is_under = bool(re.search(r"\bunder\b", label.lower()))
                     over_prob = round(100.0 - raw_prob, 1) if is_under else raw_prob
                     under_prob = round(100.0 - over_prob, 1)
-
                     line_m = re.search(r"(\d+(?:\.\d+)?)", label)
                     line_val = line_m.group(1) if line_m else label
                     is_half = "半场 " if ("half" in label.lower() or "1st" in label.lower()) else ""
-                    clean_lbl = re.sub(r"(?i)will there be |goals scored.*|\?|over|under|o/u", "", label).strip()
-                    team_prefix = re.sub(r"[\d.\s+\-()]+", "", clean_lbl).strip()
-                    prefix_str = f"{is_half}{team_prefix} " if team_prefix and len(team_prefix) <= 20 else is_half
-                    tot_key = f"{prefix_str}{line_val}球"
-
+                    team_prefix = re.sub(r"[\d.\s+\-()]+", "", re.sub(r"(?i)will there be |goals scored.*|\?|over|under|o/u", "", label).strip()).strip()
+                    tot_key = f"{is_half}{team_prefix + ' ' if team_prefix and len(team_prefix) <= 20 else ''}{line_val}球"
                     if tot_key not in result["totals"] or vol > result["totals"][tot_key]["vol"]:
-                        result["totals"][tot_key] = {
-                            "over_prob": over_prob,
-                            "under_prob": under_prob,
-                            "prob": max(over_prob, under_prob),
-                            "vol": vol,
-                        }
+                        result["totals"][tot_key] = {"over_prob": over_prob, "under_prob": under_prob, "prob": max(over_prob, under_prob), "vol": vol}
                 continue
-
             if any(k in combined_l for k in ["halftime", "half-time", "1st half", "corner", "card", "both teams", "btts", "clean sheet", "more markets"]):
                 continue
-
             if len(result["1x2"]) < 3 and tokens:
                 name = "平局" if ("draw" in label.lower() or "tie" in label.lower()) else label
                 if name not in result["1x2"]:
                     ob = get_orderbook_strength(str(tokens[0]))
                     result["1x2"][name] = {"prob": raw_prob, "vol": vol, "bid": ob["bid_usd"], "obi": ob["obi"]}
-
     result["total_vol"] = round(result["total_vol"], 0)
     return result
 
@@ -1259,28 +1269,17 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
 # ================= 格式化与分析 =================
 def parse_total_sort_key(item: tuple) -> tuple:
     label, val = item
-    is_half = 1 if "半场" in label else 0
     m = re.search(r"(\d+(?:\.\d+)?)", label)
-    line_num = float(m.group(1)) if m else 99.0
-    return (is_half, line_num, -val.get("over_prob", val.get("prob", 0)))
+    return (1 if "半场" in label else 0, float(m.group(1)) if m else 99.0, -val.get("over_prob", val.get("prob", 0)))
 
 
 def fmt_dual_odds(cur: float, prev: float | None, init: float | None) -> str:
     tags = []
-    d_prev = (cur - prev) if prev is not None else 0.0
-    d_init = (cur - init) if init is not None else 0.0
-
+    d_prev, d_init = (cur - prev) if prev is not None else 0.0, (cur - init) if init is not None else 0.0
     if prev is not None and abs(d_prev) >= 0.005:
-        c = "#16a34a" if d_prev < 0 else "#dc2626"
-        a = "↓" if d_prev < 0 else "↑"
-        tags.append(f'<span style="color:{c};">上期{a}{abs(d_prev):.2f}</span>')
-
-    if init is not None and abs(d_init) >= 0.005:
-        if not tags or abs(d_init - d_prev) >= 0.005:
-            c = "#15803d" if d_init < 0 else "#b91c1c"
-            a = "↓" if d_init < 0 else "↑"
-            tags.append(f'<span style="color:{c};font-weight:600;">初{a}{abs(d_init):.2f}</span>')
-
+        tags.append(f'<span style="color:{"#16a34a" if d_prev < 0 else "#dc2626"};">上期{"↓" if d_prev < 0 else "↑"}{abs(d_prev):.2f}</span>')
+    if init is not None and abs(d_init) >= 0.005 and (not tags or abs(d_init - d_prev) >= 0.005):
+        tags.append(f'<span style="color:{"#15803d" if d_init < 0 else "#b91c1c"};font-weight:600;">初{"↓" if d_init < 0 else "↑"}{abs(d_init):.2f}</span>')
     return f"<strong>{cur:.2f}</strong>" if not tags else f'<strong>{cur:.2f}</strong><span style="font-size:11px;margin-left:1px;">({"|".join(tags)})</span>'
 
 
@@ -1289,56 +1288,38 @@ def fmt_num_diff(cur: float, prev: float | None, unit: str = "", precision: int 
     if prev is None or abs(cur - prev) < (0.01 if precision > 0 else 1):
         return base
     diff = cur - prev
-    color = "#16a34a" if diff > 0 else "#dc2626"
-    sign = "+" if diff > 0 else ""
-    d_str = f"{sign}{diff:,.{precision}f}{unit}" if precision > 0 else f"{sign}{diff:,.0f}{unit}"
-    return f'{base} <span style="color:{color};font-size:11px;">({d_str})</span>'
+    d_str = f"{'+' if diff > 0 else ''}{diff:,.{precision}f}{unit}" if precision > 0 else f"{'+' if diff > 0 else ''}{diff:,.0f}{unit}"
+    return f'{base} <span style="color:{"#16a34a" if diff > 0 else "#dc2626"};font-size:11px;">({d_str})</span>'
 
 
 def fmt_kelly_var_html(kv: list | None) -> str:
     if not kv:
         return ""
-    parts = []
-    for lbl, v in zip(("胜", "平", "负"), kv):
-        c = "#16a34a" if v <= 0.04 else ("#dc2626" if v >= 0.15 else "#334155")
-        parts.append(f"{lbl} <span style='color:{c};font-weight:700;'>{v:.2f}</span>")
+    parts = [f"{lbl} <span style='color:{'#16a34a' if v <= 0.04 else ('#dc2626' if v >= 0.15 else '#334155')};font-weight:700;'>{v:.2f}</span>" for lbl, v in zip(("胜", "平", "负"), kv)]
     return " &nbsp;|&nbsp; ".join(parts) + " <span style='color:#94a3b8;font-size:11px;'>(≤0.04统一 / ≥0.15分歧)</span>"
 
 
 def fmt_betfair_html(bf_back: list | None, bf_lay: list | None) -> str:
     if not bf_back and not bf_lay:
         return ""
-    parts = []
-    for i, lbl in enumerate(("主", "平", "客")):
-        b_s = f"{bf_back[i]:.2f}" if bf_back else "-"
-        l_s = f"{bf_lay[i]:.2f}" if bf_lay else "-"
-        parts.append(f"{lbl} <strong style='color:#0369a1;'>{b_s}</strong>/<span style='color:#dc2626;'>{l_s}</span>")
+    parts = [f"{lbl} <strong style='color:#0369a1;'>{f'{bf_back[i]:.2f}' if bf_back else '-'}</strong>/<span style='color:#dc2626;'>{f'{bf_lay[i]:.2f}' if bf_lay else '-'}</span>" for i, lbl in enumerate(("主", "平", "客"))]
     return " &nbsp;|&nbsp; ".join(parts) + " <span style='color:#94a3b8;font-size:11px;'>(买Back / 卖Lay)</span>"
 
 
 def calc_jc_euro_html(had: list | None, euro: list | None, euro_pin: list | None, prev_euro: list | None, init_euro: list | None) -> tuple[str, bool]:
     if not euro:
         return "", False
-    pe = prev_euro or [None, None, None]
-    ie = init_euro or [None, None, None]
-    euro_str = (
-        f"胜 {fmt_dual_odds(euro[0], pe[0], ie[0])} &nbsp;|&nbsp; "
-        f"平 {fmt_dual_odds(euro[1], pe[1], ie[1])} &nbsp;|&nbsp; "
-        f"负 {fmt_dual_odds(euro[2], pe[2], ie[2])}"
-    )
+    pe, ie = prev_euro or [None, None, None], init_euro or [None, None, None]
+    euro_str = f"胜 {fmt_dual_odds(euro[0], pe[0], ie[0])} &nbsp;|&nbsp; 平 {fmt_dual_odds(euro[1], pe[1], ie[1])} &nbsp;|&nbsp; 负 {fmt_dual_odds(euro[2], pe[2], ie[2])}"
     if euro_pin:
         euro_str += f" <span style='color:#64748b;font-size:11.5px;'>(平博 {euro_pin[0]:.2f}/{euro_pin[1]:.2f}/{euro_pin[2]:.2f})</span>"
-
     if not had:
         return euro_str, False
-
     jc_p, eu_p = norm_probs(had), norm_probs(euro)
-    labels = ["主胜", "平局", "客胜"]
     diffs = [jc_p[i] - eu_p[i] for i in range(3)]
     max_i = max(range(3), key=lambda i: diffs[i])
     if diffs[max_i] >= 2.0:
-        tag = f" <span style='background:#fef08a;color:#854d0e;font-weight:700;font-size:11px;padding:1px 5px;border-radius:3px;'>⚡ 低赔防范{labels[max_i]}(+{diffs[max_i]:.1f}%)</span>"
-        return euro_str + tag, True
+        return euro_str + f" <span style='background:#fef08a;color:#854d0e;font-weight:700;font-size:11px;padding:1px 5px;border-radius:3px;'>⚡ 低赔防范{['主胜','平局','客胜'][max_i]}(+{diffs[max_i]:.1f}%)</span>", True
     return euro_str, False
 
 
@@ -1348,39 +1329,28 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
         reasons.append("竞彩/欧赔明显背离")
     if jc.get("kelly_var") and any(v >= 0.15 for v in jc["kelly_var"]):
         reasons.append("欧赔凯利分歧偏高")
-    if jc["had"]:
-        labels = ["主胜", "平局", "客胜"]
-        base_had = init.get("had") or prev.get("had")
-        if base_had:
-            for i in range(3):
-                diff = jc["had"][i] - base_had[i]
-                if diff <= -0.02:
-                    reasons.append(f"胜平负{labels[i]}降水{abs(diff):.2f}")
-                elif diff >= 0.08:
-                    reasons.append(f"胜平负{labels[i]}大幅升水+{diff:.2f}")
-    if jc["hhad"]:
-        base_hhad = init.get("hhad") or prev.get("hhad")
-        if base_hhad:
-            for i, lbl in enumerate(["让胜", "让平", "让负"]):
-                diff = jc["hhad"][i] - base_hhad[i]
-                if diff <= -0.03:
-                    reasons.append(f"{lbl}降水{abs(diff):.2f}")
-    if pm:
-        prev_pm = prev.get("pm") or {}
-        vol_jump = pm["total_vol"] - (prev_pm.get("total_vol") or pm["total_vol"])
-        if vol_jump >= 1500:
-            reasons.append(f"PM成交激增+${vol_jump:,.0f}")
+    if jc["had"] and (base_had := init.get("had") or prev.get("had")):
+        for i, lbl in enumerate(("主胜", "平局", "客胜")):
+            diff = jc["had"][i] - base_had[i]
+            if diff <= -0.02:
+                reasons.append(f"胜平负{lbl}降水{abs(diff):.2f}")
+            elif diff >= 0.08:
+                reasons.append(f"胜平负{lbl}大幅升水+{diff:.2f}")
+    if jc["hhad"] and (base_hhad := init.get("hhad") or prev.get("hhad")):
+        for i, lbl in enumerate(("让胜", "让平", "让负")):
+            if (diff := jc["hhad"][i] - base_hhad[i]) <= -0.03:
+                reasons.append(f"{lbl}降水{abs(diff):.2f}")
+    if pm and (vol_jump := pm["total_vol"] - ((prev.get("pm") or {}).get("total_vol") or pm["total_vol"])) >= 1500:
+        reasons.append(f"PM成交激增+${vol_jump:,.0f}")
     return reasons
 
 
 def build_clear_rule_analysis(item: dict) -> str:
-    jc = item["jc"]
-    parts = []
+    jc, parts = item["jc"], []
     if jc["had"]:
         probs = norm_probs(jc["had"])
         labels = [f"主胜({jc['home']})", "平局", f"客胜({jc['away']})"]
-        top_i = max(range(3), key=lambda i: probs[i])
-        sec_i = sorted(range(3), key=lambda i: probs[i], reverse=True)[1]
+        top_i, sec_i = sorted(range(3), key=lambda i: probs[i], reverse=True)[:2]
         parts.append(f"【倾向】{labels[top_i]}（{probs[top_i]:.0f}%），防{labels[sec_i]}（{probs[sec_i]:.0f}%）")
     elif jc["hhad"]:
         parts.append(f"【倾向】深盘让({jc['goal_line']})重点看强队方向")
@@ -1394,38 +1364,27 @@ def build_clear_rule_analysis(item: dict) -> str:
 
 
 def discover_best_gemini_models() -> list[str]:
-    url = f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
     try:
-        resp = requests.get(url, timeout=15)
+        resp = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=15)
         if resp.status_code != 200:
             return ["gemini-2.5-pro", "gemini-2.5-flash"]
-        models = resp.json().get("models", [])
         pros, flashes = [], []
-        for m in models:
+        for m in resp.json().get("models", []):
             name = m.get("name", "").replace("models/", "")
-            methods = m.get("supportedGenerationMethods", [])
             nl = name.lower()
-            if not nl.startswith("gemini-") or "generateContent" not in methods:
+            if not nl.startswith("gemini-") or "generateContent" not in m.get("supportedGenerationMethods", []):
                 continue
             if any(x in nl for x in ["tts", "image", "audio", "vision", "embedding", "lyria", "robotics", "thinking"]):
                 continue
-            if "pro" in nl:
-                pros.append(name)
-            elif "flash" in nl:
-                flashes.append(name)
+            (pros if "pro" in nl else flashes).append(name) if ("pro" in nl or "flash" in nl) else None
 
         def sort_ver(name: str):
             nl = name.lower()
-            is_preview = 1 if ("preview" in nl or "exp" in nl) else 0
-            is_lite = 1 if "lite" in nl else 0
             ver_m = re.search(r"(\d+\.\d+)", nl)
-            ver = -float(ver_m.group(1)) if ver_m else 0.0
-            return (is_preview, ver, is_lite, name)
+            return (1 if ("preview" in nl or "exp" in nl) else 0, -float(ver_m.group(1)) if ver_m else 0.0, 1 if "lite" in nl else 0, name)
 
-        pros.sort(key=sort_ver)
-        flashes.sort(key=sort_ver)
-        candidates = pros[:2] + flashes[:5]
-        return candidates if candidates else ["gemini-2.5-pro", "gemini-2.5-flash"]
+        pros.sort(key=sort_ver); flashes.sort(key=sort_ver)
+        return (pros[:2] + flashes[:5]) or ["gemini-2.5-pro", "gemini-2.5-flash"]
     except Exception:
         return ["gemini-2.5-pro", "gemini-2.5-flash"]
 
@@ -1433,71 +1392,40 @@ def discover_best_gemini_models() -> list[str]:
 def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
     if not GEMINI_API_KEY or not items:
         return {}, "内置量化规则"
-
     brief_list = []
     for it in items[:15]:
         jc, pm = it["jc"], it["pm"]
         pm_sc = sorted(pm["scores"].items(), key=lambda x: x[1]["vol"], reverse=True)[:3] if (pm and pm["scores"]) else None
-        pm_sp = [
-            {"盘口": k, "成交": v["vol"], "支持率": f"{v['prob']}%"}
-            for k, v in sorted(pm["spreads"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:3]
-        ] if (pm and pm["spreads"]) else None
-        pm_tot = [
-            {"盘口": k, "大球支持率": f"{v.get('over_prob', v.get('prob'))}%", "小球支持率": f"{v.get('under_prob', round(100-v.get('prob',50),1))}%", "成交": v["vol"]}
-            for k, v in sorted(pm["totals"].items(), key=parse_total_sort_key)[:3]
-        ] if (pm and pm["totals"]) else None
+        pm_sp = [{"盘口": k, "成交": v["vol"], "支持率": f"{v['prob']}%"} for k, v in sorted(pm["spreads"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:3]] if (pm and pm["spreads"]) else None
+        pm_tot = [{"盘口": k, "大球支持率": f"{v.get('over_prob', v.get('prob'))}%", "小球支持率": f"{v.get('under_prob', round(100-v.get('prob',50),1))}%", "成交": v["vol"]} for k, v in sorted(pm["totals"].items(), key=parse_total_sort_key)[:3]] if (pm and pm["totals"]) else None
 
-        bf500 = jc.get("bf500")
-        bf500_brief = None
+        bf500, bf500_brief = jc.get("bf500"), None
         if bf500 and bf500.get("sides") and (bf500["total_vol"] > 0 or bf500["big_trades"]):
-            bf500_brief = {
-                "总成交港币": bf500["total_vol"],
-                "分布": [{s["key"]: f"比例{s['prop']}/量{s['vol']}/盈亏{s['pnl']}/冷热{s['hot']}"} for s in bf500["sides"]],
-                "大单买卖": bf500["big_summary"],
-                "最大单笔": bf500["big_trades"][:3],
-            }
+            bf500_brief = {"总成交港币": bf500["total_vol"], "分布": [{s["key"]: f"比例{s['prop']}/量{s['vol']}/盈亏{s['pnl']}/冷热{s['hot']}"} for s in bf500["sides"]], "大单买卖": bf500["big_summary"], "最大单笔": bf500["big_trades"][:3]}
 
-        bf_arb = jc.get("bf_arb")
-        bf_arb_brief = None
+        bf_arb, bf_arb_brief = jc.get("bf_arb"), None
         if bf_arb and bf_arb.get("sides"):
             pnls = calc_arb_pnl(bf_arb) or [0, 0, 0]
-            bf_arb_brief = {
-                "总成交英镑": bf_arb["total_vol"],
-                "主平客资金占比": {
-                    lbl: f"{s['pct']}% (£{s['vol']:,} @ {s['odd']})"
-                    for lbl, s in zip(("主", "平", "客"), bf_arb["sides"])
-                },
-                "模拟盈亏英镑": {"主": pnls[0], "平": pnls[1], "客": pnls[2]},
-            }
+            bf_arb_brief = {"总成交英镑": bf_arb["total_vol"], "主平客资金占比": {lbl: f"{s['pct']}% (£{s['vol']:,} @ {s['odd']})" for lbl, s in zip(("主", "平", "客"), bf_arb["sides"])}, "模拟盈亏英镑": {"主": pnls[0], "平": pnls[1], "客": pnls[2]}}
 
         brief_list.append({
-            "key": jc["key"],
-            "match": f"[{jc['match_num']}]{jc['league']} {jc['home']} vs {jc['away']}",
-            "had": jc["had"], "init_had": it["init"].get("had"),
-            "hhad": f"({jc['goal_line']}){jc['hhad']}",
-            "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"],
-            "kelly_variance": jc["kelly_var"],
-            "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"],
-            "betfair_moneyway": bf_arb_brief,
-            "betfair_500_volume": bf500_brief,
-            "asian_spread": jc["asian"] or None,
-            "asian_lean": jc.get("asian_lean") or None,
-            "jc_selection_dist": jc.get("jc_dist") or None,
-            "nowscore_euro": jc.get("ns_euro") or None,
-            "nowscore_asian": jc.get("ns_asian") or None,
-            "cross_validation": it["cross_data"],
-            "signal_tags": it["signal_tags"],
-            "bf_top3": [x[0] for x in it["bf_top"][:3]],
-            "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
+            "key": jc["key"], "match": f"[{jc['match_num']}]{jc['league']} {jc['home']} vs {jc['away']}",
+            "had": jc["had"], "init_had": it["init"].get("had"), "hhad": f"({jc['goal_line']}){jc['hhad']}",
+            "jc_official_dist_pnl": jc.get("jc_official"),
+            "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"], "kelly_variance": jc["kelly_var"],
+            "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "betfair_moneyway": bf_arb_brief, "betfair_500_volume": bf500_brief,
+            "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
+            "nowscore_euro": jc.get("ns_euro") or None, "nowscore_asian": jc.get("ns_asian") or None,
+            "cross_validation": it["cross_data"], "signal_tags": it["signal_tags"],
+            "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
         })
 
     prompt = (
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实JSON数据做分析：\n"
-        "【严禁编造约束】如果某场比赛的 euro_avg、kelly_variance、betfair_back、betfair_moneyway、betfair_500_volume、asian_spread、asian_lean、jc_selection_dist、nowscore_euro、nowscore_asian 或 pm_* 字段为 null/空，"
-        "严禁编造或提及任何不存在的数据，只能客观基于实际存在的数据进行分析！\n"
+        "【严禁编造约束】如果某场比赛的字段为 null/空，严禁编造或提及不存在的数据，只能客观基于实际存在的数据进行分析！\n"
         "为每场输出1段专业、果断的中文分析（90~130字），必须严格包含：\n"
         "【倾向】明确赛果方向（有亚指/大小球数据时一并给出上下盘倾向）；\n"
-        "【多维印证】结合实际存在的维度（竞彩/选号分布/亚指上下盘倾向 asian_lean/必发买卖与模拟盈亏 betfair_moneyway/500大单/PM）交叉印证；若亚指倾向与必发资金/模拟盈亏同向则强化信心，若背离则重点提示防冷或博下盘；\n"
+        "【多维印证】结合实际存在的维度（竞彩官方选号分布与庄家模拟盈亏 jc_official_dist_pnl/亚指上下盘倾向 asian_lean/必发买卖与模拟盈亏/PM）交叉印证；若散户支持率过高且庄家盈亏为负、或亚指与必发背离，重点提示防冷；\n"
         "【防冷/比分】给出1-2个参考比分。\n"
         "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
@@ -1508,59 +1436,46 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
         for attempt in range(2):
             try:
-                resp = requests.post(
-                    url,
-                    json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}},
-                    timeout=75,
-                )
+                resp = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}}, timeout=75)
                 if resp.status_code == 200:
-                    text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-                    text = re.sub(r"^```json\s*|\s*```$", "", text.strip())
+                    text = re.sub(r"^```json\s*|\s*```$", "", resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip())
                     return json.loads(text), f"{model_name} 智能体实时分析"
                 last_err = f"{model_name} HTTP {resp.status_code}"
                 if resp.status_code in (429, 503) and attempt == 0:
-                    time.sleep(2)
-                    continue
+                    time.sleep(2); continue
                 break
             except Exception as e:
-                last_err = f"{model_name} {type(e).__name__}"
-                break
-
+                last_err = f"{model_name} {type(e).__name__}"; break
     return {}, f"Gemini 暂不可用({last_err})，已使用结构化规则分析"
 
 
 # ================= 主流程 =================
 def main():
-    now_str = datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M")
+    now_bj = datetime.now(BJ_TZ)
+    now_str, now_hm = now_bj.strftime("%Y-%m-%d %H:%M"), now_bj.strftime("%H:%M")
     prev_snap = load_snapshot()
-    prev_time = prev_snap.get("_updated_at", "首次运行")
-    prev_matches = prev_snap.get("matches", {})
-    prev_odds_cache = prev_snap.get("_odds_cache", {})
+    prev_time, prev_matches, prev_odds_cache = prev_snap.get("_updated_at", "首次运行"), prev_snap.get("matches", {}), prev_snap.get("_odds_cache", {})
 
     jc_matches, target_wk, biz_date, jc_err, session_500 = fetch_jc_today()
     odds_events, new_odds_cache, odds_note = fetch_odds_api_smart(jc_matches, prev_odds_cache) if jc_matches else ([], prev_odds_cache, "")
     pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
     arb_rows, arb_note = fetch_arbworld_moneyway() if jc_matches else ([], "未拉取")
+    jc_rate_map, jc_rate_note = fetch_sporttery_support_rates() if jc_matches else ({}, "未拉取")
 
-    nowscore_rows = []
-    ns_note = "未拉取"
+    nowscore_rows, ns_note = [], "未拉取"
     if jc_matches:
         try:
             nowscore_rows = fetch_nowscore_odds_summary()
             ns_note = f"捷报已拉取 {len(nowscore_rows)} 场"
         except Exception as e:
-            print(f"捷报数据拉取失败: {e}")
             ns_note = f"捷报拉取异常({type(e).__name__})"
 
-    items = []
-    new_matches_snap = dict(prev_matches)
-    missing_teams = set()
-    bf500_debug = []
+    items, new_matches_snap, missing_teams, bf500_debug = [], dict(prev_matches), set(), []
     bf500_cb = {"tripped": False, "fails": 0, "reason": ""}
 
     for jc in jc_matches:
         key = jc["key"]
-        init_d, prev_d, init_time = get_dual_history(prev_matches, key)
+        init_d, prev_d, init_time, hist_pts = get_dual_history(prev_matches, key)
 
         if jc["home"] not in TEAM_NAME_MAP:
             missing_teams.add(jc["home"])
@@ -1568,18 +1483,14 @@ def main():
             missing_teams.add(jc["away"])
 
         ev_o = match_odds_api_event(jc, odds_events)
-        jc["euro"] = ev_o.get("euro")
-        jc["euro_pin"] = ev_o.get("euro_pin")
-        jc["kelly_var"] = ev_o.get("kelly_var")
-        jc["bf_back"] = ev_o.get("bf_back")
-        jc["bf_lay"] = ev_o.get("bf_lay")
-        jc["asian"] = ev_o.get("asian", "")
-
+        jc["euro"], jc["euro_pin"], jc["kelly_var"] = ev_o.get("euro"), ev_o.get("euro_pin"), ev_o.get("kelly_var")
+        jc["bf_back"], jc["bf_lay"], jc["asian"] = ev_o.get("bf_back"), ev_o.get("bf_lay"), ev_o.get("asian", "")
         jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
 
+        jc["jc_official"] = calc_jc_official_metrics(jc["had"], jc_rate_map.get(jc["match_num"]))
+
         ns = match_nowscore_odds(jc["home"], jc["away"], nowscore_rows)
-        jc["ns_euro"] = ns["euro_text"]
-        jc["ns_asian"] = ns["asian_text"]
+        jc["ns_euro"], jc["ns_asian"] = ns["euro_text"], ns["asian_text"]
         jc["asian_lean"] = analyze_asian_lean(jc["ns_asian"], jc["asian"])
 
         if jc.get("fid") and PROXY_500_URL and not bf500_cb["tripped"]:
@@ -1594,40 +1505,37 @@ def main():
         pm_data = match_all_pm_events(jc, pm_events)
         cross_html, cross_data = build_cross_validation(jc, pm_data)
 
-        cur_state = {
-            "had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"],
-            "asian": jc["asian"], "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"],
-            "jqs": jc["jqs"], "bf": jc["bf"], "pm": pm_data,
-        }
+        if jc["had"]:
+            if not hist_pts or hist_pts[-1].get("t") != now_hm:
+                hist_pts.append({"t": now_hm, "had": jc["had"]})
+                hist_pts = hist_pts[-12:]
+
+        cur_state = {"had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"], "asian": jc["asian"], "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"], "jqs": jc["jqs"], "bf": jc["bf"], "pm": pm_data}
         if not init_d:
             init_d, init_time = cur_state, now_str
         elif not init_d.get("euro") and jc["euro"]:
-            init_d = dict(init_d)
-            init_d["euro"] = jc["euro"]
+            init_d = dict(init_d); init_d["euro"] = jc["euro"]
 
         anomalies = detect_anomalies(jc, init_d, prev_d, pm_data, euro_flag)
         signal_tags = evaluate_signal_tags(jc, init_d, pm_data, euro_flag)
         bf_top = sorted(jc["bf"].items(), key=lambda x: x[1])[:5]
 
         items.append({
-            "jc": jc, "init": init_d, "prev": prev_d, "init_time": init_time,
+            "jc": jc, "init": init_d, "prev": prev_d, "init_time": init_time, "history": hist_pts,
             "pm": pm_data, "euro_html": euro_html, "cross_html": cross_html,
+            "jc_dist_html": build_jc_dist_html(jc),
+            "charts_html": build_charts_html(jc, hist_pts, pm_data),
             "bf500_html": build_betfair_500_html(jc["bf500"]),
-            "cross_data": cross_data, "anomalies": anomalies,
-            "signal_tags": signal_tags, "bf_top": bf_top,
+            "cross_data": cross_data, "anomalies": anomalies, "signal_tags": signal_tags, "bf_top": bf_top,
         })
-        new_matches_snap[key] = {"init": init_d, "prev": cur_state, "init_time": init_time}
+        new_matches_snap[key] = {"init": init_d, "prev": cur_state, "init_time": init_time, "history": hist_pts}
 
     if missing_teams:
         print(f"[队名缺失] 未收录到 TEAM_NAME_MAP: {sorted(missing_teams)}")
     if bf500_debug:
         print(f"[500必发诊断] {' | '.join(bf500_debug)}")
-    if bf500_cb["tripped"]:
-        print(f"[500必发熔断] {bf500_cb['reason']}")
-
     if len(new_matches_snap) > 120:
-        keep_keys = list(new_matches_snap.keys())[-120:]
-        new_matches_snap = {k: new_matches_snap[k] for k in keep_keys}
+        new_matches_snap = {k: new_matches_snap[k] for k in list(new_matches_snap.keys())[-120:]}
 
     save_snapshot({"_updated_at": now_str, "_odds_cache": new_odds_cache, "matches": new_matches_snap})
     if items:
@@ -1639,54 +1547,24 @@ def main():
     anomaly_cnt = sum(1 for x in items if x["anomalies"])
     euro_cnt = sum(1 for x in items if x["jc"]["euro"] or x["jc"]["asian"] or x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
     ns_matched_cnt = sum(1 for x in items if x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
-    bf500_cnt = sum(1 for x in items if x["bf500_html"])
-    arb_matched_cnt = sum(1 for x in items if x["jc"].get("bf_arb"))
+    bf500_cnt, arb_matched_cnt = sum(1 for x in items if x["bf500_html"]), sum(1 for x in items if x["jc"].get("bf_arb"))
     bf_any_cnt = sum(1 for x in items if x["bf500_html"] or x["jc"].get("bf_arb"))
+    jc_off_cnt = sum(1 for x in items if x["jc"].get("jc_official"))
 
     def kv_row(label: str, val_html: str) -> str:
-        return (
-            f"<tr>"
-            f"<td style='padding:4px 8px;width:82px;color:#475569;font-weight:600;vertical-align:top;white-space:nowrap;border-bottom:1px solid #e2e8f0;'>{label}</td>"
-            f"<td style='padding:4px 8px;color:#0f172a;border-bottom:1px solid #e2e8f0;'>{val_html}</td>"
-            f"</tr>"
-        )
+        return f"<tr><td style='padding:4px 8px;width:82px;color:#475569;font-weight:600;vertical-align:top;white-space:nowrap;border-bottom:1px solid #e2e8f0;'>{label}</td><td style='padding:4px 8px;color:#0f172a;border-bottom:1px solid #e2e8f0;'>{val_html}</td></tr>"
 
     for it in items:
         jc, init_d, prev_d, pm = it["jc"], it["init"], it["prev"], it["pm"]
         p_had, i_had = prev_d.get("had") or [None, None, None], init_d.get("had") or [None, None, None]
         p_hhad, i_hhad = prev_d.get("hhad") or [None, None, None], init_d.get("hhad") or [None, None, None]
 
-        had_html = (
-            f"胜 {fmt_dual_odds(jc['had'][0], p_had[0], i_had[0])} &nbsp;|&nbsp; "
-            f"平 {fmt_dual_odds(jc['had'][1], p_had[1], i_had[1])} &nbsp;|&nbsp; "
-            f"负 {fmt_dual_odds(jc['had'][2], p_had[2], i_had[2])}"
-            if jc["had"] else "<span style='color:#94a3b8;'>未开售</span>"
-        )
-        gl_txt = jc["goal_line"] or "让"
-        hhad_html = (
-            f"<span style='color:#1d4ed8;font-weight:600;'>({gl_txt})</span> "
-            f"胜 {fmt_dual_odds(jc['hhad'][0], p_hhad[0], i_hhad[0])} &nbsp;|&nbsp; "
-            f"平 {fmt_dual_odds(jc['hhad'][1], p_hhad[1], i_hhad[1])} &nbsp;|&nbsp; "
-            f"负 {fmt_dual_odds(jc['hhad'][2], p_hhad[2], i_hhad[2])}"
-            if jc["hhad"] else "<span style='color:#94a3b8;'>未开售</span>"
-        )
+        had_html = f"胜 {fmt_dual_odds(jc['had'][0], p_had[0], i_had[0])} &nbsp;|&nbsp; 平 {fmt_dual_odds(jc['had'][1], p_had[1], i_had[1])} &nbsp;|&nbsp; 负 {fmt_dual_odds(jc['had'][2], p_had[2], i_had[2])}" if jc["had"] else "<span style='color:#94a3b8;'>未开售</span>"
+        hhad_html = f"<span style='color:#1d4ed8;font-weight:600;'>({jc['goal_line'] or '让'})</span> 胜 {fmt_dual_odds(jc['hhad'][0], p_hhad[0], i_hhad[0])} &nbsp;|&nbsp; 平 {fmt_dual_odds(jc['hhad'][1], p_hhad[1], i_hhad[1])} &nbsp;|&nbsp; 负 {fmt_dual_odds(jc['hhad'][2], p_hhad[2], i_hhad[2])}" if jc["hhad"] else "<span style='color:#94a3b8;'>未开售</span>"
+        jqs_str = " &nbsp;|&nbsp; ".join(f"{k}:{fmt_dual_odds(v, (prev_d.get('jqs') or {}).get(k), (init_d.get('jqs') or {}).get(k))}" for k, v in sorted(jc["jqs"].items(), key=lambda x: x[1])[:4]) if jc["jqs"] else "<span style='color:#94a3b8;'>暂未获取</span>"
+        bf_str = " &nbsp;|&nbsp; ".join(f"{k}:{fmt_dual_odds(v, (prev_d.get('bf') or {}).get(k), (init_d.get('bf') or {}).get(k))}" for k, v in it["bf_top"][:5]) if it["bf_top"] else "<span style='color:#94a3b8;'>暂未获取</span>"
 
-        jqs_str = " &nbsp;|&nbsp; ".join(
-            f"{k}:{fmt_dual_odds(v, (prev_d.get('jqs') or {}).get(k), (init_d.get('jqs') or {}).get(k))}"
-            for k, v in sorted(jc["jqs"].items(), key=lambda x: x[1])[:4]
-        ) if jc["jqs"] else "<span style='color:#94a3b8;'>暂未获取</span>"
-
-        bf_str = " &nbsp;|&nbsp; ".join(
-            f"{k}:{fmt_dual_odds(v, (prev_d.get('bf') or {}).get(k), (init_d.get('bf') or {}).get(k))}"
-            for k, v in it["bf_top"][:5]
-        ) if it["bf_top"] else "<span style='color:#94a3b8;'>暂未获取</span>"
-
-        odds_rows = [
-            kv_row("竞彩胜平负", had_html),
-            kv_row("竞彩让球", hhad_html),
-        ]
-        if jc.get("jc_dist"):
-            odds_rows.append(kv_row("竞彩选号", f"主 <strong>{jc['jc_dist'][0]}</strong> &nbsp;|&nbsp; 平 <strong>{jc['jc_dist'][1]}</strong> &nbsp;|&nbsp; 客 <strong>{jc['jc_dist'][2]}</strong>"))
+        odds_rows = [kv_row("竞彩胜平负", had_html), kv_row("竞彩让球", hhad_html)]
         if it["euro_html"]:
             odds_rows.append(kv_row("平均欧赔", f"<span style='color:#0369a1;'>{it['euro_html']}</span>"))
         if jc["ns_euro"]:
@@ -1708,12 +1586,10 @@ def main():
         odds_rows.append(kv_row("热门总进球", jqs_str))
         odds_rows.append(kv_row("比分Top5", bf_str))
 
-        badges = []
-        for tg in it["signal_tags"]:
-            if tg.startswith("[冷"):
-                badges.append(f'<span style="background:#fef2f2;color:#dc2626;border:1px solid #fca5a5;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">🚨 {tg}</span>')
-            else:
-                badges.append(f'<span style="background:#ecfdf5;color:#059669;border:1px solid #6ee7b7;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">✅ {tg}</span>')
+        badges = [
+            f'<span style="background:{"#fef2f2" if tg.startswith("[冷") else "#ecfdf5"};color:{"#dc2626" if tg.startswith("[冷") else "#059669"};border:1px solid {"#fca5a5" if tg.startswith("[冷") else "#6ee7b7"};font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">{"🚨" if tg.startswith("[冷") else "✅"} {tg}</span>'
+            for tg in it["signal_tags"]
+        ]
         if jc["ns_euro"] or jc["ns_asian"]:
             badges.append('<span style="background:#ccfbf1;color:#0f766e;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">捷报</span>')
         if it["bf500_html"] or jc.get("bf_arb"):
@@ -1725,102 +1601,34 @@ def main():
         if jc.get("fid"):
             fid = jc["fid"]
             btn_s = "display:inline-block;text-decoration:none;font-size:11px;font-weight:600;padding:1px 7px;border-radius:4px;margin-right:4px;"
-            quick_links = (
-                f"<span style='margin-left:4px;'>"
-                f"<a href='https://odds.500.com/fenxi/touzhu-{fid}.shtml' target='_blank' style='{btn_s}background:#ffedd5;color:#c2410c;border:1px solid #fdba74;'>📊 500必发</a>"
-                f"<a href='https://odds.500.com/fenxi/ouzhi-{fid}.shtml' target='_blank' style='{btn_s}background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;'>📈 500欧赔</a>"
-                f"<a href='https://odds.500.com/fenxi/yazhi-{fid}.shtml' target='_blank' style='{btn_s}background:#f3e8ff;color:#7e22ce;border:1px solid #d8b4fe;'>⚖️ 500亚指</a>"
-                f"</span>"
-            )
+            quick_links = f"<span style='margin-left:4px;'><a href='https://odds.500.com/fenxi/touzhu-{fid}.shtml' target='_blank' style='{btn_s}background:#ffedd5;color:#c2410c;border:1px solid #fdba74;'>📊 500必发</a><a href='https://odds.500.com/fenxi/ouzhi-{fid}.shtml' target='_blank' style='{btn_s}background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;'>📈 500欧赔</a><a href='https://odds.500.com/fenxi/yazhi-{fid}.shtml' target='_blank' style='{btn_s}background:#f3e8ff;color:#7e22ce;border:1px solid #d8b4fe;'>⚖️ 500亚指</a></span>"
 
+        pm_html = ""
         if pm:
             prev_pm = prev_d.get("pm") or {}
-            pm_parts = [
-                f"<div style='font-size:12px;color:#334155;margin:10px 0 5px;font-weight:700;'>💎 Polymarket 全玩法资金面 <span style='font-weight:400;color:#64748b;'>(总成交：${fmt_num_diff(pm['total_vol'], prev_pm.get('total_vol'), '', 0)})</span></div>"
-            ]
-
+            pm_parts = [f"<div style='font-size:12px;color:#334155;margin:10px 0 5px;font-weight:700;'>💎 Polymarket 全玩法资金面 <span style='font-weight:400;color:#64748b;'>(总成交：${fmt_num_diff(pm['total_vol'], prev_pm.get('total_vol'), '', 0)})</span></div>"]
             if pm["spreads"]:
                 prev_sp = prev_pm.get("spreads", {})
-                active_sp = sorted(
-                    [(k, v) for k, v in pm["spreads"].items() if v.get("vol", 0) > 0],
-                    key=lambda x: (x[1]["vol"], x[1]["prob"]),
-                    reverse=True,
-                )[:4]
+                active_sp = sorted([(k, v) for k, v in pm["spreads"].items() if v.get("vol", 0) > 0], key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:4]
                 if active_sp:
-                    sp_lines = []
-                    for k, v in active_sp:
-                        p_prob = prev_sp.get(k, {}).get("prob") if isinstance(prev_sp.get(k), dict) else None
-                        sp_lines.append(
-                            f"<div>• <strong>{k}</strong>：成交 <strong>${v['vol']:,.0f}</strong> &nbsp;|&nbsp; 支持率 {fmt_num_diff(v['prob'], p_prob, '%', 1)}</div>"
-                        )
-                    pm_parts.append(f"""
-                    <div style="background:#f5f3ff;border-left:3px solid #7c3aed;padding:6px 10px;margin:6px 0;border-radius:4px;font-size:12px;line-height:1.65;color:#3b0764;">
-                      <div style="font-weight:700;color:#6d28d9;margin-bottom:2px;">📌 有效让球盘（有交易 · ≤{MAX_SPREAD_LINE:g}球）</div>
-                      {''.join(sp_lines)}
-                    </div>""")
-
+                    sp_lines = [f"<div>• <strong>{k}</strong>：成交 <strong>${v['vol']:,.0f}</strong> &nbsp;|&nbsp; 支持率 {fmt_num_diff(v['prob'], prev_sp.get(k, {}).get('prob') if isinstance(prev_sp.get(k), dict) else None, '%', 1)}</div>" for k, v in active_sp]
+                    pm_parts.append(f"<div style='background:#f5f3ff;border-left:3px solid #7c3aed;padding:6px 10px;margin:6px 0;border-radius:4px;font-size:12px;line-height:1.65;color:#3b0764;'><div style='font-weight:700;color:#6d28d9;margin-bottom:2px;'>📌 有效让球盘（有交易 · ≤{MAX_SPREAD_LINE:g}球）</div>{''.join(sp_lines)}</div>")
             if pm["1x2"]:
                 prev_1x2 = prev_pm.get("1x2", {})
-                rows = []
-                for d_name, d_val in pm["1x2"].items():
-                    pd = prev_1x2.get(d_name, {})
-                    obi_color = "#16a34a" if d_val["obi"] >= 0.1 else ("#dc2626" if d_val["obi"] <= -0.1 else "#64748b")
-                    rows.append(f"""
-                    <tr>
-                      <td style="padding:4px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;">{d_name}</td>
-                      <td style="padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">{fmt_num_diff(d_val['prob'], pd.get('prob'), '%', 1)}</td>
-                      <td style="padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${fmt_num_diff(d_val['vol'], pd.get('vol'), '', 0)}</td>
-                      <td style="padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${fmt_num_diff(d_val['bid'], pd.get('bid'), '', 0)}</td>
-                      <td style="padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;color:{obi_color};font-weight:700;">{fmt_num_diff(d_val['obi'], pd.get('obi'), '', 2)}</td>
-                    </tr>""")
-                pm_parts.append(f"""
-                <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;border:1px solid #e2e8f0;">
-                  <tr style="background:#f8fafc;color:#475569;font-size:11.5px;">
-                    <th style="padding:4px 8px;text-align:left;border-bottom:1px solid #e2e8f0;">胜平负方向</th>
-                    <th style="padding:4px 8px;text-align:center;border-bottom:1px solid #e2e8f0;">支持率</th>
-                    <th style="padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;">成交额</th>
-                    <th style="padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;">买盘深度</th>
-                    <th style="padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;">OBI</th>
-                  </tr>
-                  {''.join(rows)}
-                </table>""")
-
+                rows = [f"<tr><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;'>{dn}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:center;'>{fmt_num_diff(dv['prob'], prev_1x2.get(dn, {}).get('prob'), '%', 1)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['vol'], prev_1x2.get(dn, {}).get('vol'), '', 0)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['bid'], prev_1x2.get(dn, {}).get('bid'), '', 0)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;color:{'#16a34a' if dv['obi']>=0.1 else ('#dc2626' if dv['obi']<=-0.1 else '#64748b')};font-weight:700;'>{fmt_num_diff(dv['obi'], prev_1x2.get(dn, {}).get('obi'), '', 2)}</td></tr>" for dn, dv in pm["1x2"].items()]
+                pm_parts.append(f"<table style='width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;border:1px solid #e2e8f0;'><tr style='background:#f8fafc;color:#475569;font-size:11.5px;'><th style='padding:4px 8px;text-align:left;border-bottom:1px solid #e2e8f0;'>胜平负方向</th><th style='padding:4px 8px;text-align:center;border-bottom:1px solid #e2e8f0;'>支持率</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>成交额</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>买盘深度</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>OBI</th></tr>{''.join(rows)}</table>")
             if pm["totals"]:
-                sorted_tot = sorted(pm["totals"].items(), key=parse_total_sort_key)[:6]
-                tot_items = []
-                for k, v in sorted_tot:
-                    o_p = v.get("over_prob", v.get("prob", 0.0))
-                    u_p = v.get("under_prob", round(100.0 - o_p, 1))
-                    tot_items.append(
-                        f"<span style='background:#dcfce7;color:#15803d;font-weight:700;padding:1px 5px;border-radius:3px;'>{k}</span> "
-                        f"<strong style='color:#166534;'>${v['vol']:,.0f}</strong> "
-                        f"<span style='color:#15803d;'>(大 <strong>{o_p:.1f}%</strong> / 小 <strong>{u_p:.1f}%</strong>)</span>"
-                    )
-                pm_parts.append(f"""<div style="background:#f0fdf4;border-left:3px solid #16a34a;padding:6px 10px;margin-top:6px;border-radius:4px;font-size:12px;line-height:1.75;color:#14532d;"><strong style="color:#15803d;">⚽ PM大小球：</strong>{' &nbsp;|&nbsp; '.join(tot_items)}</div>""")
-
+                tot_items = [f"<span style='background:#dcfce7;color:#15803d;font-weight:700;padding:1px 5px;border-radius:3px;'>{k}</span> <strong style='color:#166534;'>${v['vol']:,.0f}</strong> <span style='color:#15803d;'>(大 <strong>{v.get('over_prob', v.get('prob', 0.0)):.1f}%</strong> / 小 <strong>{v.get('under_prob', round(100.0-v.get('over_prob', v.get('prob', 0.0)),1)):.1f}%</strong>)</span>" for k, v in sorted(pm["totals"].items(), key=parse_total_sort_key)[:6]]
+                pm_parts.append(f"<div style='background:#f0fdf4;border-left:3px solid #16a34a;padding:6px 10px;margin-top:6px;border-radius:4px;font-size:12px;line-height:1.75;color:#14532d;'><strong style='color:#15803d;'>⚽ PM大小球：</strong>{' &nbsp;|&nbsp; '.join(tot_items)}</div>")
             if pm["scores"]:
                 prev_sc = prev_pm.get("scores", {})
-                top_pm_sc = sorted(pm["scores"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:6]
-                sc_items = []
-                for s, v in top_pm_sc:
-                    p_obj = prev_sc.get(s)
-                    p_vol = p_obj.get("vol") if isinstance(p_obj, dict) else None
-                    p_prob = p_obj.get("prob") if isinstance(p_obj, dict) else None
-                    sc_items.append(
-                        f"<span style='background:#ffe4e6;color:#be123c;font-weight:700;padding:1px 5px;border-radius:3px;'>{s}</span> "
-                        f"<strong style='color:#9f1239;'>${fmt_num_diff(v['vol'], p_vol, '', 0)}</strong>"
-                        f"<span style='color:#881337;'>({fmt_num_diff(v['prob'], p_prob, '%', 1)})</span>"
-                    )
-                pm_parts.append(f"""<div style="background:#fff1f2;border-left:3px solid #e11d48;padding:6px 10px;margin-top:6px;border-radius:4px;font-size:12px;line-height:1.75;"><strong style="color:#be123c;">🎯 PM比分买量：</strong>{' &nbsp;|&nbsp; '.join(sc_items)}</div>""")
-
+                sc_items = [f"<span style='background:#ffe4e6;color:#be123c;font-weight:700;padding:1px 5px;border-radius:3px;'>{s}</span> <strong style='color:#9f1239;'>${fmt_num_diff(v['vol'], prev_sc.get(s, {}).get('vol') if isinstance(prev_sc.get(s), dict) else None, '', 0)}</strong><span style='color:#881337;'>({fmt_num_diff(v['prob'], prev_sc.get(s, {}).get('prob') if isinstance(prev_sc.get(s), dict) else None, '%', 1)})</span>" for s, v in sorted(pm["scores"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:6]]
+                pm_parts.append(f"<div style='background:#fff1f2;border-left:3px solid #e11d48;padding:6px 10px;margin-top:6px;border-radius:4px;font-size:12px;line-height:1.75;'><strong style='color:#be123c;'>🎯 PM比分买量：</strong>{' &nbsp;|&nbsp; '.join(sc_items)}</div>")
             pm_html = "".join(pm_parts)
-        else:
-            pm_html = ""
 
         raw_ai = ai_map.get(jc["key"]) or build_clear_rule_analysis(it)
         ai_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", raw_ai)
-        border_color = "#f87171" if it["anomalies"] else "#cbd5e1"
-        header_bg = "#fef2f2" if it["anomalies"] else "#f8fafc"
+        border_color, header_bg = ("#f87171", "#fef2f2") if it["anomalies"] else ("#cbd5e1", "#f8fafc")
 
         cards.append(f"""
         <div style="border:1px solid {border_color};border-radius:10px;overflow:hidden;margin-bottom:16px;background:#ffffff;">
@@ -1835,7 +1643,9 @@ def main():
             <table style="width:100%;border-collapse:collapse;font-size:12.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;">
               {''.join(odds_rows)}
             </table>
+            {it['jc_dist_html']}
             {it['cross_html']}
+            {it['charts_html']}
             {it['bf500_html']}
             {pm_html}
             <div style="background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #f59e0b;border-radius:6px;padding:8px 10px;margin-top:10px;font-size:12.5px;color:#78350f;line-height:1.65;">
@@ -1844,12 +1654,7 @@ def main():
           </div>
         </div>""")
 
-    bf_status = f"{arb_note}（命中 {arb_matched_cnt} 场）"
-    if bf500_cb["tripped"]:
-        bf_status += " / 500已熔断"
-    elif bf500_cnt > 0:
-        bf_status += f" / 500命中 {bf500_cnt} 场"
-
+    bf_status = f"{arb_note}（命中 {arb_matched_cnt} 场）" + (" / 500已熔断" if bf500_cb["tripped"] else (f" / 500命中 {bf500_cnt} 场" if bf500_cnt > 0 else ""))
     err_banner = f"<div style='background:#fef2f2;color:#b91c1c;padding:8px 12px;border-radius:6px;font-size:12px;margin-bottom:12px;'>⚠ {jc_err}</div>" if jc_err else ""
     empty_msg = f"<div style='background:#fff;padding:20px;border-radius:8px;text-align:center;color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</div>"
 
@@ -1861,30 +1666,15 @@ def main():
           <div style="font-size:12px;color:#cbd5e1;line-height:1.6;">
             生成时间：{now_str} &nbsp;|&nbsp; 上次推送：{prev_time} &nbsp;|&nbsp; 已归档 records.csv<br/>
             欧亚状态：{odds_note} &nbsp;|&nbsp; 捷报：{ns_note}（命中 {ns_matched_cnt} 场）<br/>
-            必发状态：{bf_status} &nbsp;|&nbsp; 引擎：{ai_mode}
+            选号盈亏：{jc_rate_note}（命中 {jc_off_cnt} 场） &nbsp;|&nbsp; 必发：{bf_status} &nbsp;|&nbsp; 引擎：{ai_mode}
           </div>
           <table style="width:100%;border-collapse:separate;border-spacing:6px 0;margin-top:10px;">
             <tr>
-              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;">
-                <div style="font-size:11px;color:#94a3b8;">当期未开赛</div>
-                <div style="font-size:15px;font-weight:700;color:#ffffff;">{len(items)} 场</div>
-              </td>
-              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;">
-                <div style="font-size:11px;color:#94a3b8;">🔥 异动预警</div>
-                <div style="font-size:15px;font-weight:700;color:#f87171;">{anomaly_cnt} 场</div>
-              </td>
-              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;">
-                <div style="font-size:11px;color:#94a3b8;">欧亚指数</div>
-                <div style="font-size:15px;font-weight:700;color:#38bdf8;">{euro_cnt} 场</div>
-              </td>
-              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;">
-                <div style="font-size:11px;color:#94a3b8;">必发资金</div>
-                <div style="font-size:15px;font-weight:700;color:#fb923c;">{bf_any_cnt} 场</div>
-              </td>
-              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;">
-                <div style="font-size:11px;color:#94a3b8;">Polymarket</div>
-                <div style="font-size:15px;font-weight:700;color:#4ade80;">{matched_cnt} 场</div>
-              </td>
+              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;"><div style="font-size:11px;color:#94a3b8;">当期未开赛</div><div style="font-size:15px;font-weight:700;color:#ffffff;">{len(items)} 场</div></td>
+              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;"><div style="font-size:11px;color:#94a3b8;">🔥 异动预警</div><div style="font-size:15px;font-weight:700;color:#f87171;">{anomaly_cnt} 场</div></td>
+              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;"><div style="font-size:11px;color:#94a3b8;">欧亚指数</div><div style="font-size:15px;font-weight:700;color:#38bdf8;">{euro_cnt} 场</div></td>
+              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;"><div style="font-size:11px;color:#94a3b8;">选号/必发</div><div style="font-size:15px;font-weight:700;color:#fb923c;">{jc_off_cnt}/{bf_any_cnt} 场</div></td>
+              <td style="background:#1e293b;border-radius:6px;padding:6px 8px;text-align:center;"><div style="font-size:11px;color:#94a3b8;">Polymarket</div><div style="font-size:15px;font-weight:700;color:#4ade80;">{matched_cnt} 场</div></td>
             </tr>
           </table>
         </div>
@@ -1893,15 +1683,13 @@ def main():
       </div>
     </body></html>"""
 
-    subject = f"今日【{target_wk}】竞彩×欧亚×必发×PM ({datetime.now(BJ_TZ).strftime('%m-%d %H:%M')} | 异动{anomaly_cnt}/{len(items)}场)"
+    subject = f"今日【{target_wk}】竞彩×欧亚×必发×PM ({now_bj.strftime('%m-%d %H:%M')} | 异动{anomaly_cnt}/{len(items)}场)"
     msg = MIMEText(html, "html", "utf-8")
-    msg["From"] = SENDER_EMAIL
-    msg["To"] = RECEIVER_EMAIL
-    msg["Subject"] = Header(subject, "utf-8")
+    msg["From"], msg["To"], msg["Subject"] = SENDER_EMAIL, RECEIVER_EMAIL, Header(subject, "utf-8")
     with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=15) as server:
         server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
         server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
-    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 捷报命中 {ns_matched_cnt} 场 | 必发(Arb {arb_matched_cnt} / 500 {bf500_cnt}) | PM {matched_cnt} 场 | {odds_note} | {ai_mode}")
+    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 选号盈亏 {jc_off_cnt} 场 | 捷报 {ns_matched_cnt} 场 | 必发(Arb {arb_matched_cnt}/500 {bf500_cnt}) | PM {matched_cnt} 场 | {ai_mode}")
 
 
 if __name__ == "__main__":
