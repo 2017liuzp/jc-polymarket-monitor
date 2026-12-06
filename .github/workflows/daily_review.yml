@@ -28,6 +28,7 @@ jobs:
           QQ_EMAIL: ${{ secrets.QQ_EMAIL }}
           QQ_AUTH_CODE: ${{ secrets.QQ_AUTH_CODE }}
           TO_EMAIL: "1419589082@qq.com"
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python daily_review.py
 
       - name: Save settled CSV records
