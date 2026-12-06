@@ -1596,10 +1596,37 @@ def main():
 
     bf_status = f"{arb_note}（命中 {arb_matched_cnt} 场）" + (" / 500已熔断" if bf500_cb["tripped"] else (f" / 500命中 {bf500_cnt} 场" if bf500_cnt > 0 else ""))
     raw_combos = ai_map.get("_combos", "")
+    if not raw_combos and items:
+        # Gemini 临时 503 时的量化规则兜底组合
+        steady_list = [x for x in items if x["jc"]["had"] and not any(t.startswith("[冷") for t in x["signal_tags"])]
+        steady_list.sort(key=lambda x: min(x["jc"]["had"]))
+        cold_list = [x for x in items if x["jc"]["had"] and any(t.startswith("[冷") for t in x["signal_tags"])]
+        lines = []
+        if steady_list:
+            s0 = steady_list[0]["jc"]
+            fav_i = min(range(3), key=lambda i: s0["had"][i])
+            fav_lbl = ["主胜", "平局", "客胜"][fav_i]
+            lines.append(f"【稳胆】{s0['match_num']} {s0['home']} vs {s0['away']} -> {fav_lbl}（赔率 {s0['had'][fav_i]:.2f}，无冷门预警）")
+        if len(steady_list) >= 2:
+            c2 = []
+            for x in steady_list[:2]:
+                j = x["jc"]
+                fi = min(range(3), key=lambda i: j["had"][i])
+                c2.append(f"{j['match_num']}{j['home']}{['胜','平','负'][fi]}({j['had'][fi]:.2f})")
+            lines.append(f"【二串一】{' + '.join(c2)}（低赔正路组合）")
+        if cold_list:
+            c3 = [f"{x['jc']['match_num']}{x['jc']['home']}防冷({','.join(x['signal_tags'][:1])})" for x in cold_list[:3]]
+            lines.append(f"【多串博单】{' + '.join(c3)}（冷门信号共振，建议双选防冷）")
+        raw_combos = "\n".join(lines)
+
     combos_html = ""
     if raw_combos:
         c_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#1e3a8a;'>\1</strong>", str(raw_combos).replace("\n", "<br/>"))
         combos_html = f"""
+        <div style="background:#ffffff;border:1px solid #93c5fd;border-left:4px solid #2563eb;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#1e293b;line-height:1.75;">
+          <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日实战组合参考（稳胆 × 二串一 × 多串博单）</div>
+          {c_html}
+        </div>"""
         <div style="background:#ffffff;border:1px solid #93c5fd;border-left:4px solid #2563eb;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#1e293b;line-height:1.75;">
           <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日实战组合参考（稳胆 × 二串一 × 多串博单）</div>
           {c_html}
