@@ -431,27 +431,26 @@ def build_jc_dist_html(jc: dict) -> str:
 
 # ================= QuickChart 图表：赔率走势折线图 + 资金分布圆盘图 =================
 def build_charts_html(jc: dict, history: list, pm: dict | None) -> str:
-    imgs = []
     valid_hist = [h for h in history if h.get("had") and len(h["had"]) == 3][-10:]
-    if len(valid_hist) >= 2:
-        cfg_line = {
-            "type": "line",
-            "data": {
-                "labels": [h["t"] for h in valid_hist],
-                "datasets": [
-                    {"label": "主胜", "data": [h["had"][0] for h in valid_hist], "borderColor": "#2563eb", "fill": False, "tension": 0.25, "pointRadius": 2},
-                    {"label": "平局", "data": [h["had"][1] for h in valid_hist], "borderColor": "#64748b", "fill": False, "tension": 0.25, "pointRadius": 2},
-                    {"label": "客胜", "data": [h["had"][2] for h in valid_hist], "borderColor": "#e11d48", "fill": False, "tension": 0.25, "pointRadius": 2},
-                ],
-            },
-            "options": {
-                "plugins": {"title": {"display": True, "text": "竞彩赔率走势", "font": {"size": 11}}, "legend": {"labels": {"boxWidth": 10, "font": {"size": 10}}}},
-                "scales": {"x": {"ticks": {"font": {"size": 9}}}, "y": {"ticks": {"font": {"size": 9}}}},
-            },
-        }
-        url_line = "https://quickchart.io/chart?w=340&h=170&bkg=white&v=4&c=" + quote(json.dumps(cfg_line, ensure_ascii=False, separators=(",", ":")))
-        imgs.append(f"<td style='width:50%;padding:4px;text-align:center;vertical-align:top;'><img src='{url_line}' style='max-width:100%;border:1px solid #e2e8f0;border-radius:6px;' alt='赔率走势'/></td>")
-
+    if len(valid_hist) < 2:
+        return ""
+    cfg_line = {
+        "type": "line",
+        "data": {
+            "labels": [h["t"] for h in valid_hist],
+            "datasets": [
+                {"label": "主胜", "data": [h["had"][0] for h in valid_hist], "borderColor": "#2563eb", "fill": False, "tension": 0.25, "pointRadius": 2},
+                {"label": "平局", "data": [h["had"][1] for h in valid_hist], "borderColor": "#64748b", "fill": False, "tension": 0.25, "pointRadius": 2},
+                {"label": "客胜", "data": [h["had"][2] for h in valid_hist], "borderColor": "#e11d48", "fill": False, "tension": 0.25, "pointRadius": 2},
+            ],
+        },
+        "options": {
+            "plugins": {"title": {"display": True, "text": "竞彩赔率走势", "font": {"size": 11}}, "legend": {"labels": {"boxWidth": 10, "font": {"size": 10}}}},
+            "scales": {"x": {"ticks": {"font": {"size": 9}}}, "y": {"ticks": {"font": {"size": 9}}}},
+        },
+    }
+    url_line = "https://quickchart.io/chart?w=520&h=170&bkg=white&v=4&c=" + quote(json.dumps(cfg_line, ensure_ascii=False, separators=(",", ":")))
+    return f"<div style='margin:6px 0;text-align:center;'><img src='{url_line}' style='max-width:100%;border:1px solid #e2e8f0;border-radius:6px;' alt='赔率走势'/></div>"
     donut_title, donut_vals = "", None
     if jc.get("bf_arb") and jc["bf_arb"].get("sides"):
         donut_title = f"必发资金分布 (£{jc['bf_arb']['total_vol']:,})"
