@@ -316,8 +316,17 @@ def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str, lis
     return entry, entry, "", []
 
 
-# ================= 竞彩官方接口（同 VIPC.CN 数据源）：彩民支持率 + 差异值 + 庄家模拟盈亏 =================
+# ================= 竞彩官方接口（优先走阿里云中转）：彩民支持率 + 差异值 + 庄家模拟盈亏 =================
 def _get_json_with_relay(url: str, timeout: int = 12) -> dict | None:
+    if PROXY_500_URL:
+        try:
+            sep = "&" if "?" in PROXY_500_URL else "?"
+            r = requests.get(f"{PROXY_500_URL}{sep}url={quote(url, safe='')}", timeout=timeout)
+            if r.status_code == 200 and r.text.strip().startswith("{"):
+                return r.json()
+            print(f"[竞彩中转诊断] status={r.status_code} body={r.text[:120]!r}")
+        except Exception as e:
+            print(f"[竞彩中转异常] {type(e).__name__}: {e}")
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "Referer": "https://www.sporttery.cn/",
@@ -329,14 +338,6 @@ def _get_json_with_relay(url: str, timeout: int = 12) -> dict | None:
             return r.json()
     except Exception:
         pass
-    if PROXY_500_URL:
-        try:
-            sep = "&" if "?" in PROXY_500_URL else "?"
-            r = requests.get(f"{PROXY_500_URL}{sep}url={quote(url, safe='')}", timeout=timeout)
-            if r.status_code == 200 and r.text.strip().startswith("{"):
-                return r.json()
-        except Exception:
-            pass
     return None
 
 
@@ -392,12 +393,6 @@ def build_jc_dist_html(jc: dict) -> str:
     if not m:
         return ""
     d, df, pnls = m["dist"], m["diffs"], m["pnls"]
-    bar = f"""
-    <div style="display:flex;height:14px;border-radius:4px;overflow:hidden;margin:4px 0 6px;font-size:10px;color:#fff;font-weight:700;text-align:center;line-height:14px;">
-      <div style="width:{max(d[0],8)}%;background:#2563eb;">主 {d[0]:.0f}%</div>
-      <div style="width:{max(d[1],8)}%;background:#64748b;">平 {d[1]:.0f}%</div>
-      <div style="width:{max(d[2],8)}%;background:#e11d48;">客 {d[2]:.0f}%</div>
-    </div>"""
     rows = []
     for lbl, s, p, err, pnl in zip((f"主胜({jc['home']})", "平局", f"客胜({jc['away']})"), d, m["probs"], df, pnls):
         err_c = "#dc2626" if err >= 5 else ("#16a34a" if err <= -5 else "#475569")
@@ -415,7 +410,6 @@ def build_jc_dist_html(jc: dict) -> str:
       <div style="background:#eff6ff;padding:5px 10px;font-weight:700;color:#1e40af;border-bottom:1px solid #bfdbfe;">
         📊 竞彩官方选号分布 × 模拟盈亏 <span style="font-weight:400;color:#3b82f6;font-size:11px;">(同 VIPC.CN 官方源 · 盈亏为负=庄家赔付压力)</span>
       </div>
-      <div style="padding:6px 10px 2px;background:#ffffff;">{bar}</div>
       <table style="width:100%;border-collapse:collapse;font-size:12px;background:#ffffff;">
         <tr style="background:#f8fafc;color:#475569;font-size:11.5px;">
           <th style="padding:4px 6px;text-align:left;border-bottom:1px solid #e2e8f0;">方向</th>
@@ -429,59 +423,9 @@ def build_jc_dist_html(jc: dict) -> str:
     </div>"""
 
 
-# ================= QuickChart 图表：赔率走势折线图 + 资金分布圆盘图 =================
 def build_charts_html(jc: dict, history: list, pm: dict | None) -> str:
-    valid_hist = [h for h in history if h.get("had") and len(h["had"]) == 3][-10:]
-    if len(valid_hist) < 2:
-        return ""
-    cfg_line = {
-        "type": "line",
-        "data": {
-            "labels": [h["t"] for h in valid_hist],
-            "datasets": [
-                {"label": "主胜", "data": [h["had"][0] for h in valid_hist], "borderColor": "#2563eb", "fill": False, "tension": 0.25, "pointRadius": 2},
-                {"label": "平局", "data": [h["had"][1] for h in valid_hist], "borderColor": "#64748b", "fill": False, "tension": 0.25, "pointRadius": 2},
-                {"label": "客胜", "data": [h["had"][2] for h in valid_hist], "borderColor": "#e11d48", "fill": False, "tension": 0.25, "pointRadius": 2},
-            ],
-        },
-        "options": {
-            "plugins": {"title": {"display": True, "text": "竞彩赔率走势", "font": {"size": 11}}, "legend": {"labels": {"boxWidth": 10, "font": {"size": 10}}}},
-            "scales": {"x": {"ticks": {"font": {"size": 9}}}, "y": {"ticks": {"font": {"size": 9}}}},
-        },
-    }
-    url_line = "https://quickchart.io/chart?w=520&h=170&bkg=white&v=4&c=" + quote(json.dumps(cfg_line, ensure_ascii=False, separators=(",", ":")))
-    return f"<div style='margin:6px 0;text-align:center;'><img src='{url_line}' style='max-width:100%;border:1px solid #e2e8f0;border-radius:6px;' alt='赔率走势'/></div>"
-    donut_title, donut_vals = "", None
-    if jc.get("bf_arb") and jc["bf_arb"].get("sides"):
-        donut_title = f"必发资金分布 (£{jc['bf_arb']['total_vol']:,})"
-        donut_vals = [s["vol"] for s in jc["bf_arb"]["sides"]]
-    elif pm and pm.get("1x2"):
-        pm_hda = extract_pm_hda(jc, pm)
-        vols = [int(x["vol"]) if x else 0 for x in pm_hda]
-        if sum(vols) > 0:
-            donut_title = f"PM胜平负成交 (${sum(vols):,})"
-            donut_vals = vols
-
-    if donut_vals and sum(donut_vals) > 0:
-        cfg_pie = {
-            "type": "doughnut",
-            "data": {
-                "labels": ["主胜", "平局", "客胜"],
-                "datasets": [{"data": donut_vals, "backgroundColor": ["#2563eb", "#94a3b8", "#e11d48"]}],
-            },
-            "options": {
-                "plugins": {
-                    "title": {"display": True, "text": donut_title, "font": {"size": 11}},
-                    "legend": {"position": "right", "labels": {"boxWidth": 10, "font": {"size": 10}}},
-                }
-            },
-        }
-        url_pie = "https://quickchart.io/chart?w=340&h=170&bkg=white&v=4&c=" + quote(json.dumps(cfg_pie, ensure_ascii=False, separators=(",", ":")))
-        imgs.append(f"<td style='width:50%;padding:4px;text-align:center;vertical-align:top;'><img src='{url_pie}' style='max-width:100%;border:1px solid #e2e8f0;border-radius:6px;' alt='资金圆盘'/></td>")
-
-    if not imgs:
-        return ""
-    return f"<table style='width:100%;border-collapse:collapse;margin:6px 0;'><tr>{''.join(imgs)}</tr></table>"
+    """已关闭折线图与圆盘图，保持纯数字简洁展示"""
+    return ""
 
 
 # ================= Arbworld Moneyway：必发全球资金流 =================
@@ -682,7 +626,7 @@ def build_betfair_500_html(bf500: dict | None) -> str:
     </div>"""
 
 
-# ================= 三方印证分析（竞彩 × 欧亚 × PM，含柱状条 & OBI 能量条） =================
+# ================= 三方印证分析（竞彩 × 欧亚 × PM，纯数字展示） =================
 def extract_pm_hda(jc: dict, pm: dict | None) -> list[dict | None]:
     if not pm or not pm.get("1x2"):
         return [None, None, None]
@@ -704,20 +648,6 @@ def extract_pm_hda(jc: dict, pm: dict | None) -> list[dict | None]:
         if res[idx] is None and unassigned:
             res[idx] = unassigned.pop(0)
     return res
-
-
-def _mini_bar(pct: float | None, color: str) -> str:
-    if pct is None:
-        return "-"
-    w = max(2, min(100, int(pct)))
-    return f"<div style='font-weight:700;color:{color};'>{pct:.1f}%</div><div style='background:#e2e8f0;height:4px;border-radius:2px;margin-top:2px;'><div style='width:{w}%;background:{color};height:4px;border-radius:2px;'></div></div>"
-
-
-def _obi_bar(obi: float) -> str:
-    w = max(4, min(100, int(abs(obi) * 100)))
-    c = "#16a34a" if obi >= 0 else "#dc2626"
-    align = "left" if obi >= 0 else "right"
-    return f"<span style='color:{c};font-size:11px;font-weight:700;'>OBI {obi:+.2f}</span><div style='background:#e2e8f0;height:4px;border-radius:2px;margin-top:2px;text-align:{align};'><div style='display:inline-block;width:{w}%;background:{c};height:4px;border-radius:2px;'></div></div>"
 
 
 def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
@@ -743,18 +673,20 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
     labels = [f"主胜 ({jc['home']})", "平局", f"客胜 ({jc['away']})"]
     rows_html, summary_rows = [], []
     for i in range(3):
-        jp = _mini_bar(jc_p[i] if jc_p else None, "#0f172a")
-        ep = _mini_bar(eu_p[i] if eu_p else None, "#0369a1")
+        jp = f"<strong>{jc_p[i]:.1f}%</strong>" if jc_p else "-"
+        ep = f"<strong>{eu_p[i]:.1f}%</strong>" if eu_p else "-"
         if pm_hda[i]:
-            pp = f"<div style='font-weight:700;'>{pm_p[i]:.1f}%</div>{_obi_bar(pm_hda[i]['obi'])}"
+            obi = pm_hda[i]["obi"]
+            obi_c = "#16a34a" if obi >= 0.1 else ("#dc2626" if obi <= -0.1 else "#64748b")
+            pp = f"<strong>{pm_p[i]:.1f}%</strong> <span style='color:{obi_c};font-size:11px;'>(OBI {obi:+.2f})</span>"
         else:
             pp = "-"
         rows_html.append(f"""
         <tr>
           <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;color:#1e293b;">{labels[i]}</td>
-          <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">{jp}</td>
-          <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">{ep}</td>
-          <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">{pp}</td>
+          <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;color:#0f172a;">{jp}</td>
+          <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;color:#0369a1;">{ep}</td>
+          <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;color:#0f172a;">{pp}</td>
         </tr>""")
         summary_rows.append({"方向": labels[i], "竞彩概率": jc_p[i] if jc_p else None, "欧赔概率": eu_p[i] if eu_p else None, "PM概率": pm_p[i], "PM_OBI": pm_hda[i]["obi"] if pm_hda[i] else None})
 
@@ -829,7 +761,6 @@ def evaluate_signal_tags(jc: dict, init_d: dict, pm: dict | None, euro_flag: boo
             except Exception:
                 pass
 
-    # 只有在没有任何冷门预警时，才允许打 [稳] 标签，避免同场自相矛盾
     if not cold_tags:
         if euro_flag:
             steady_tags.append("[稳-低赔防范]")
@@ -1434,7 +1365,9 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
         "【倾向】明确赛果与竞彩让球方向；若有亚指数据，必须直接写出具体队名和让球/受让盘口（如“特温特让一球”或“水晶宫受让半/一”），不要机械地只写“上盘/下盘”；\n"
         "【多维印证】结合实际存在的维度（竞彩官方选号分布与庄家模拟盈亏 jc_official_dist_pnl/捷报与国际亚指变化/必发买卖与模拟盈亏/PM）交叉印证；若散户支持率过高且庄家盈亏为负、或欧亚与资金背离，重点提示防冷；\n"
         "【防冷/比分】给出1-2个参考比分。\n"
-        "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
+        "此外，请额外在 JSON 中增加一个固定键 \"_combos\"，综合全天所有场次数据给出实战组合建议（严格基于已有数据，不编造），格式为：\n"
+        "\"【稳胆】1-2场最稳场次+方向+简短理由；\\n【二串一】2场精选组合+方向+逻辑；\\n【多串博单】3-4场高赔/防冷博单组合+逻辑。\"\n"
+        "严格返回纯 JSON 对象 {\"_combos\": \"组合建议\", \"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
     )
 
@@ -1625,7 +1558,7 @@ def main():
                 rows = [f"<tr><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;'>{dn}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:center;'>{fmt_num_diff(dv['prob'], prev_1x2.get(dn, {}).get('prob'), '%', 1)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['vol'], prev_1x2.get(dn, {}).get('vol'), '', 0)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['bid'], prev_1x2.get(dn, {}).get('bid'), '', 0)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;color:{'#16a34a' if dv['obi']>=0.1 else ('#dc2626' if dv['obi']<=-0.1 else '#64748b')};font-weight:700;'>{fmt_num_diff(dv['obi'], prev_1x2.get(dn, {}).get('obi'), '', 2)}</td></tr>" for dn, dv in pm["1x2"].items()]
                 pm_parts.append(f"<table style='width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;border:1px solid #e2e8f0;'><tr style='background:#f8fafc;color:#475569;font-size:11.5px;'><th style='padding:4px 8px;text-align:left;border-bottom:1px solid #e2e8f0;'>胜平负方向</th><th style='padding:4px 8px;text-align:center;border-bottom:1px solid #e2e8f0;'>支持率</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>成交额</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>买盘深度</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>OBI</th></tr>{''.join(rows)}</table>")
             if pm["totals"]:
-                tot_items = [f"<span style='background:#dcfce7;color:#15803d;font-weight:700;padding:1px 5px;border-radius:3px;'>{k}</span> <strong style='color:#166534;'>${v['vol']:,.0f}</strong> <span style='color:#15803d;'>(大 <strong>{v.get('over_prob', v.get('prob', 0.0)):.1f}%</strong> / 小 <strong>{v.get('under_prob', round(100.0-v.get('over_prob', v.get('prob', 0.0)),1)):.1f}%</strong>)</span>" for k, v in sorted(pm["totals"].items(), key=parse_total_sort_key)[:6]]
+                tot_items = [f"<span style='background:#dcfce7;color:#15803d;font-weight:700;padding:1px 5px;border-radius:3px;'>{k}</span> <strong style='color:#166534;'>${v['vol']:,.0f}</strong> <span style='color:#15803d;'>(大 <strong>{v.get('over_prob', v.get('prob', 0.0)):.1f}%</strong> / 小 <strong>{v.get('under_prob', round(100.0-v.get('over_prob', v.get('prob', 0.0)),1)):.1f}%</strong>)</span>" for k, v in sorted(pm["totals"].items(), key=parse_total_sort_key)[:8]]
                 pm_parts.append(f"<div style='background:#f0fdf4;border-left:3px solid #16a34a;padding:6px 10px;margin-top:6px;border-radius:4px;font-size:12px;line-height:1.75;color:#14532d;'><strong style='color:#15803d;'>⚽ PM大小球：</strong>{' &nbsp;|&nbsp; '.join(tot_items)}</div>")
             if pm["scores"]:
                 prev_sc = prev_pm.get("scores", {})
@@ -1662,6 +1595,16 @@ def main():
         </div>""")
 
     bf_status = f"{arb_note}（命中 {arb_matched_cnt} 场）" + (" / 500已熔断" if bf500_cb["tripped"] else (f" / 500命中 {bf500_cnt} 场" if bf500_cnt > 0 else ""))
+    raw_combos = ai_map.get("_combos", "")
+    combos_html = ""
+    if raw_combos:
+        c_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#1e3a8a;'>\1</strong>", str(raw_combos).replace("\n", "<br/>"))
+        combos_html = f"""
+        <div style="background:#ffffff;border:1px solid #93c5fd;border-left:4px solid #2563eb;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#1e293b;line-height:1.75;">
+          <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日实战组合参考（稳胆 × 二串一 × 多串博单）</div>
+          {c_html}
+        </div>"""
+
     err_banner = f"<div style='background:#fef2f2;color:#b91c1c;padding:8px 12px;border-radius:6px;font-size:12px;margin-bottom:12px;'>⚠ {jc_err}</div>" if jc_err else ""
     empty_msg = f"<div style='background:#fff;padding:20px;border-radius:8px;text-align:center;color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</div>"
 
@@ -1686,6 +1629,7 @@ def main():
           </table>
         </div>
         {err_banner}
+        {combos_html}
         {''.join(cards) if cards else empty_msg}
       </div>
     </body></html>"""
