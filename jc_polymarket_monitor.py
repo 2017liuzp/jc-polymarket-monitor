@@ -1362,14 +1362,14 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
         })
 
     prompt = (
-        "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实JSON数据做分析：\n"
-        "【严禁编造约束】如果某场比赛的字段为 null/空，严禁编造或提及不存在的数据，只能客观基于实际存在的数据进行分析！\n"
-        "为每场输出1段专业、果断的中文分析（90~130字），必须严格包含：\n"
-        "【倾向】明确赛果与竞彩让球方向；若有亚指数据，必须直接写出具体队名和让球/受让盘口（如“特温特让一球”或“水晶宫受让半/一”），不要机械地只写“上盘/下盘”；\n"
-        "【多维印证】结合实际存在的维度（竞彩官方选号分布与庄家模拟盈亏 jc_official_dist_pnl/捷报与国际亚指变化/必发买卖与模拟盈亏/PM）交叉印证；若散户支持率过高且庄家盈亏为负、或欧亚与资金背离，重点提示防冷；\n"
-        "【防冷/比分】给出1-2个参考比分。\n"
-        "此外，请额外在 JSON 中增加一个固定键 \"_combos\"，综合全天所有场次数据给出实战组合建议（严格基于已有数据，不编造），格式为：\n"
-        "\"【稳胆】1-2场最稳场次+方向+简短理由；\\n【二串一】2场精选组合+方向+逻辑；\\n【多串博单】3-4场高赔/防冷博单组合+逻辑。\"\n"
+        "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实 JSON 数据做深度研判：\n"
+        "【严禁编造约束】如果某场比赛的字段为 null/空，严禁编造或提及不存在的数据，只基于实际存在的数据分析！\n"
+        "为每场输出一段结构化、果断的中文专业研判（130~180字），严格按以下3行格式输出（用 \\n 换行）：\n"
+        "【评级与倾向】先给信心星级（★★★★★极稳 / ★★★★较稳 / ★★★常规 / ★★防冷 / ★高危），再明确竞彩胜平负、让球方向；若有亚指，必须写出具体队名和让球/受让盘口（如“特温特让一球”），不要只写上盘/下盘；\n"
+        "【筹码与资金博弈】把“散户筹码”（竞彩官方支持率/差异值/庄家盈亏）与“机构/聪明钱”（亚指升降盘降水、凯利方差、必发冷热与大单买卖、PM支持率/OBI）做对比，一针见血指出是“多维共振”还是“散户过热、机构出货”；\n"
+        "【实战策略与比分】给出具体操作（如单博主胜/让球防平/双选防冷）、大小球倾向（若有PM大小球数据），以及 1-2 个参考比分。\n"
+        "此外，请在 JSON 中增加固定键 \"_combos\"，综合全天所有场次给出实战方案（用 \\n 换行，严格基于已有数据）：\n"
+        "\"【稳胆】1-2场最稳场次+方向+核心共振理由；\\n【二串一】2场精选组合+方向+逻辑；\\n【多串博单】3-4场高赔/防冷博单组合+逻辑；\\n【风险避坑】1-2场散户过热或资金严重背离的高危场次+避坑原因。\"\n"
         "严格返回纯 JSON 对象 {\"_combos\": \"组合建议\", \"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
     )
@@ -1379,10 +1379,20 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
         for attempt in range(2):
             try:
-                resp = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}}, timeout=75)
+                resp = requests.post(
+                    url,
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {
+                            "responseMimeType": "application/json",
+                            "temperature": 0.3,
+                        },
+                    },
+                    timeout=120,
+                )
                 if resp.status_code == 200:
                     text = re.sub(r"^```json\s*|\s*```$", "", resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip())
-                    return json.loads(text), f"{model_name} 智能体实时分析"
+                    return json.loads(text), f"{model_name} 智能体深度研判"
                 last_err = f"{model_name} HTTP {resp.status_code}"
                 if resp.status_code in (429, 503) and attempt == 0:
                     time.sleep(2); continue
@@ -1570,7 +1580,7 @@ def main():
             pm_html = "".join(pm_parts)
 
         raw_ai = ai_map.get(jc["key"]) or build_clear_rule_analysis(it)
-        ai_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", raw_ai)
+        ai_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", str(raw_ai).replace("\n", "<br/>"))
         border_color, header_bg = ("#f87171", "#fef2f2") if it["anomalies"] else ("#cbd5e1", "#f8fafc")
 
         cards.append(f"""
