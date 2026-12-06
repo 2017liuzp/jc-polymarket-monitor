@@ -414,7 +414,6 @@ def fetch_500_betfair(
                 cb_state["reason"] = f"连续{cb_state['fails']}场请求失败({last_err or last_status})，已自动熔断"
         return None
 
-    # 命中人机验证或 EdgeOne 拦截，立刻熔断本轮剩余场次
     if "Security Verification" in html or ("EO_Bot_Ssid" in html and len(html) < 5000):
         if debug_log is not None and len(debug_log) < 2:
             debug_log.append(f"fid={fid} 触发500风控(len={len(html)})，已熔断跳过剩余场次")
@@ -1550,16 +1549,13 @@ def main():
         jc["bf_lay"] = ev_o.get("bf_lay")
         jc["asian"] = ev_o.get("asian", "")
 
-        # 匹配 Arbworld 必发资金流
         jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
 
-        # 匹配捷报欧赔与亚指（含初盘 -> 即时盘变化）并解析上下盘倾向
         ns = match_nowscore_odds(jc["home"], jc["away"], nowscore_rows)
         jc["ns_euro"] = ns["euro_text"]
         jc["ns_asian"] = ns["asian_text"]
         jc["asian_lean"] = analyze_asian_lean(jc["ns_asian"], jc["asian"])
 
-        # 通过国内中转抓取 500 必发成交 + 大单明细（带自动熔断）
         if jc.get("fid") and PROXY_500_URL and not bf500_cb["tripped"]:
             bf500 = fetch_500_betfair(session_500, jc["fid"], debug_log=bf500_debug, cb_state=bf500_cb)
             jc["bf500"] = bf500
@@ -1878,40 +1874,6 @@ def main():
         server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
         server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
     print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 捷报命中 {ns_matched_cnt} 场 | 必发(Arb {arb_matched_cnt} / 500 {bf500_cnt}) | PM {matched_cnt} 场 | {odds_note} | {ai_mode}")
-
-    # 自动同步全量数据到阿里云 Web 平台
-    try:
-        hist_rows = []
-        if os.path.exists(RECORDS_FILE):
-            with open(RECORDS_FILE, "r", encoding="utf-8-sig", newline="") as f:
-                hist_rows = list(csv.DictReader(f))[-120:]
-        web_payload = {
-            "updated_at": now_str,
-            "target_wk": target_wk,
-            "biz_date": biz_date,
-            "meta": {"ai_mode": ai_mode, "odds_note": odds_note, "ns_note": ns_note, "bf_status": bf_status},
-            "matches": [
-                {
-                    **it["jc"],
-                    "pm": it["pm"],
-                    "cross_data": it["cross_data"],
-                    "anomalies": it["anomalies"],
-                    "signal_tags": it["signal_tags"],
-                    "ai_text": ai_map.get(it["jc"]["key"]) or build_clear_rule_analysis(it),
-                }
-                for it in items
-            ],
-            "history": hist_rows,
-        }
-        r_push = requests.post(
-            "http://47.96.67.182:8765/api/push",
-            headers={"X-Push-Token": "jc_push_2026_secret"},
-            json=web_payload,
-            timeout=15,
-        )
-        print(f"[Web同步] HTTP {r_push.status_code} {r_push.text[:100]}")
-    except Exception as e:
-        print(f"[Web同步失败] {e}")
 
 
 if __name__ == "__main__":
