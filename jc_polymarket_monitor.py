@@ -12,6 +12,7 @@ from email.mime.text import MIMEText
 from urllib.parse import quote
 import requests
 from nowscore_client import fetch_nowscore_odds_summary
+from gsheets_manager import validate_and_build_strategies, upsert_strategies_to_sheet
 
 
 def match_nowscore_odds(home_name: str, away_name: str, nowscore_rows: list) -> dict:
@@ -1377,10 +1378,15 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
         "【评级与倾向】先给信心星级（★★★★★极稳 / ★★★★较稳 / ★★★常规 / ★★防冷 / ★高危），若触发反转标出【临场反转】；明确竞彩胜平负、让球方向；若有亚指，必须写出具体队名和让球/受让盘口；\n"
         "【筹码与资金博弈】明确拆解“散户端是否过热”与“机构端（平博亚指+必发大单+PM盘口）是顺势承接还是借势出货”；\n"
         "【实战策略与比分】给出具体操作、大小球倾向（若有PM大小球数据），以及 1-2 个参考比分。\n"
-        "此外，请在 JSON 中增加固定键 \"_combos\"，综合全天所有场次给出实战方案（用 \\n 换行）：\n"
-        "\"【稳胆】1-2场最稳场次+方向+核心共振理由；\\n【二串一】2场精选组合+方向+逻辑；\\n【多串博单】3-4场高赔/防冷博单组合+逻辑；\\n【风险避坑】1-2场散户过热或资金严重背离的高危场次+避坑原因。\"\n"
-        "严格返回纯 JSON 对象 {\"_combos\": \"组合建议\", \"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
-        f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
+        "此外，请在 JSON 中增加固定键 \"_strategies\"，严格按以下 JSON 结构输出 4 档组合（只用竞彩真实开售的胜/平/负/让胜/让平/让负，赔率不达标或无把握的档位直接设为空对象 {}）：\n"
+        "\"_strategies\": {\n"
+        "  \"稳胆\": {\"legs\": [{\"match_num\": \"周一004\", \"pick\": \"胜\"}], \"reason\": \"一句话核心理由\"},\n"
+        "  \"二串≥2.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"胜\"}, {\"match_num\": \"...\", \"pick\": \"胜\"}], \"reason\": \"两场真实竞彩赔率相乘必须>=2.0\"},\n"
+        "  \"二串≥3.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"让胜\"}, {\"match_num\": \"...\", \"pick\": \"胜\"}], \"reason\": \"两场真实竞彩赔率相乘必须>=3.0\"},\n"
+        "  \"博单≥10.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"让胜\"}, ...], \"reason\": \"2~4场真实竞彩赔率相乘必须>=10.0\"},\n"
+        "  \"风险避坑\": \"1-2场散户过热或资金背离的高危场次+原因\"\n"
+        "}\n"
+        "严格返回纯 JSON 对象 {\"_strategies\": {...}, \"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
     )
 
     last_err = ""
