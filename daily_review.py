@@ -204,7 +204,6 @@ def extract_pred_and_eval(r: dict) -> dict:
         elif "下盘" in head and line is not None:
             hc_side = "客" if line < 0 else ("主" if line > 0 else "")
     if not hc_side and line is not None:
-        # 无 AI 文本时，默认按上盘方向统计
         hc_side = "主" if line < 0 else ("客" if line > 0 else "")
 
     if hc_side and line is not None:
@@ -571,10 +570,22 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     fav_rate = (overall["fav"] / overall["total"] * 100) if overall["total"] else 0.0
     upset_rate = (overall["upset"] / overall["total"] * 100) if overall["total"] else 0.0
 
-    # 1. 最新结算场次明细（队名 -> 赛前预测 -> 让球方向 -> 实际比分 -> 方向命中色块 -> 让球命中色块 -> 其他数据）
+    # 1. 最新结算场次明细（无新结算时自动展示最近一期已结算场次）
+    display_rows = newly_settled
+    if not display_rows and all_settled:
+        last_date = max(r.get("biz_date", "") for r in all_settled)
+        display_rows = [r for r in all_settled if r.get("biz_date") == last_date]
+
     if newly_settled:
+        sec1_title = "1. 最新结算场次明细（预测方向 × 让球方向 × 红黑对照）"
+    elif display_rows:
+        sec1_title = f"1. 最近一期复盘明细（{display_rows[0].get('biz_date', '')} · 预测方向 × 让球方向 × 红黑对照）"
+    else:
+        sec1_title = "1. 最新结算场次明细（预测方向 × 让球方向 × 红黑对照）"
+
+    if display_rows:
         detail_rows = []
-        for r in newly_settled:
+        for r in display_rows:
             ev = extract_pred_and_eval(r)
             had_txt = f"{r.get('had_h')}/{r.get('had_d')}/{r.get('had_a')}" if r.get("had_h") else "-"
             pm_txt = f"PM:{r.get('pm_top_dir')} {r.get('pm_top_prob')}% (OBI {r.get('pm_top_obi')})" if r.get("pm_top_dir") else ""
@@ -624,7 +635,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
           {''.join(detail_rows)}
         </table>"""
     else:
-        detail_html = "<p style='color:#64748b;font-size:13px;'>本次暂无新完赛场次结算。</p>"
+        detail_html = "<p style='color:#64748b;font-size:13px;'>暂无已完赛场次记录。</p>"
 
     # 2. 规则标签胜率 + 均注模拟盈亏 & ROI
     if tag_stats:
@@ -708,7 +719,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
           {ai_html}
         </div>
 
-        <h3 style="margin:14px 0 6px;color:#1e3a8a;font-size:14px;">1. 最新结算场次明细（预测方向 × 让球方向 × 红黑对照）</h3>
+        <h3 style="margin:14px 0 6px;color:#1e3a8a;font-size:14px;">{sec1_title}</h3>
         {detail_html}
 
         <h3 style="margin:18px 0 6px;color:#1e3a8a;font-size:14px;">2. 规则标签胜率 & 均注模拟盈亏（满 30 场可正式采信）</h3>
