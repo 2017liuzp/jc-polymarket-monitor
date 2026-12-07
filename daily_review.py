@@ -9,6 +9,7 @@ from datetime import datetime, timezone, timedelta
 from email.header import Header
 from email.mime.text import MIMEText
 import requests
+from gsheets_manager import settle_sheet_strategies
 
 # ================= 基础配置 =================
 SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
@@ -748,6 +749,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
 
 def main():
     newly_settled, all_settled = settle_records()
+    settle_sheet_strategies(all_settled)
     html = build_email_html(newly_settled, all_settled)
     today_str = datetime.now(BJ_TZ).strftime("%m-%d")
     subject = f"赛果复盘日报 ({today_str} | 新结算{len(newly_settled)}场 / 累计{len(all_settled)}场)"
