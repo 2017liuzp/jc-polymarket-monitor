@@ -184,11 +184,11 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
             "strategy": st_name, "detail": detail_str, "total_odd": total_odd,
             "reason": reason, "min_ko_ts": min_ko_ts, "legs": legs_out,
         })
+        reason_html = f" <span style='color:#475569;'>— {reason}</span>" if reason else ""
         html_lines.append(
             f"<div style='margin-bottom:4px;'><strong style='color:#1e3a8a;'>【{st_name}】</strong>"
             f"<span style='background:#dbeafe;color:#1d4ed8;font-weight:700;padding:1px 6px;border-radius:4px;font-size:12px;margin-right:4px;'>总赔 {total_odd:.2f}</span>"
-            f"<strong>{detail_str}</strong>"
-            f"{f' <span style=\"color:#475569;\">— {reason}</span>' if reason else ''}</div>"
+            f"<strong>{detail_str}</strong>{reason_html}</div>"
         )
 
     risk_avoid = ai_strategies.get("风险避坑")
