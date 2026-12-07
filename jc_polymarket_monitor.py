@@ -106,7 +106,7 @@ CSV_FIELDS = [
     "biz_date", "match_num", "league", "home", "away", "kickoff",
     "had_h", "had_d", "had_a", "euro_h", "euro_d", "euro_a", "asian",
     "pm_vol", "pm_top_dir", "pm_top_prob", "pm_top_obi",
-    "tags", "score", "result", "favorite_hit", "upset_hit", "status",
+    "tags", "ai_verdict", "score", "result", "favorite_hit", "upset_hit", "status",
 ]
 
 JC_URLS = {
@@ -775,7 +775,7 @@ def evaluate_signal_tags(jc: dict, init_d: dict, pm: dict | None, euro_flag: boo
     return cold_tags if cold_tags else steady_tags
 
 
-def upsert_records_csv(items: list, biz_date: str):
+def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
     existing_rows = []
     if os.path.exists(RECORDS_FILE):
         try:
@@ -796,6 +796,7 @@ def upsert_records_csv(items: list, biz_date: str):
             pm_top_dir, pm_top_prob, pm_top_obi = tk, str(pm["1x2"][tk]["prob"]), str(pm["1x2"][tk]["obi"])
         had = jc["had"] or ["", "", ""]
         euro = jc["euro"] or ["", "", ""]
+        verdict = (ai_map or {}).get(jc["key"]) or old.get("ai_verdict", "")
         row_map[rk] = {
             "biz_date": biz_date, "match_num": jc["match_num"], "league": jc["league"],
             "home": jc["home"], "away": jc["away"], "kickoff": jc["kickoff_str"],
@@ -805,12 +806,13 @@ def upsert_records_csv(items: list, biz_date: str):
             "pm_vol": pm["total_vol"] if pm else 0,
             "pm_top_dir": pm_top_dir, "pm_top_prob": pm_top_prob, "pm_top_obi": pm_top_obi,
             "tags": "|".join(it["signal_tags"]),
+            "ai_verdict": str(verdict).replace("\n", " "),
             "score": old.get("score", ""), "result": old.get("result", ""),
             "favorite_hit": old.get("favorite_hit", ""), "upset_hit": old.get("upset_hit", ""),
             "status": "pending",
         }
     with open(RECORDS_FILE, "w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=CSV_FIELDS)
+        writer = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(row_map.values())
 
@@ -1358,17 +1360,24 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
             "nowscore_euro": jc.get("ns_euro") or None, "nowscore_asian": jc.get("ns_asian") or None,
             "cross_validation": it["cross_data"], "signal_tags": it["signal_tags"],
+            "prev_ai_verdict": it["prev"].get("ai_verdict") or None,
             "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
         })
 
     prompt = (
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实 JSON 数据做深度研判：\n"
         "【严禁编造约束】如果某场比赛的字段为 null/空，严禁编造或提及不存在的数据，只基于实际存在的数据分析！\n"
-        "为每场输出一段结构化、果断的中文专业研判（130~180字），严格按以下3行格式输出（用 \\n 换行）：\n"
-        "【评级与倾向】先给信心星级（★★★★★极稳 / ★★★★较稳 / ★★★常规 / ★★防冷 / ★高危），再明确竞彩胜平负、让球方向；若有亚指，必须写出具体队名和让球/受让盘口（如“特温特让一球”），不要只写上盘/下盘；\n"
-        "【筹码与资金博弈】把“散户筹码”（竞彩官方支持率/差异值/庄家盈亏）与“机构/聪明钱”（亚指升降盘降水、凯利方差、必发冷热与大单买卖、PM支持率/OBI）做对比，一针见血指出是“多维共振”还是“散户过热、机构出货”；\n"
-        "【实战策略与比分】给出具体操作（如单博主胜/让球防平/双选防冷）、大小球倾向（若有PM大小球数据），以及 1-2 个参考比分。\n"
-        "此外，请在 JSON 中增加固定键 \"_combos\"，综合全天所有场次给出实战方案（用 \\n 换行，严格基于已有数据）：\n"
+        "【核心分析框架：区分散户假象 vs 机构承接】\n"
+        "- 散户冲击假象：竞彩支持率远高于隐含概率(差异值>=+5%)、必发冷热飙升但大单以卖单(Lay)为主、PM小额波动或支持率虚高但OBI深度为负(-0.30以下)，而平博/捷报亚指纹丝不动。\n"
+        "- 机构真正承接：平博/捷报亚指同步升盘或实质性降水(>=0.05)、凯利方差收敛(<=0.04)、必发大单持续买单(Back)吃货且成交价压低、PM高成交下OBI转正或买盘增厚。\n"
+        "【观点锚定规则（防止反复横跳）】\n"
+        "- 若 prev_ai_verdict 存在，说明此前已出过研判。只要平博/捷报亚指未变，竞彩/必发/PM的短时波动一律视为散户噪音，必须保持原方向一致！\n"
+        "- 只有出现至少两项机构核心异动（亚指升降盘或水位变动>=0.05、必发大单方向彻底逆转、PM OBI实质反转>=0.20）时，才允许推翻原结论，且必须在开头标出【临场反转】并点明突变指标。\n"
+        "为每场输出一段果断、专业的中文研判（130~180字），严格按以下3行格式输出（用 \\n 换行）：\n"
+        "【评级与倾向】先给信心星级（★★★★★极稳 / ★★★★较稳 / ★★★常规 / ★★防冷 / ★高危），若触发反转标出【临场反转】；明确竞彩胜平负、让球方向；若有亚指，必须写出具体队名和让球/受让盘口；\n"
+        "【筹码与资金博弈】明确拆解“散户端是否过热”与“机构端（平博亚指+必发大单+PM盘口）是顺势承接还是借势出货”；\n"
+        "【实战策略与比分】给出具体操作、大小球倾向（若有PM大小球数据），以及 1-2 个参考比分。\n"
+        "此外，请在 JSON 中增加固定键 \"_combos\"，综合全天所有场次给出实战方案（用 \\n 换行）：\n"
         "\"【稳胆】1-2场最稳场次+方向+核心共振理由；\\n【二串一】2场精选组合+方向+逻辑；\\n【多串博单】3-4场高赔/防冷博单组合+逻辑；\\n【风险避坑】1-2场散户过热或资金严重背离的高危场次+避坑原因。\"\n"
         "严格返回纯 JSON 对象 {\"_combos\": \"组合建议\", \"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
         f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
@@ -1463,7 +1472,11 @@ def main():
                 hist_pts.append({"t": now_hm, "had": jc["had"]})
                 hist_pts = hist_pts[-12:]
 
-        cur_state = {"had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"], "asian": jc["asian"], "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"], "jqs": jc["jqs"], "bf": jc["bf"], "pm": pm_data}
+        cur_state = {
+            "had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"], "asian": jc["asian"],
+            "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"], "jqs": jc["jqs"], "bf": jc["bf"],
+            "pm": pm_data, "ai_verdict": prev_d.get("ai_verdict", ""),
+        }
         if not init_d:
             init_d, init_time = cur_state, now_str
         elif not init_d.get("euro") and jc["euro"]:
@@ -1490,11 +1503,15 @@ def main():
     if len(new_matches_snap) > 120:
         new_matches_snap = {k: new_matches_snap[k] for k in list(new_matches_snap.keys())[-120:]}
 
+    ai_map, ai_mode = fetch_gemini_batch_analysis(items)
+    for k, v in ai_map.items():
+        if k in new_matches_snap and isinstance(new_matches_snap[k].get("prev"), dict):
+            new_matches_snap[k]["prev"]["ai_verdict"] = v
+
     save_snapshot({"_updated_at": now_str, "_odds_cache": new_odds_cache, "matches": new_matches_snap})
     if items:
-        upsert_records_csv(items, biz_date)
+        upsert_records_csv(items, biz_date, ai_map)
 
-    ai_map, ai_mode = fetch_gemini_batch_analysis(items)
     cards = []
     matched_cnt = sum(1 for x in items if x["pm"])
     anomaly_cnt = sum(1 for x in items if x["anomalies"])
