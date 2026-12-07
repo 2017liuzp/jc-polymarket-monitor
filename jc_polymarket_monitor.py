@@ -1387,6 +1387,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
         "  \"风险避坑\": \"1-2场散户过热或资金背离的高危场次+原因\"\n"
         "}\n"
         "严格返回纯 JSON 对象 {\"_strategies\": {...}, \"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
+        f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
     )
 
     last_err = ""
@@ -1631,6 +1632,11 @@ def main():
         </div>""")
 
     bf_status = f"{arb_note}（命中 {arb_matched_cnt} 场）" + (" / 500已熔断" if bf500_cb["tripped"] else (f" / 500命中 {bf500_cnt} 场" if bf500_cnt > 0 else ""))
+
+    validated_strategies, st_html = validate_and_build_strategies(items, ai_map.get("_strategies"))
+    if validated_strategies:
+        upsert_strategies_to_sheet(biz_date, validated_strategies)
+
     raw_combos = ai_map.get("_combos", "")
     if not raw_combos and items:
         steady_list = [x for x in items if x["jc"]["had"] and not any(t.startswith("[冷") for t in x["signal_tags"])]
@@ -1655,7 +1661,13 @@ def main():
         raw_combos = "\n".join(lines)
 
     combos_html = ""
-    if raw_combos:
+    if st_html:
+        combos_html = f"""
+        <div style="background:#ffffff;border:1px solid #93c5fd;border-left:4px solid #2563eb;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#1e293b;line-height:1.75;">
+          <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日四档量化策略（已同步谷歌实盘库 · 实时竞彩赔率校验）</div>
+          {st_html}
+        </div>"""
+    elif raw_combos:
         c_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#1e3a8a;'>\1</strong>", str(raw_combos).replace("\n", "<br/>"))
         combos_html = f"""
         <div style="background:#ffffff;border:1px solid #93c5fd;border-left:4px solid #2563eb;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#1e293b;line-height:1.75;">
