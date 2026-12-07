@@ -3,7 +3,6 @@ import json
 import os
 import re
 import smtplib
-import time
 import unicodedata
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
@@ -24,7 +23,7 @@ CSV_FIELDS = [
     "biz_date", "match_num", "league", "home", "away", "kickoff",
     "had_h", "had_d", "had_a", "euro_h", "euro_d", "euro_a", "asian",
     "pm_vol", "pm_top_dir", "pm_top_prob", "pm_top_obi",
-    "tags", "score", "result", "favorite_hit", "upset_hit", "status",
+    "tags", "ai_verdict", "score", "result", "favorite_hit", "upset_hit", "status",
 ]
 
 HEADERS_WEB = {
@@ -48,8 +47,8 @@ LEAGUE_TO_ESPN = {
 TEAM_NAME_MAP = {
     "阿森纳": "arsenal", "利物浦": "liverpool", "曼城": "manchester city",
     "曼联": "manchester united", "切尔西": "chelsea", "热刺": "tottenham",
-    "纽卡斯尔": "newcastle", "阿斯顿维拉": "aston villa", "布莱顿": "brighton",
-    "西汉姆联": "west ham", "西汉姆": "west ham", "谢菲联": "sheffield united",
+    "纽卡斯尔": "newcastle", "纽卡": "newcastle", "阿斯顿维拉": "aston villa", "维拉": "aston villa",
+    "布莱顿": "brighton", "西汉姆联": "west ham", "西汉姆": "west ham", "谢菲联": "sheffield united",
     "富勒姆": "fulham", "布伦特福德": "brentford", "水晶宫": "crystal palace",
     "埃弗顿": "everton", "狼队": "wolves", "伯恩茅斯": "bournemouth",
     "诺丁汉森林": "nottingham forest", "莱斯特城": "leicester", "南安普顿": "southampton",
@@ -57,17 +56,20 @@ TEAM_NAME_MAP = {
     "阿拉维斯": "alaves", "西班牙人": "espanyol", "毕尔巴鄂": "athletic",
     "皇家社会": "real sociedad", "比利亚雷亚尔": "villarreal", "贝蒂斯": "betis",
     "塞维利亚": "sevilla", "瓦伦西亚": "valencia", "赫罗纳": "girona", "塞尔塔": "celta",
-    "拜仁": "bayern", "帕德博恩": "paderborn", "多特蒙德": "dortmund",
-    "勒沃库森": "leverkusen", "莱比锡": "leipzig", "莱红牛": "leipzig",
+    "奥萨苏纳": "osasuna", "马洛卡": "mallorca", "赫塔费": "getafe", "巴列卡诺": "rayo vallecano",
+    "埃尔切": "elche", "莱万特": "levante", "拜仁": "bayern", "帕德博恩": "paderborn",
+    "多特蒙德": "dortmund", "勒沃库森": "leverkusen", "莱比锡": "leipzig", "莱红牛": "leipzig",
     "法兰克福": "frankfurt", "斯图加特": "stuttgart", "比勒菲尔德": "bielefeld",
     "比勒费": "bielefeld", "德累斯顿": "dresden", "弗赖堡": "freiburg",
     "沃尔夫斯堡": "wolfsburg", "门兴": "monchengladbach", "美因茨": "mainz",
     "奥格斯堡": "augsburg", "科隆": "koln", "沙尔克04": "schalke", "埃沃斯堡": "elversberg",
-    "国米": "inter", "AC米兰": "ac milan", "尤文": "juventus", "尤文图斯": "juventus", "那不勒斯": "napoli",
-    "罗马": "roma", "博洛尼亚": "bologna", "拉齐奥": "lazio", "亚特兰大": "atalanta",
-    "佛罗伦萨": "fiorentina", "都灵": "torino",
+    "国米": "inter", "国际米兰": "inter", "AC米兰": "ac milan", "尤文": "juventus", "尤文图斯": "juventus",
+    "那不勒斯": "napoli", "罗马": "roma", "博洛尼亚": "bologna", "拉齐奥": "lazio",
+    "亚特兰大": "atalanta", "佛罗伦萨": "fiorentina", "都灵": "torino", "乌迪内斯": "udinese",
+    "卡利亚里": "cagliari", "帕尔马": "parma", "蒙扎": "monza", "科莫": "como",
     "巴黎": "paris", "巴黎圣曼": "paris", "图卢兹": "toulouse", "特鲁瓦": "troyes",
     "马赛": "marseille", "摩纳哥": "monaco", "里尔": "lille", "里昂": "lyon", "尼斯": "nice",
+    "雷恩": "rennes", "布雷斯特": "brest", "前进之鹰": "go ahead", "特温特": "twente",
     "东京FC": "tokyo", "川崎前锋": "kawasaki", "莫尔德": "molde", "维京": "viking",
     "浦和红钻": "urawa", "名古屋鲸": "nagoya", "大阪樱花": "cerezo osaka",
     "水户蜀葵": "mito hollyhock", "札幌冈萨": "sapporo",
@@ -76,13 +78,12 @@ TEAM_NAME_MAP = {
     "神户胜利": "vissel kobe", "大阪钢巴": "gamba osaka", "福冈黄蜂": "avispa fukuoka",
     "町田泽维": "machida zelvia", "柏太阳神": "kashiwa reysol",
     "西悉尼": "western sydney", "珀斯光荣": "perth glory", "珀斯": "perth glory",
-    "墨尔本城": "melbourne city", "墨尔本胜": "melbourne victory", "墨胜利": "melbourne victory", "悉尼FC": "sydney fc",
-    "中央海岸": "central coast", "布里斯班": "brisbane roar", "阿德莱德": "adelaide united",
-    "惠灵顿": "wellington phoenix", "奥克兰FC": "auckland fc",
-    "全北现代": "jeonbuk", "仁川联": "incheon",
-    "桑坦德竞技": "racing santander", "桑坦德": "racing santander", "拉科": "deportivo",
-    "蒙扎": "monza", "科莫": "como",
-    "特尔斯达": "telstar", "格罗宁根": "groningen", "奥斯": "oss", "阿尔梅勒": "almere", "坎布尔": "cambuur",
+    "墨尔本城": "melbourne city", "墨尔本胜": "melbourne victory", "墨胜利": "melbourne victory",
+    "悉尼FC": "sydney fc", "中央海岸": "central coast", "布里斯班": "brisbane roar",
+    "阿德莱德": "adelaide united", "惠灵顿": "wellington phoenix", "奥克兰FC": "auckland fc",
+    "全北现代": "jeonbuk", "仁川联": "incheon", "桑坦德竞技": "racing santander",
+    "桑坦德": "racing santander", "拉科": "deportivo", "特尔斯达": "telstar",
+    "格罗宁根": "groningen", "奥斯": "oss", "阿尔梅勒": "almere", "坎布尔": "cambuur",
     "阿贾克斯": "ajax", "埃因霍温": "psv", "费耶诺德": "feyenoord",
     "本菲卡": "benfica", "波尔图": "porto", "葡萄牙体育": "sporting", "布拉加": "braga",
     "吉维森特": "gil vicente", "阿马多拉": "amadora", "帕梅拉斯": "palmeiras", "格雷米奥": "gremio",
@@ -120,60 +121,34 @@ def _parse_had(r: dict) -> list[float] | None:
     return None
 
 
-# ================= 1. 500完场页抓分 =================
-def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
-    dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
-    results, seen = [], set()
-    for d_str in dates:
-        url = f"https://live.500.com/wanchang.php?e={d_str}"
+def is_past_finish_window(row: dict, now_bj: datetime) -> bool:
+    """时间锁：只有超过开赛时间 2小时20分 的比赛才允许结算，彻底杜绝未开赛场次误结算"""
+    biz_date = (row.get("biz_date") or "").strip()
+    kickoff = (row.get("kickoff") or "").strip()
+    if not biz_date:
+        return False
+    try:
+        biz_dt = datetime.strptime(biz_date, "%Y-%m-%d").replace(tzinfo=BJ_TZ)
+    except ValueError:
+        return False
+
+    m = re.match(r"(\d{2})-(\d{2})\s+(\d{2}):(\d{2})", kickoff)
+    if m:
+        mo, dy, hh, mm = map(int, m.groups())
+        yr = biz_dt.year
+        if biz_dt.month == 12 and mo == 1:
+            yr += 1
+        elif biz_dt.month == 1 and mo == 12:
+            yr -= 1
         try:
-            resp = requests.get(url, headers=HEADERS_WEB, timeout=15)
-            if resp.status_code != 200:
-                print(f"[500完场] {d_str} HTTP {resp.status_code}")
-                continue
-            resp.encoding = "gb18030"
-            cnt = 0
-            for tr_open, tr_body in re.findall(r"<tr\b([^>]*)>(.*?)</tr>", resp.text, re.S):
-                m_gy = re.search(r'\bgy=["\']([^"\']+)["\']', tr_open)
-                if not m_gy:
-                    continue
-                parts = [p.strip() for p in m_gy.group(1).split(",")]
-                if len(parts) < 3:
-                    continue
-                nh, na = norm_team_key(parts[1]), norm_team_key(parts[2])
-                if not nh or not na:
-                    continue
-                tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr_body, re.S)]
-                score = ""
-                for td in tds[3:10]:
-                    m_sc = re.search(r"(?<!\d)(\d{1,2})\s*[-:：]\s*(\d{1,2})(?!\d)", td)
-                    if m_sc:
-                        g1, g2 = m_sc.group(1), m_sc.group(2)
-                        if len(g2) == 2 and (g2.startswith("0") or int(g2) >= 15):
-                            continue
-                        score = f"{int(g1)}:{int(g2)}"
-                        break
-                if score and (nh, na) not in seen:
-                    seen.add((nh, na))
-                    results.append({"home": nh, "away": na, "score": score})
-                    cnt += 1
-            print(f"[500完场] {d_str} 获取完场比分 {cnt} 场")
-        except Exception as e:
-            print(f"[500完场] {d_str} 异常: {e}")
-    return results
+            ko_dt = datetime(yr, mo, dy, hh, mm, tzinfo=BJ_TZ)
+            return now_bj >= ko_dt + timedelta(hours=2, minutes=20)
+        except ValueError:
+            pass
+    return now_bj >= biz_dt + timedelta(hours=36)
 
 
-def lookup_cn_score(row: dict, cn_matches: list[dict]) -> str:
-    h, a = norm_team_key(row.get("home", "")), norm_team_key(row.get("away", ""))
-    if not h or not a:
-        return ""
-    for m in cn_matches:
-        if (h in m["home"] or m["home"] in h) and (a in m["away"] or m["away"] in a):
-            return m["score"]
-    return ""
-
-
-# ================= 2. ESPN 官方免费 JSON 抓分（备用源） =================
+# ================= 1. ESPN 官方完场 JSON（主源：最准，含 completed 严格校验） =================
 def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
     query_dates = set()
     for r in pending_rows:
@@ -231,6 +206,65 @@ def lookup_espn_score(row: dict, finished_matches: list[dict]) -> str:
     return ""
 
 
+# ================= 2. 500完场页抓分（严格校验完场状态 + clt1/clt3 比分标签） =================
+def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
+    dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
+    results, seen = [], set()
+    for d_str in dates:
+        url = f"https://live.500.com/wanchang.php?e={d_str}"
+        try:
+            resp = requests.get(url, headers=HEADERS_WEB, timeout=15)
+            if resp.status_code != 200:
+                print(f"[500完场] {d_str} HTTP {resp.status_code}")
+                continue
+            resp.encoding = "gb18030"
+            cnt = 0
+            for tr_open, tr_body in re.findall(r"<tr\b([^>]*)>(.*?)</tr>", resp.text, re.S):
+                m_gy = re.search(r'\bgy=["\']([^"\']+)["\']', tr_open)
+                if not m_gy:
+                    continue
+                tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr_body, re.S)]
+                # 必须严格包含“完”状态，防止未开赛或进行中场次被抓
+                if not any(td == "完" for td in tds[:6]):
+                    continue
+                parts = [p.strip() for p in m_gy.group(1).split(",")]
+                if len(parts) < 3:
+                    continue
+                nh, na = norm_team_key(parts[1]), norm_team_key(parts[2])
+                if not nh or not na:
+                    continue
+
+                # 优先精确提取 500 完场页专用比分标签 clt1 / clt3
+                m_h = re.search(r'class=["\'][^"\']*clt1[^"\']*["\'][^>]*>\s*(\d{1,2})\s*<', tr_body)
+                m_a = re.search(r'class=["\'][^"\']*clt3[^"\']*["\'][^>]*>\s*(\d{1,2})\s*<', tr_body)
+                score = f"{int(m_h.group(1))}:{int(m_a.group(1))}" if (m_h and m_a) else ""
+                if not score:
+                    for td in tds[4:8]:
+                        m_sc = re.fullmatch(r"(\d{1,2})\s*-\s*(\d{1,2})", td)
+                        if m_sc:
+                            score = f"{int(m_sc.group(1))}:{int(m_sc.group(2))}"
+                            break
+                if score and (d_str, nh, na) not in seen:
+                    seen.add((d_str, nh, na))
+                    results.append({"biz_date": d_str, "home": nh, "away": na, "score": score})
+                    cnt += 1
+            print(f"[500完场] {d_str} 获取完场比分 {cnt} 场")
+        except Exception as e:
+            print(f"[500完场] {d_str} 异常: {e}")
+    return results
+
+
+def lookup_cn_score(row: dict, cn_matches: list[dict]) -> str:
+    h, a = norm_team_key(row.get("home", "")), norm_team_key(row.get("away", ""))
+    bd = row.get("biz_date", "")
+    if not h or not a:
+        return ""
+    for m in cn_matches:
+        if m["biz_date"] == bd and (h in m["home"] or m["home"] in h) and (a in m["away"] or m["away"] in a):
+            return m["score"]
+    return ""
+
+
 # ================= 3. 结算逻辑 =================
 def settle_records() -> tuple[list[dict], list[dict]]:
     if not os.path.exists(RECORDS_FILE):
@@ -239,20 +273,23 @@ def settle_records() -> tuple[list[dict], list[dict]]:
     with open(RECORDS_FILE, "r", encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
 
-    pending = [r for r in rows if r.get("status") != "settled"]
+    now_bj = datetime.now(BJ_TZ)
+    # 仅筛选已过完场时间窗的待结算场次
+    pending = [r for r in rows if r.get("status") != "settled" and is_past_finish_window(r, now_bj)]
     if not pending:
-        print("无待结算场次")
+        print("无已完场待结算场次")
         return [], [r for r in rows if r.get("status") == "settled"]
 
-    print(f"待结算场次: {len(pending)} 场")
-    finished_500 = fetch_scores_500_wanchang(pending)
+    print(f"已过完场窗待结算场次: {len(pending)} 场")
     finished_espn = fetch_scores_espn(pending)
+    finished_500 = fetch_scores_500_wanchang(pending)
 
     newly_settled = []
     for r in rows:
-        if r.get("status") == "settled":
+        if r.get("status") == "settled" or not is_past_finish_window(r, now_bj):
             continue
-        sc = lookup_cn_score(r, finished_500) or lookup_espn_score(r, finished_espn)
+        # 优先 ESPN，其次 500 严格完场页
+        sc = lookup_espn_score(r, finished_espn) or lookup_cn_score(r, finished_500)
         if not sc:
             continue
         hg, ag = map(int, sc.split(":"))
@@ -268,7 +305,7 @@ def settle_records() -> tuple[list[dict], list[dict]]:
 
     if newly_settled:
         with open(RECORDS_FILE, "w", encoding="utf-8-sig", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=CSV_FIELDS)
+            writer = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore")
             writer.writeheader()
             writer.writerows(rows)
 
@@ -344,7 +381,6 @@ def discover_best_gemini_models() -> list[str]:
 
 
 def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], overall: dict, tag_stats: dict, odds_stats: dict) -> tuple[str, str]:
-    # 规则兜底摘要
     def fallback_text() -> str:
         lines = []
         if overall["total"] > 0:
@@ -355,9 +391,8 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
             key=lambda x: x[2], reverse=True,
         )
         if best_tags:
-            top = best_tags[0]
-            bot = best_tags[-1]
-            lines.append(f"• 当前回报率最高标签为 <strong>{top[0]}</strong>（ROI {top[2]:+.1f}%），表现最弱为 <strong>{bot[0]}</strong>（ROI {bot[2]:+.1f}%），建议优先采信高 ROI 冷门预警信号。")
+            top, bot = best_tags[0], best_tags[-1]
+            lines.append(f"• 当前回报率最高标签为 <strong>{top[0]}</strong>（ROI {top[2]:+.1f}%），表现最弱为 <strong>{bot[0]}</strong>（ROI {bot[2]:+.1f}%）。")
         return "<br/>".join(lines) or "样本积累中，待更多完赛数据后生成深度诊断。"
 
     if not GEMINI_API_KEY:
@@ -371,6 +406,7 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
             "asian": r.get("asian"),
             "pm": f"{r.get('pm_top_dir')} {r.get('pm_top_prob')}% OBI={r.get('pm_top_obi')} Vol=${r.get('pm_vol')}",
             "tags": r.get("tags"),
+            "pre_match_ai": (r.get("ai_verdict") or "")[:180],
             "score": f"{r.get('score')} ({r.get('result')})",
             "attr": "正路" if r.get("favorite_hit") == "1" else "冷门",
         }
@@ -387,8 +423,8 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
     }
 
     prompt = (
-        "你是足球量化交易复盘总监。请根据以下赛果复盘数据，输出一段干练、直击要害的中文诊断（180~260字，分3点，用【核心复盘】【有效/失效信号】【调优建议】分段，不要使用markdown代码块）：\n"
-        "1. 【核心复盘】点出本次新结算（或近期）场次中，赛前哪些指标（如凯利分歧、PM卖压/比分异动、亚指）准确预警了冷门或正路，哪些出现了误判；\n"
+        "你是足球量化交易复盘总监。请根据以下赛果复盘数据（含赛前终版AI研判 pre_match_ai），输出一段干练、直击要害的中文诊断（180~260字，分3点，用【核心复盘】【有效/失效信号】【调优建议】分段，不要使用markdown代码块）：\n"
+        "1. 【核心复盘】对照赛前终版研判与真实赛果，点出哪些场次成功识破了散户假象或抓住了机构承接，哪些场次出现了误判；\n"
         "2. 【有效/失效信号】结合各标签的历史命中率与均注ROI，明确指出哪些标签具备实战盈利价值，哪些标签目前亏损需要警惕；\n"
         "3. 【调优建议】结合赔率区间冷热分布，给出1-2条具体的下一阶段过滤或选场建议。\n"
         f"数据：{json.dumps({'overall': overall, 'recent': recent_brief, 'tags': tag_brief, 'odds_buckets': odds_stats}, ensure_ascii=False)}"
@@ -418,22 +454,32 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     fav_rate = (overall["fav"] / overall["total"] * 100) if overall["total"] else 0.0
     upset_rate = (overall["upset"] / overall["total"] * 100) if overall["total"] else 0.0
 
-    # 1. 最新结算场次明细（含赛前赔率/亚指/PM对照）
+    # 1. 最新结算场次明细（含赛前终版 AI 研判对照）
     if newly_settled:
         detail_rows = []
         for r in newly_settled:
             hit_txt = "<span style='color:#16a34a;font-weight:700;'>✅ 正路</span>" if r["favorite_hit"] == "1" else ("<span style='color:#dc2626;font-weight:700;'>🚨 冷门</span>" if r["upset_hit"] == "1" else "-")
             had_txt = f"{r.get('had_h')}/{r.get('had_d')}/{r.get('had_a')}" if r.get("had_h") else "-"
             pm_txt = f"{r.get('pm_top_dir')} {r.get('pm_top_prob')}%<br/><span style='color:#64748b;font-size:11px;'>OBI {r.get('pm_top_obi')}</span>" if r.get("pm_top_dir") else "-"
+            ai_v = (r.get("ai_verdict") or "").strip()
+            border_b = "none" if ai_v else "1px solid #e2e8f0"
             detail_rows.append(f"""
             <tr>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;font-size:12px;">{r['match_num']}<br/><span style="color:#64748b;">{r['league']}</span></td>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{r['home']} vs {r['away']}<div style="font-size:11px;color:#64748b;font-weight:400;">赔:{had_txt} {('| ' + r['asian']) if r.get('asian') else ''}</div></td>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;font-size:11.5px;">{pm_txt}</td>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:700;color:#0f172a;">{r['score']}<br/><span style="font-size:11px;font-weight:400;">{r['result']}</span></td>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;">{hit_txt}</td>
-              <td style="padding:6px;border-bottom:1px solid #e2e8f0;font-size:11px;color:#475569;">{r.get('tags') or '-'}</td>
+              <td style="padding:6px;border-bottom:{border_b};font-size:12px;">{r['match_num']}<br/><span style="color:#64748b;">{r['league']}</span></td>
+              <td style="padding:6px;border-bottom:{border_b};font-weight:600;">{r['home']} vs {r['away']}<div style="font-size:11px;color:#64748b;font-weight:400;">赔:{had_txt} {('| ' + r['asian']) if r.get('asian') else ''}</div></td>
+              <td style="padding:6px;border-bottom:{border_b};text-align:center;font-size:11.5px;">{pm_txt}</td>
+              <td style="padding:6px;border-bottom:{border_b};text-align:center;font-weight:700;color:#0f172a;">{r['score']}<br/><span style="font-size:11px;font-weight:400;">{r['result']}</span></td>
+              <td style="padding:6px;border-bottom:{border_b};text-align:center;">{hit_txt}</td>
+              <td style="padding:6px;border-bottom:{border_b};font-size:11px;color:#475569;">{r.get('tags') or '-'}</td>
             </tr>""")
+            if ai_v:
+                ai_v_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", ai_v.replace("\n", " "))
+                detail_rows.append(f"""
+                <tr>
+                  <td colspan="6" style="padding:5px 8px 8px;border-bottom:1px solid #cbd5e1;background:#fffbeb;font-size:11.5px;color:#78350f;line-height:1.55;">
+                    🤖 <strong>赛前终版研判：</strong>{ai_v_html}
+                  </td>
+                </tr>""")
         detail_html = f"""
         <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px;">
           <tr style="background:#f8fafc;color:#475569;font-size:11.5px;">
@@ -531,7 +577,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
           {ai_html}
         </div>
 
-        <h3 style="margin:14px 0 6px;color:#1e3a8a;font-size:14px;">1. 最新结算场次明细（赛前数据 vs 赛果对照）</h3>
+        <h3 style="margin:14px 0 6px;color:#1e3a8a;font-size:14px;">1. 最新结算场次明细（赛前终版研判 vs 赛果对照）</h3>
         {detail_html}
 
         <h3 style="margin:18px 0 6px;color:#1e3a8a;font-size:14px;">2. 规则标签胜率 & 均注模拟盈亏（满 30 场可正式采信）</h3>
