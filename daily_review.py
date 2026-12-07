@@ -121,6 +121,127 @@ def _parse_had(r: dict) -> list[float] | None:
     return None
 
 
+def _badge(text: str, bg: str, color: str = "#ffffff") -> str:
+    return (
+        f"<span style='display:inline-block;background:{bg};color:{color};"
+        f"padding:2px 7px;border-radius:4px;font-weight:700;font-size:11px;white-space:nowrap;'>{text}</span>"
+    )
+
+
+def _parse_asian_home_line(asian_str: str) -> float | None:
+    """解析主队让球数（负数=主让，正数=主受让，如 主(-0.5) -> -0.5）"""
+    if not asian_str:
+        return None
+    m = re.search(r"主\(([+-]?\d+(?:\.\d+)?)\)", asian_str)
+    if m:
+        return float(m.group(1))
+    # 捷报格式：初(...) -> 即(0.5 | ...) 或 即(-0/0.5 | ...)
+    part = re.split(r"->|→", asian_str)[-1]
+    m2 = re.search(r"即\(\s*([+-]?)(\d+(?:\.\d+)?)(?:/(\d+(?:\.\d+)?))?", part)
+    if m2:
+        sign = -1.0 if m2.group(1) == "-" else 1.0
+        v1 = float(m2.group(2))
+        v = (v1 + float(m2.group(3))) / 2.0 if m2.group(3) else v1
+        # 捷报正数表示主队让球，换算为主队盘口符号需取反
+        return -sign * v
+    return None
+
+
+def extract_pred_and_eval(r: dict) -> dict:
+    """提取赛前预测方向、让球方向，并结合实际比分生成命中色块"""
+    home, away = r.get("home", ""), r.get("away", "")
+    ai_v = (r.get("ai_verdict") or "").strip()
+    head = ai_v.split("【筹码")[0].split("【多维")[0] if ai_v else ""
+    res = r.get("result", "")
+
+    # 1. 赛前预测方向（1x2）
+    pred_1x2 = ""
+    if head:
+        if any(k in head for k in ("主不败", "胜/平", "胜平", "让胜")):
+            pred_1x2 = "主不败" if "主不败" in head or "胜平" in head or "胜/平" in head else ""
+        if not pred_1x2 and any(k in head for k in ("客不败", "平/负", "平负")):
+            pred_1x2 = "客不败"
+        if not pred_1x2:
+            if any(k in head for k in ("主胜", f"{home}胜", f"{home}赢")):
+                pred_1x2 = "主胜"
+            elif any(k in head for k in ("客胜", "主负", f"{away}胜", f"{away}赢")):
+                pred_1x2 = "客胜"
+            elif "平局" in head or "防平" in head:
+                pred_1x2 = "平局"
+    if not pred_1x2:
+        odds = _parse_had(r)
+        if odds:
+            pred_1x2 = ["主胜", "平局", "客胜"][min(range(3), key=lambda i: odds[i])]
+        elif (line := _parse_asian_home_line(r.get("asian", ""))) is not None:
+            pred_1x2 = "主胜" if line < 0 else ("客胜" if line > 0 else "平局")
+
+    # 判定方向是否命中
+    hit_1x2 = None
+    if pred_1x2 and res:
+        if pred_1x2 == "主不败":
+            hit_1x2 = res in ("主胜", "平局")
+        elif pred_1x2 == "客不败":
+            hit_1x2 = res in ("客胜", "平局")
+        else:
+            hit_1x2 = (pred_1x2 == res)
+    if hit_1x2 is True:
+        hit_1x2_html = _badge("命中", "#16a34a")
+    elif hit_1x2 is False:
+        hit_1x2_html = _badge("未中", "#dc2626")
+    else:
+        hit_1x2_html = _badge("-", "#e2e8f0", "#64748b")
+
+    # 2. 让球方向与判定
+    line = _parse_asian_home_line(r.get("asian", ""))
+    hc_side = ""  # "主" 或 "客"
+    if head:
+        if any(k in head for k in ("让胜", "主让", f"{home}让", f"{home}受让")):
+            hc_side = "主"
+        elif any(k in head for k in ("让负", "客让", f"{away}让", f"{away}受让")):
+            hc_side = "客"
+        elif "上盘" in head and line is not None:
+            hc_side = "主" if line < 0 else ("客" if line > 0 else "")
+        elif "下盘" in head and line is not None:
+            hc_side = "客" if line < 0 else ("主" if line > 0 else "")
+    if not hc_side and line is not None:
+        # 无 AI 文本时，默认按上盘方向统计
+        hc_side = "主" if line < 0 else ("客" if line > 0 else "")
+
+    if hc_side and line is not None:
+        disp_line = line if hc_side == "主" else -line
+        pred_hc = f"{hc_side}({disp_line:+g})" if disp_line != 0 else f"{hc_side}(0)"
+    elif hc_side:
+        pred_hc = "主让球" if hc_side == "主" else "客让球"
+    else:
+        pred_hc = "-"
+
+    hit_hc_html = _badge("-", "#e2e8f0", "#64748b")
+    sc = r.get("score", "")
+    if hc_side and line is not None and ":" in sc:
+        try:
+            hg, ag = map(int, sc.split(":"))
+            val = ((hg - ag) + line) if hc_side == "主" else ((ag - hg) - line)
+            if val >= 0.5:
+                hit_hc_html = _badge("赢盘", "#16a34a")
+            elif val > 0:
+                hit_hc_html = _badge("赢半", "#22c55e")
+            elif val == 0:
+                hit_hc_html = _badge("走水", "#d97706")
+            elif val > -0.5:
+                hit_hc_html = _badge("输半", "#ef4444")
+            else:
+                hit_hc_html = _badge("输盘", "#dc2626")
+        except Exception:
+            pass
+
+    return {
+        "pred_1x2": pred_1x2 or "-",
+        "pred_hc": pred_hc,
+        "hit_1x2_html": hit_1x2_html,
+        "hit_hc_html": hit_hc_html,
+    }
+
+
 def is_past_finish_window(row: dict, now_bj: datetime) -> bool:
     """时间锁：只有超过开赛时间 2小时20分 的比赛才允许结算，彻底杜绝未开赛场次误结算"""
     biz_date = (row.get("biz_date") or "").strip()
@@ -224,7 +345,6 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
                 if not m_gy:
                     continue
                 tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr_body, re.S)]
-                # 必须严格包含“完”状态，防止未开赛或进行中场次被抓
                 if not any(td == "完" for td in tds[:6]):
                     continue
                 parts = [p.strip() for p in m_gy.group(1).split(",")]
@@ -234,7 +354,6 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
                 if not nh or not na:
                     continue
 
-                # 优先精确提取 500 完场页专用比分标签 clt1 / clt3
                 m_h = re.search(r'class=["\'][^"\']*clt1[^"\']*["\'][^>]*>\s*(\d{1,2})\s*<', tr_body)
                 m_a = re.search(r'class=["\'][^"\']*clt3[^"\']*["\'][^>]*>\s*(\d{1,2})\s*<', tr_body)
                 score = f"{int(m_h.group(1))}:{int(m_a.group(1))}" if (m_h and m_a) else ""
@@ -274,7 +393,6 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         rows = list(csv.DictReader(f))
 
     now_bj = datetime.now(BJ_TZ)
-    # 仅筛选已过完场时间窗的待结算场次
     pending = [r for r in rows if r.get("status") != "settled" and is_past_finish_window(r, now_bj)]
     if not pending:
         print("无已完场待结算场次")
@@ -288,7 +406,6 @@ def settle_records() -> tuple[list[dict], list[dict]]:
     for r in rows:
         if r.get("status") == "settled" or not is_past_finish_window(r, now_bj):
             continue
-        # 优先 ESPN，其次 500 严格完场页
         sc = lookup_espn_score(r, finished_espn) or lookup_cn_score(r, finished_500)
         if not sc:
             continue
@@ -454,41 +571,55 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     fav_rate = (overall["fav"] / overall["total"] * 100) if overall["total"] else 0.0
     upset_rate = (overall["upset"] / overall["total"] * 100) if overall["total"] else 0.0
 
-    # 1. 最新结算场次明细（含赛前终版 AI 研判对照）
+    # 1. 最新结算场次明细（队名 -> 赛前预测 -> 让球方向 -> 实际比分 -> 方向命中色块 -> 让球命中色块 -> 其他数据）
     if newly_settled:
         detail_rows = []
         for r in newly_settled:
-            hit_txt = "<span style='color:#16a34a;font-weight:700;'>✅ 正路</span>" if r["favorite_hit"] == "1" else ("<span style='color:#dc2626;font-weight:700;'>🚨 冷门</span>" if r["upset_hit"] == "1" else "-")
+            ev = extract_pred_and_eval(r)
             had_txt = f"{r.get('had_h')}/{r.get('had_d')}/{r.get('had_a')}" if r.get("had_h") else "-"
-            pm_txt = f"{r.get('pm_top_dir')} {r.get('pm_top_prob')}%<br/><span style='color:#64748b;font-size:11px;'>OBI {r.get('pm_top_obi')}</span>" if r.get("pm_top_dir") else "-"
+            pm_txt = f"PM:{r.get('pm_top_dir')} {r.get('pm_top_prob')}% (OBI {r.get('pm_top_obi')})" if r.get("pm_top_dir") else ""
+            other_parts = [f"赔:{had_txt}"]
+            if r.get("asian"):
+                other_parts.append(r["asian"])
+            if pm_txt:
+                other_parts.append(pm_txt)
+            if r.get("tags"):
+                other_parts.append(f"<span style='color:#b45309;'>{r['tags']}</span>")
+            other_html = "<br/>".join(other_parts)
+
             ai_v = (r.get("ai_verdict") or "").strip()
             border_b = "none" if ai_v else "1px solid #e2e8f0"
             detail_rows.append(f"""
             <tr>
-              <td style="padding:6px;border-bottom:{border_b};font-size:12px;">{r['match_num']}<br/><span style="color:#64748b;">{r['league']}</span></td>
-              <td style="padding:6px;border-bottom:{border_b};font-weight:600;">{r['home']} vs {r['away']}<div style="font-size:11px;color:#64748b;font-weight:400;">赔:{had_txt} {('| ' + r['asian']) if r.get('asian') else ''}</div></td>
-              <td style="padding:6px;border-bottom:{border_b};text-align:center;font-size:11.5px;">{pm_txt}</td>
-              <td style="padding:6px;border-bottom:{border_b};text-align:center;font-weight:700;color:#0f172a;">{r['score']}<br/><span style="font-size:11px;font-weight:400;">{r['result']}</span></td>
-              <td style="padding:6px;border-bottom:{border_b};text-align:center;">{hit_txt}</td>
-              <td style="padding:6px;border-bottom:{border_b};font-size:11px;color:#475569;">{r.get('tags') or '-'}</td>
+              <td style="padding:6px;border-bottom:{border_b};">
+                <div style="font-weight:700;color:#0f172a;">{r['home']} vs {r['away']}</div>
+                <div style="font-size:11px;color:#64748b;">{r['match_num']} · {r['league']}</div>
+              </td>
+              <td style="padding:6px;border-bottom:{border_b};text-align:center;font-weight:700;color:#1e3a8a;white-space:nowrap;">{ev['pred_1x2']}</td>
+              <td style="padding:6px;border-bottom:{border_b};text-align:center;font-weight:600;color:#7e22ce;white-space:nowrap;">{ev['pred_hc']}</td>
+              <td style="padding:6px;border-bottom:{border_b};text-align:center;font-weight:700;color:#0f172a;white-space:nowrap;">{r['score']}<br/><span style="font-size:11px;font-weight:400;color:#475569;">{r['result']}</span></td>
+              <td style="padding:6px;border-bottom:{border_b};text-align:center;">{ev['hit_1x2_html']}</td>
+              <td style="padding:6px;border-bottom:{border_b};text-align:center;">{ev['hit_hc_html']}</td>
+              <td style="padding:6px;border-bottom:{border_b};font-size:11px;color:#475569;line-height:1.45;">{other_html}</td>
             </tr>""")
             if ai_v:
                 ai_v_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", ai_v.replace("\n", " "))
                 detail_rows.append(f"""
                 <tr>
-                  <td colspan="6" style="padding:5px 8px 8px;border-bottom:1px solid #cbd5e1;background:#fffbeb;font-size:11.5px;color:#78350f;line-height:1.55;">
+                  <td colspan="7" style="padding:5px 8px 8px;border-bottom:1px solid #cbd5e1;background:#fffbeb;font-size:11.5px;color:#78350f;line-height:1.55;">
                     🤖 <strong>赛前终版研判：</strong>{ai_v_html}
                   </td>
                 </tr>""")
         detail_html = f"""
-        <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px;">
-          <tr style="background:#f8fafc;color:#475569;font-size:11.5px;">
-            <th style="padding:6px;text-align:left;">期次/联赛</th>
-            <th style="padding:6px;text-align:left;">对阵 & 赛前盘口</th>
-            <th style="padding:6px;text-align:center;">PM赛前热门</th>
-            <th style="padding:6px;text-align:center;">完场比分</th>
-            <th style="padding:6px;text-align:center;">属性</th>
-            <th style="padding:6px;text-align:left;">赛前标签</th>
+        <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px;">
+          <tr style="background:#f8fafc;color:#475569;font-size:11.5px;border-bottom:1px solid #cbd5e1;">
+            <th style="padding:6px;text-align:left;">对阵 / 期次</th>
+            <th style="padding:6px;text-align:center;white-space:nowrap;">赛前预测</th>
+            <th style="padding:6px;text-align:center;white-space:nowrap;">让球方向</th>
+            <th style="padding:6px;text-align:center;white-space:nowrap;">实际比分</th>
+            <th style="padding:6px;text-align:center;white-space:nowrap;">方向命中</th>
+            <th style="padding:6px;text-align:center;white-space:nowrap;">让球命中</th>
+            <th style="padding:6px;text-align:left;">其他数据（盘口 / PM / 标签）</th>
           </tr>
           {''.join(detail_rows)}
         </table>"""
@@ -557,7 +688,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
 
     return f"""
     <html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#eef2f6;padding:14px;">
-      <div style="max-width:780px;margin:0 auto;background:#fff;border-radius:10px;padding:18px;border:1px solid #cbd5e1;">
+      <div style="max-width:860px;margin:0 auto;background:#fff;border-radius:10px;padding:18px;border:1px solid #cbd5e1;">
         <div style="background:#0f172a;color:#fff;border-radius:8px;padding:14px 16px;margin-bottom:14px;">
           <div style="font-size:17px;font-weight:700;">📊 竞彩 × Polymarket 每日量化复盘与诊断</div>
           <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">
@@ -577,7 +708,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
           {ai_html}
         </div>
 
-        <h3 style="margin:14px 0 6px;color:#1e3a8a;font-size:14px;">1. 最新结算场次明细（赛前终版研判 vs 赛果对照）</h3>
+        <h3 style="margin:14px 0 6px;color:#1e3a8a;font-size:14px;">1. 最新结算场次明细（预测方向 × 让球方向 × 红黑对照）</h3>
         {detail_html}
 
         <h3 style="margin:18px 0 6px;color:#1e3a8a;font-size:14px;">2. 规则标签胜率 & 均注模拟盈亏（满 30 场可正式采信）</h3>
