@@ -87,6 +87,9 @@ TEAM_NAME_MAP = {
     "格罗宁根": "groningen", "奥斯": "oss", "阿尔梅勒": "almere", "坎布尔": "cambuur",
     "阿贾克斯": "ajax", "埃因霍温": "psv", "费耶诺德": "feyenoord",
     "本菲卡": "benfica", "波尔图": "porto", "葡萄牙体育": "sporting", "布拉加": "braga",
+    "威尼斯": "venezia", "萨索洛": "sassuolo",
+    "罗德兹": "rodez", "兰斯": "reims",
+    "马拉加": "malaga", "阿尔维卡": "alverca", "摩雷伦斯": "moreirense",
     "吉维森特": "gil vicente", "阿马多拉": "amadora", "帕梅拉斯": "palmeiras", "格雷米奥": "gremio",
 }
 
