@@ -15,6 +15,31 @@ from nowscore_client import fetch_nowscore_odds_summary
 from gsheets_manager import validate_and_build_strategies, upsert_strategies_to_sheet
 
 
+CN_TEAM_ALIASES = {
+    "莱红牛": "莱比锡", "巴萨": "巴塞罗那", "拜仁": "拜仁慕尼黑",
+    "多特": "多特蒙德", "国米": "国际米兰", "尤文": "尤文图斯",
+    "巴黎圣曼": "巴黎圣日耳曼", "马竞": "马德里竞技", "皇马": "皇家马德里",
+    "维拉": "阿斯顿维拉", "纽卡": "纽卡斯尔", "热刺": "托特纳姆热刺",
+    "狼队": "伍尔弗汉普顿", "诺丁汉": "诺丁汉森林", "布伦特": "布伦特福德",
+    "葡体": "葡萄牙体育", "米堡": "米德尔斯堡", "谢菲联": "谢菲尔德联",
+}
+
+
+def _cn_team_match(a: str, b: str) -> bool:
+    """支持全称包含、别名映射、以及中文简称有序子序列匹配（如 巴黎圣曼 ∈ 巴黎圣日耳曼）"""
+    if not a or not b:
+        return False
+    a, b = CN_TEAM_ALIASES.get(a, a), CN_TEAM_ALIASES.get(b, b)
+    if a in b or b in a:
+        return True
+    short, long_s = (a, b) if len(a) <= len(b) else (b, a)
+    if len(short) >= 2:
+        it = iter(long_s)
+        if all(ch in it for ch in short):
+            return True
+    return False
+
+
 def match_nowscore_odds(home_name: str, away_name: str, nowscore_rows: list) -> dict:
     """按主客队名模糊匹配捷报欧赔和亚指"""
     h = (home_name or "").strip()
@@ -24,7 +49,7 @@ def match_nowscore_odds(home_name: str, away_name: str, nowscore_rows: list) -> 
     for row in nowscore_rows:
         rh = (row.get("home") or "").strip()
         ra = (row.get("away") or "").strip()
-        if rh and ra and (h in rh or rh in h) and (a in ra or ra in a):
+        if _cn_team_match(h, rh) and _cn_team_match(a, ra):
             return {
                 "euro_text": "" if row.get("euro_text") in ("无", "未匹配", None) else row.get("euro_text", ""),
                 "asian_text": "" if row.get("asian_text") in ("无", "未匹配", None) else row.get("asian_text", ""),
@@ -553,14 +578,53 @@ def fetch_arbworld_moneyway() -> tuple[list, str]:
     return rows, f"Arbworld已拉取 {len(rows)} 场"
 
 
+ARB_EN_ALIASES = {
+    "paris": ["psg", "paris sg", "paris saint germain", "paris"],
+    "manchester united": ["man utd", "man united", "manchester utd", "manchester united"],
+    "manchester city": ["man city", "manchester city"],
+    "tottenham": ["spurs", "tottenham"],
+    "wolves": ["wolverhampton", "wolves"],
+    "nottingham forest": ["nottm forest", "nott forest", "nottingham"],
+    "sheffield united": ["sheff utd", "sheffield utd", "sheffield united"],
+    "aston villa": ["a villa", "aston villa", "villa"],
+    "newcastle": ["newcastle utd", "newcastle"],
+    "west ham": ["west ham utd", "west ham"],
+    "atletico madrid": ["atl madrid", "atletico", "atl"],
+    "real madrid": ["r madrid", "real madrid"],
+    "athletic": ["ath bilbao", "athletic bilbao", "athletic club"],
+    "real sociedad": ["r sociedad", "real sociedad", "sociedad"],
+    "bayern": ["bayern munich", "bayern munchen", "bayern"],
+    "dortmund": ["borussia dortmund", "b dortmund", "dortmund"],
+    "monchengladbach": ["b monchengladbach", "gladbach", "monchengladbach"],
+    "leverkusen": ["bayer leverkusen", "leverkusen"],
+    "leipzig": ["rb leipzig", "leipzig"],
+    "inter": ["inter milan", "internazionale", "inter"],
+    "ac milan": ["ac milan", "milan"],
+    "psv": ["psv eindhoven", "psv"],
+    "az alkmaar": ["az alkmaar", "alkmaar"],
+    "sporting": ["sporting cp", "sporting lisbon", "sporting"],
+}
+
+
+def _en_team_match(mapped_en: str, target_raw: str) -> bool:
+    if not mapped_en or not target_raw:
+        return False
+    tgt = re.sub(r"[^a-z0-9\s]", " ", strip_accents(target_raw))
+    tgt = " ".join(tgt.split())
+    cands = ARB_EN_ALIASES.get(mapped_en, [mapped_en])
+    for c in cands:
+        if c in tgt or (len(tgt) >= 3 and tgt in c):
+            return True
+    return False
+
+
 def match_arbworld_event(jc: dict, arb_rows: list) -> dict | None:
     h_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], ""))
     a_en = strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
     if not h_en or not a_en or not arb_rows:
         return None
     for r in arb_rows:
-        rl, rr = strip_accents(r["left"]), strip_accents(r["right"])
-        if h_en in rl and (a_en in rr or rr in a_en):
+        if _en_team_match(h_en, r["left"]) and _en_team_match(a_en, r["right"]):
             return r
     return None
 
