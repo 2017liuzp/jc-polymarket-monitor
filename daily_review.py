@@ -10,12 +10,14 @@ from email.header import Header
 from email.mime.text import MIMEText
 import requests
 from gsheets_manager import settle_sheet_strategies
+from urllib.parse import quote
 
 # ================= 基础配置 =================
 SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+PROXY_500_URL = os.getenv("PROXY_500_URL", "").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
 RECORDS_FILE = "records.csv"
@@ -45,54 +47,17 @@ LEAGUE_TO_ESPN = {
     "欧冠": "uefa.champions", "欧联": "uefa.europa", "欧协联": "uefa.europa.conf",
 }
 
-TEAM_NAME_MAP = {
-    "阿森纳": "arsenal", "利物浦": "liverpool", "曼城": "manchester city",
-    "曼联": "manchester united", "切尔西": "chelsea", "热刺": "tottenham",
-    "纽卡斯尔": "newcastle", "纽卡": "newcastle", "阿斯顿维拉": "aston villa", "维拉": "aston villa",
-    "布莱顿": "brighton", "西汉姆联": "west ham", "西汉姆": "west ham", "谢菲联": "sheffield united",
-    "富勒姆": "fulham", "布伦特福德": "brentford", "水晶宫": "crystal palace",
-    "埃弗顿": "everton", "狼队": "wolves", "伯恩茅斯": "bournemouth",
-    "诺丁汉森林": "nottingham forest", "莱斯特城": "leicester", "南安普顿": "southampton",
-    "皇马": "real madrid", "巴萨": "barcelona", "马竞": "atletico madrid",
-    "阿拉维斯": "alaves", "西班牙人": "espanyol", "毕尔巴鄂": "athletic",
-    "皇家社会": "real sociedad", "比利亚雷亚尔": "villarreal", "贝蒂斯": "betis",
-    "塞维利亚": "sevilla", "瓦伦西亚": "valencia", "赫罗纳": "girona", "塞尔塔": "celta",
-    "奥萨苏纳": "osasuna", "马洛卡": "mallorca", "赫塔费": "getafe", "巴列卡诺": "rayo vallecano",
-    "埃尔切": "elche", "莱万特": "levante", "拜仁": "bayern", "帕德博恩": "paderborn",
-    "多特蒙德": "dortmund", "勒沃库森": "leverkusen", "莱比锡": "leipzig", "莱红牛": "leipzig",
-    "法兰克福": "frankfurt", "斯图加特": "stuttgart", "比勒菲尔德": "bielefeld",
-    "比勒费": "bielefeld", "德累斯顿": "dresden", "弗赖堡": "freiburg",
-    "沃尔夫斯堡": "wolfsburg", "门兴": "monchengladbach", "美因茨": "mainz",
-    "奥格斯堡": "augsburg", "科隆": "koln", "沙尔克04": "schalke", "埃沃斯堡": "elversberg",
-    "国米": "inter", "国际米兰": "inter", "AC米兰": "ac milan", "尤文": "juventus", "尤文图斯": "juventus",
-    "那不勒斯": "napoli", "罗马": "roma", "博洛尼亚": "bologna", "拉齐奥": "lazio",
-    "亚特兰大": "atalanta", "佛罗伦萨": "fiorentina", "都灵": "torino", "乌迪内斯": "udinese",
-    "卡利亚里": "cagliari", "帕尔马": "parma", "蒙扎": "monza", "科莫": "como",
-    "巴黎": "paris", "巴黎圣曼": "paris", "图卢兹": "toulouse", "特鲁瓦": "troyes",
-    "马赛": "marseille", "摩纳哥": "monaco", "里尔": "lille", "里昂": "lyon", "尼斯": "nice",
-    "雷恩": "rennes", "布雷斯特": "brest", "前进之鹰": "go ahead", "特温特": "twente",
-    "东京FC": "tokyo", "川崎前锋": "kawasaki", "莫尔德": "molde", "维京": "viking",
-    "浦和红钻": "urawa", "名古屋鲸": "nagoya", "大阪樱花": "cerezo osaka",
-    "水户蜀葵": "mito hollyhock", "札幌冈萨": "sapporo",
-    "新潟天鹅": "albirex niigata", "新泻天鹅": "albirex niigata",
-    "鹿岛鹿角": "kashima", "横滨水手": "yokohama", "广岛三箭": "sanfrecce",
-    "神户胜利": "vissel kobe", "大阪钢巴": "gamba osaka", "福冈黄蜂": "avispa fukuoka",
-    "町田泽维": "machida zelvia", "柏太阳神": "kashiwa reysol",
-    "西悉尼": "western sydney", "珀斯光荣": "perth glory", "珀斯": "perth glory",
-    "墨尔本城": "melbourne city", "墨尔本胜": "melbourne victory", "墨胜利": "melbourne victory",
-    "悉尼FC": "sydney fc", "中央海岸": "central coast", "布里斯班": "brisbane roar",
-    "阿德莱德": "adelaide united", "惠灵顿": "wellington phoenix", "奥克兰FC": "auckland fc",
-    "全北现代": "jeonbuk", "仁川联": "incheon", "桑坦德竞技": "racing santander",
-    "桑坦德": "racing santander", "拉科": "deportivo", "特尔斯达": "telstar",
-    "格罗宁根": "groningen", "奥斯": "oss", "阿尔梅勒": "almere", "坎布尔": "cambuur",
-    "阿贾克斯": "ajax", "埃因霍温": "psv", "费耶诺德": "feyenoord",
-    "本菲卡": "benfica", "波尔图": "porto", "葡萄牙体育": "sporting", "布拉加": "braga",
-    "威尼斯": "venezia", "萨索洛": "sassuolo",
-    "罗德兹": "rodez", "兰斯": "reims",
-    "马拉加": "malaga", "阿尔维卡": "alverca", "摩雷伦斯": "moreirense",
-    "吉维森特": "gil vicente", "阿马多拉": "amadora", "帕梅拉斯": "palmeiras", "格雷米奥": "gremio",
-}
+try:
+    from jc_polymarket_monitor import TEAM_NAME_MAP as _MONITOR_TEAM_MAP
+except Exception:
+    _MONITOR_TEAM_MAP = {}
 
+TEAM_NAME_MAP = {
+    **_MONITOR_TEAM_MAP,
+    "罗德兹": "rodez",
+    "阿尔维卡": "alverca",
+    "摩雷伦斯": "moreirense",
+}
 
 def strip_accents(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
@@ -335,44 +300,59 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
     dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
     results, seen = [], set()
     for d_str in dates:
-        url = f"https://live.500.com/wanchang.php?e={d_str}"
-        try:
-            resp = requests.get(url, headers=HEADERS_WEB, timeout=15)
-            if resp.status_code != 200:
-                print(f"[500完场] {d_str} HTTP {resp.status_code}")
-                continue
-            resp.encoding = "gb18030"
-            cnt = 0
-            for tr_open, tr_body in re.findall(r"<tr\b([^>]*)>(.*?)</tr>", resp.text, re.S):
-                m_gy = re.search(r'\bgy=["\']([^"\']+)["\']', tr_open)
-                if not m_gy:
-                    continue
-                tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr_body, re.S)]
-                if not any(td == "完" for td in tds[:6]):
-                    continue
-                parts = [p.strip() for p in m_gy.group(1).split(",")]
-                if len(parts) < 3:
-                    continue
-                nh, na = norm_team_key(parts[1]), norm_team_key(parts[2])
-                if not nh or not na:
-                    continue
+        target_url = f"https://live.500.com/wanchang.php?e={d_str}"
+        html = ""
+        if PROXY_500_URL:
+            try:
+                sep = "&" if "?" in PROXY_500_URL else "?"
+                resp = requests.get(f"{PROXY_500_URL}{sep}url={quote(target_url, safe='')}", timeout=18)
+                if resp.status_code == 200:
+                    resp.encoding = "gb18030"
+                    html = resp.text
+            except Exception as e:
+                print(f"[500完场中转] {d_str} 异常: {e}")
+        if not html:
+            try:
+                resp = requests.get(target_url, headers=HEADERS_WEB, timeout=15)
+                if resp.status_code == 200:
+                    resp.encoding = "gb18030"
+                    html = resp.text
+                else:
+                    print(f"[500完场] {d_str} HTTP {resp.status_code}")
+            except Exception as e:
+                print(f"[500完场] {d_str} 异常: {e}")
+        if not html:
+            continue
 
-                m_h = re.search(r'class=["\'][^"\']*clt1[^"\']*["\'][^>]*>\s*(\d{1,2})\s*<', tr_body)
-                m_a = re.search(r'class=["\'][^"\']*clt3[^"\']*["\'][^>]*>\s*(\d{1,2})\s*<', tr_body)
-                score = f"{int(m_h.group(1))}:{int(m_a.group(1))}" if (m_h and m_a) else ""
-                if not score:
-                    for td in tds[4:8]:
-                        m_sc = re.fullmatch(r"(\d{1,2})\s*-\s*(\d{1,2})", td)
-                        if m_sc:
-                            score = f"{int(m_sc.group(1))}:{int(m_sc.group(2))}"
-                            break
-                if score and (d_str, nh, na) not in seen:
-                    seen.add((d_str, nh, na))
-                    results.append({"biz_date": d_str, "home": nh, "away": na, "score": score})
-                    cnt += 1
-            print(f"[500完场] {d_str} 获取完场比分 {cnt} 场")
-        except Exception as e:
-            print(f"[500完场] {d_str} 异常: {e}")
+        cnt = 0
+        for tr_open, tr_body in re.findall(r"<tr\b([^>]*)>(.*?)</tr>", html, re.S):
+            m_gy = re.search(r'\bgy=["\']([^"\']+)["\']', tr_open)
+            if not m_gy:
+                continue
+            tds = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr_body, re.S)]
+            if not any(td == "完" for td in tds[:6]):
+                continue
+            parts = [p.strip() for p in m_gy.group(1).split(",")]
+            if len(parts) < 3:
+                continue
+            nh, na = norm_team_key(parts[1]), norm_team_key(parts[2])
+            if not nh or not na:
+                continue
+
+            m_h = re.search(r'class=["\'][^"\']*clt1[^"\']*["\'][^>]*>\s*(\d{1,2})\s*<', tr_body)
+            m_a = re.search(r'class=["\'][^"\']*clt3[^"\']*["\'][^>]*>\s*(\d{1,2})\s*<', tr_body)
+            score = f"{int(m_h.group(1))}:{int(m_a.group(1))}" if (m_h and m_a) else ""
+            if not score:
+                for td in tds[4:8]:
+                    m_sc = re.fullmatch(r"(\d{1,2})\s*-\s*(\d{1,2})", td)
+                    if m_sc:
+                        score = f"{int(m_sc.group(1))}:{int(m_sc.group(2))}"
+                        break
+            if score and (d_str, nh, na) not in seen:
+                seen.add((d_str, nh, na))
+                results.append({"biz_date": d_str, "home": nh, "away": na, "score": score})
+                cnt += 1
+        print(f"[500完场] {d_str} 获取完场比分 {cnt} 场")
     return results
 
 
