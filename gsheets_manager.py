@@ -33,6 +33,10 @@ def _get_sheet():
         scopes = ["https://www.googleapis.com/auth/spreadsheets"]
         creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
         gc = gspread.authorize(creds)
+        if hasattr(gc, "set_timeout"):
+            gc.set_timeout(20)
+        elif hasattr(gc, "http_client") and hasattr(gc.http_client, "set_timeout"):
+            gc.http_client.set_timeout(20)
         return gc.open_by_key(sheet_id)
     except Exception as e:
         print(f"[GSheets] 连接失败: {type(e).__name__}: {e}")
@@ -137,20 +141,28 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
     if not isinstance(ai_strategies, dict) or not items:
         return [], ""
 
-    by_num = {it["jc"]["match_num"]: it["jc"] for it in items}
+    by_num = {
+        it["jc"]["match_num"]: it["jc"]
+        for it in items
+        if isinstance(it, dict) and isinstance(it.get("jc"), dict) and it["jc"].get("match_num")
+    }
     validated, html_lines = [], []
 
     for st_name, min_legs, max_legs, min_odd in STRATEGY_RULES:
         raw = ai_strategies.get(st_name)
-        if not isinstance(raw, dict) or not raw.get("legs"):
+        legs_raw = raw.get("legs") if isinstance(raw, dict) else None
+        if not isinstance(raw, dict) or not isinstance(legs_raw, list) or not legs_raw:
             html_lines.append(f"<div><strong style='color:#1e3a8a;'>【{st_name}】</strong><span style='color:#64748b;'>今日空仓（无达标把握场次）</span></div>")
             continue
 
         legs_out, total_odd, min_ko_ts = [], 1.0, None
         valid_flag = True
-        for lg in raw["legs"]:
-            mnum = str(lg.get("match_num", "")).strip()
-            pick = str(lg.get("pick", "")).strip()
+        for lg in legs_raw:
+            if not isinstance(lg, dict):
+                valid_flag = False
+                break
+            mnum = str(lg.get("match_num") or "").strip()
+            pick = str(lg.get("pick") or "").strip()
             jc = by_num.get(mnum)
             pool_info = PICK_TO_POOL.get(pick)
             if not jc or not pool_info:
@@ -158,14 +170,26 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
                 break
             pool_key, idx = pool_info
             odds_arr = jc.get(pool_key)
-            if not odds_arr or len(odds_arr) <= idx or not odds_arr[idx]:
+            if not isinstance(odds_arr, list) or len(odds_arr) <= idx or odds_arr[idx] is None:
                 valid_flag = False
                 break
-            odd_val = float(odds_arr[idx])
+            try:
+                odd_val = float(odds_arr[idx])
+            except (ValueError, TypeError):
+                valid_flag = False
+                break
+            if odd_val <= 0:
+                valid_flag = False
+                break
             total_odd *= odd_val
             if jc.get("kickoff_ts"):
                 min_ko_ts = jc["kickoff_ts"] if min_ko_ts is None else min(min_ko_ts, jc["kickoff_ts"])
-            gl_int = int(jc["goal_line"]) if (pool_key == "hhad" and str(jc.get("goal_line", "")).lstrip("+-").isdigit()) else 0
+            gl_int = 0
+            if pool_key == "hhad":
+                try:
+                    gl_int = int(str(jc.get("goal_line") or "").strip())
+                except (ValueError, TypeError):
+                    gl_int = 0
             legs_out.append({
                 "match_num": mnum, "home": jc["home"], "away": jc["away"],
                 "pick": pick, "pool": pool_key, "goal_line": gl_int, "odd": odd_val,
@@ -179,7 +203,7 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
         detail_str = " + ".join(
             f"{x['match_num']} {x['home']}({x['pick']}@{x['odd']:.2f})" for x in legs_out
         )
-        reason = str(raw.get("reason", "")).strip()
+        reason = str(raw.get("reason") or "").strip()
         validated.append({
             "strategy": st_name, "detail": detail_str, "total_odd": total_odd,
             "reason": reason, "min_ko_ts": min_ko_ts, "legs": legs_out,
@@ -256,14 +280,17 @@ def upsert_strategies_to_sheet(biz_date: str, strategies: list[dict]):
 
 
 def _eval_leg(leg: dict, score_str: str) -> bool | None:
-    if ":" not in score_str:
+    if not isinstance(leg, dict) or not score_str or ":" not in str(score_str):
         return None
     try:
-        hg, ag = map(int, score_str.split(":"))
-    except ValueError:
+        hg, ag = map(int, str(score_str).split(":", 1))
+    except (ValueError, TypeError):
         return None
-    pick = leg.get("pick", "")
-    gl = int(leg.get("goal_line", 0)) if leg.get("pool") == "hhad" else 0
+    pick = str(leg.get("pick") or "").strip()
+    try:
+        gl = int(leg.get("goal_line") or 0) if leg.get("pool") == "hhad" else 0
+    except (ValueError, TypeError):
+        gl = 0
     diff = (hg + gl) - ag
     if pick in ("胜", "主胜", "让胜"):
         return diff > 0
@@ -297,11 +324,14 @@ def settle_sheet_strategies(all_settled_rows: list[dict]):
                 legs = json.loads(row[10])
             except Exception:
                 continue
-            if not legs:
+            if not isinstance(legs, list) or not legs:
                 continue
 
             leg_results, res_texts = [], []
             for lg in legs:
+                if not isinstance(lg, dict):
+                    leg_results.append(None)
+                    continue
                 sc = score_map.get((biz_date, lg.get("match_num")), "")
                 if not sc:
                     leg_results.append(None)

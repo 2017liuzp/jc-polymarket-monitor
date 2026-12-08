@@ -3,6 +3,7 @@ import json
 import os
 import re
 import smtplib
+import time
 import unicodedata
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
@@ -48,9 +49,10 @@ LEAGUE_TO_ESPN = {
 }
 
 try:
-    from jc_polymarket_monitor import TEAM_NAME_MAP as _MONITOR_TEAM_MAP
+    from jc_polymarket_monitor import TEAM_NAME_MAP as _MONITOR_TEAM_MAP, _en_team_match
 except Exception:
     _MONITOR_TEAM_MAP = {}
+    _en_team_match = None
 
 TEAM_NAME_MAP = {
     **_MONITOR_TEAM_MAP,
@@ -59,8 +61,16 @@ TEAM_NAME_MAP = {
     "摩雷伦斯": "moreirense",
 }
 
+_LATIN_TRANS = str.maketrans({"ø": "o", "Ø": "o", "ł": "l", "Ł": "l", "đ": "d", "Đ": "d", "ß": "ss", "æ": "ae", "Æ": "ae", "œ": "oe", "Œ": "oe"})
+
+
 def strip_accents(text: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+    s = str(text or "").translate(_LATIN_TRANS)
+    return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)).lower()
+
+
+def _norm_en_text(text: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9\s]", " ", strip_accents(text)).split())
 
 
 def clean_html_text(s: str) -> str:
@@ -118,10 +128,10 @@ def _parse_asian_home_line(asian_str: str) -> float | None:
 
 def extract_pred_and_eval(r: dict) -> dict:
     """提取赛前预测方向、让球方向，并结合实际比分生成命中色块"""
-    home, away = r.get("home", ""), r.get("away", "")
+    home, away = (r.get("home") or "").strip(), (r.get("away") or "").strip()
     ai_v = (r.get("ai_verdict") or "").strip()
     head = ai_v.split("【筹码")[0].split("【多维")[0] if ai_v else ""
-    res = r.get("result", "")
+    res = (r.get("result") or "").strip()
 
     # 1. 赛前预测方向（1x2）
     pred_1x2 = ""
@@ -141,7 +151,7 @@ def extract_pred_and_eval(r: dict) -> dict:
         odds = _parse_had(r)
         if odds:
             pred_1x2 = ["主胜", "平局", "客胜"][min(range(3), key=lambda i: odds[i])]
-        elif (line := _parse_asian_home_line(r.get("asian", ""))) is not None:
+        elif (line := _parse_asian_home_line(r.get("asian") or "")) is not None:
             pred_1x2 = "主胜" if line < 0 else ("客胜" if line > 0 else "平局")
 
     # 判定方向是否命中
@@ -161,7 +171,7 @@ def extract_pred_and_eval(r: dict) -> dict:
         hit_1x2_html = _badge("-", "#e2e8f0", "#64748b")
 
     # 2. 让球方向与判定
-    line = _parse_asian_home_line(r.get("asian", ""))
+    line = _parse_asian_home_line(r.get("asian") or "")
     hc_side = ""  # "主" 或 "客"
     if head:
         if any(k in head for k in ("让胜", "主让", f"{home}让", f"{home}受让")):
@@ -184,7 +194,7 @@ def extract_pred_and_eval(r: dict) -> dict:
         pred_hc = "-"
 
     hit_hc_html = _badge("-", "#e2e8f0", "#64748b")
-    sc = r.get("score", "")
+    sc = (r.get("score") or "").strip()
     if hc_side and line is not None and ":" in sc:
         try:
             hg, ag = map(int, sc.split(":"))
@@ -241,8 +251,12 @@ def is_past_finish_window(row: dict, now_bj: datetime) -> bool:
 def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
     query_dates = set()
     for r in pending_rows:
-        if r.get("biz_date"):
-            dt = datetime.strptime(r["biz_date"], "%Y-%m-%d")
+        bd = (r.get("biz_date") or "").strip()
+        if bd:
+            try:
+                dt = datetime.strptime(bd, "%Y-%m-%d")
+            except ValueError:
+                continue
             query_dates.add(dt.strftime("%Y%m%d"))
             query_dates.add((dt + timedelta(days=1)).strftime("%Y%m%d"))
 
@@ -253,10 +267,14 @@ def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
         cnt = 0
         for d_str in sorted(query_dates):
             try:
-                resp = requests.get(url, params={"dates": d_str}, headers=HEADERS_WEB, timeout=15)
+                resp = requests.get(url, params={"dates": d_str}, headers=HEADERS_WEB, timeout=(6, 12))
                 if resp.status_code != 200:
                     continue
-                for ev in resp.json().get("events") or []:
+                payload = resp.json()
+                events = (payload.get("events") or []) if isinstance(payload, dict) else []
+                for ev in events:
+                    if not isinstance(ev, dict):
+                        continue
                     ev_id = ev.get("id")
                     if ev_id in seen_ids:
                         continue
@@ -285,19 +303,26 @@ def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
 
 
 def lookup_espn_score(row: dict, finished_matches: list[dict]) -> str:
-    h_en = strip_accents(TEAM_NAME_MAP.get(row["home"].strip(), ""))
-    a_en = strip_accents(TEAM_NAME_MAP.get(row["away"].strip(), ""))
+    h_en = strip_accents(TEAM_NAME_MAP.get((row.get("home") or "").strip(), ""))
+    a_en = strip_accents(TEAM_NAME_MAP.get((row.get("away") or "").strip(), ""))
     if not h_en or not a_en:
         return ""
     for m in finished_matches:
-        if (h_en in m["home"] or m["home"] in h_en) and (a_en in m["away"] or m["away"] in a_en):
-            return m["score"]
+        mh, ma = m.get("home") or "", m.get("away") or ""
+        if _en_team_match:
+            if _en_team_match(h_en, mh) and _en_team_match(a_en, ma):
+                return m["score"]
+        else:
+            nh, na = _norm_en_text(h_en), _norm_en_text(a_en)
+            tmh, tma = _norm_en_text(mh), _norm_en_text(ma)
+            if (nh in tmh or (len(tmh) >= 3 and tmh in nh)) and (na in tma or (len(tma) >= 3 and tma in na)):
+                return m["score"]
     return ""
 
 
 # ================= 2. 500完场页抓分（严格校验完场状态 + clt1/clt3 比分标签） =================
 def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
-    dates = sorted({r["biz_date"] for r in pending_rows if r.get("biz_date")})
+    dates = sorted({(r.get("biz_date") or "").strip() for r in pending_rows if (r.get("biz_date") or "").strip()})
     results, seen = [], set()
     for d_str in dates:
         target_url = f"https://live.500.com/wanchang.php?e={d_str}"
@@ -305,7 +330,7 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
         if PROXY_500_URL:
             try:
                 sep = "&" if "?" in PROXY_500_URL else "?"
-                resp = requests.get(f"{PROXY_500_URL}{sep}url={quote(target_url, safe='')}", timeout=18)
+                resp = requests.get(f"{PROXY_500_URL}{sep}url={quote(target_url, safe='')}", timeout=(6, 15))
                 if resp.status_code == 200:
                     resp.encoding = "gb18030"
                     html = resp.text
@@ -313,7 +338,7 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
                 print(f"[500完场中转] {d_str} 异常: {e}")
         if not html:
             try:
-                resp = requests.get(target_url, headers=HEADERS_WEB, timeout=15)
+                resp = requests.get(target_url, headers=HEADERS_WEB, timeout=(6, 12))
                 if resp.status_code == 200:
                     resp.encoding = "gb18030"
                     html = resp.text
@@ -463,19 +488,23 @@ def calc_analytics(all_settled: list[dict]) -> tuple[dict, dict, dict, dict]:
 # ================= 5. Gemini 深度复盘诊断 =================
 def discover_best_gemini_models() -> list[str]:
     try:
-        resp = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=12)
+        resp = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=(6, 12))
         if resp.status_code != 200:
             return ["gemini-2.5-flash", "gemini-2.5-pro"]
+        payload = resp.json()
+        raw_models = (payload.get("models") or []) if isinstance(payload, dict) else []
         models = []
-        for m in resp.json().get("models", []):
-            name = m.get("name", "").replace("models/", "")
+        for m in raw_models:
+            if not isinstance(m, dict):
+                continue
+            name = (m.get("name") or "").replace("models/", "")
             nl = name.lower()
-            if nl.startswith("gemini-") and "generateContent" in m.get("supportedGenerationMethods", []):
+            if nl.startswith("gemini-") and "generateContent" in (m.get("supportedGenerationMethods") or []):
                 if not any(x in nl for x in ["tts", "image", "audio", "vision", "embedding", "lyria", "robotics", "thinking"]):
                     if "flash" in nl or "pro" in nl:
                         models.append(name)
         models.sort(key=lambda n: (1 if ("preview" in n or "exp" in n) else 0, 0 if "flash" in n else 1, n))
-        return models[:4] or ["gemini-2.5-flash", "gemini-2.5-pro"]
+        return models[:3] or ["gemini-2.5-flash", "gemini-2.5-pro"]
     except Exception:
         return ["gemini-2.5-flash", "gemini-2.5-pro"]
 
@@ -501,7 +530,7 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
     recent = newly_settled if newly_settled else all_settled[-6:]
     recent_brief = [
         {
-            "match": f"{r['match_num']} {r['league']} {r['home']} vs {r['away']}",
+            "match": f"{r.get('match_num') or ''} {r.get('league') or ''} {r.get('home') or ''} vs {r.get('away') or ''}",
             "had": f"{r.get('had_h')}/{r.get('had_d')}/{r.get('had_a')}",
             "asian": r.get("asian"),
             "pm": f"{r.get('pm_top_dir')} {r.get('pm_top_prob')}% OBI={r.get('pm_top_obi')} Vol=${r.get('pm_vol')}",
@@ -533,13 +562,19 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
     for model_name in discover_best_gemini_models():
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
         try:
-            resp = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=45)
+            resp = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=(10, 45))
             if resp.status_code == 200:
-                text = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-                text = text.replace("\n", "<br/>")
+                payload = resp.json()
+                cands = (payload.get("candidates") or []) if isinstance(payload, dict) else []
+                parts = ((cands[0].get("content") or {}).get("parts") or []) if cands and isinstance(cands[0], dict) else []
+                raw_txt = (parts[0].get("text") or "").strip() if parts and isinstance(parts[0], dict) else ""
+                if not raw_txt:
+                    continue
+                text = raw_txt.replace("\n", "<br/>")
                 text = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", text)
                 return text, f"{model_name} 深度复盘"
-        except Exception:
+        except Exception as e:
+            print(f"[Gemini复盘] {model_name} 异常: {type(e).__name__}: {e}")
             continue
 
     return fallback_text(), "内置量化规则（Gemini暂不可用）"
@@ -557,8 +592,8 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     # 1. 最新结算场次明细（无新结算时自动展示最近一期已结算场次）
     display_rows = newly_settled
     if not display_rows and all_settled:
-        last_date = max(r.get("biz_date", "") for r in all_settled)
-        display_rows = [r for r in all_settled if r.get("biz_date") == last_date]
+        last_date = max((r.get("biz_date") or "") for r in all_settled)
+        display_rows = [r for r in all_settled if (r.get("biz_date") or "") == last_date]
 
     if newly_settled:
         sec1_title = "1. 最新结算场次明细（预测方向 × 让球方向 × 红黑对照）"
@@ -587,12 +622,12 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
             detail_rows.append(f"""
             <tr>
               <td style="padding:6px;border-bottom:{border_b};">
-                <div style="font-weight:700;color:#0f172a;">{r['home']} vs {r['away']}</div>
-                <div style="font-size:11px;color:#64748b;">{r['match_num']} · {r['league']}</div>
+                <div style="font-weight:700;color:#0f172a;">{r.get('home') or ''} vs {r.get('away') or ''}</div>
+                <div style="font-size:11px;color:#64748b;">{r.get('match_num') or ''} · {r.get('league') or ''}</div>
               </td>
               <td style="padding:6px;border-bottom:{border_b};text-align:center;font-weight:700;color:#1e3a8a;white-space:nowrap;">{ev['pred_1x2']}</td>
               <td style="padding:6px;border-bottom:{border_b};text-align:center;font-weight:600;color:#7e22ce;white-space:nowrap;">{ev['pred_hc']}</td>
-              <td style="padding:6px;border-bottom:{border_b};text-align:center;font-weight:700;color:#0f172a;white-space:nowrap;">{r['score']}<br/><span style="font-size:11px;font-weight:400;color:#475569;">{r['result']}</span></td>
+              <td style="padding:6px;border-bottom:{border_b};text-align:center;font-weight:700;color:#0f172a;white-space:nowrap;">{r.get('score') or ''}<br/><span style="font-size:11px;font-weight:400;color:#475569;">{r.get('result') or ''}</span></td>
               <td style="padding:6px;border-bottom:{border_b};text-align:center;">{ev['hit_1x2_html']}</td>
               <td style="padding:6px;border-bottom:{border_b};text-align:center;">{ev['hit_hc_html']}</td>
               <td style="padding:6px;border-bottom:{border_b};font-size:11px;color:#475569;line-height:1.45;">{other_html}</td>
@@ -742,9 +777,20 @@ def main():
     msg["To"] = RECEIVER_EMAIL
     msg["Subject"] = Header(subject, "utf-8")
 
-    with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=15) as server:
-        server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
-        server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
+    last_smtp_err = None
+    for attempt in range(2):
+        try:
+            with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=20) as server:
+                server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
+                server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
+            last_smtp_err = None
+            break
+        except Exception as e:
+            last_smtp_err = e
+            if attempt == 0:
+                time.sleep(2)
+    if last_smtp_err is not None:
+        raise last_smtp_err
 
     print(f"复盘邮件发送成功 | 新结算 {len(newly_settled)} 场，累计 {len(all_settled)} 场")
 

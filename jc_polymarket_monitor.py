@@ -71,8 +71,16 @@ def _parse_cn_handicap(s: str) -> float | None:
     for k, v in sorted(ASIAN_LINE_MAP.items(), key=lambda x: -len(x[0])):
         if k in clean:
             return -v if neg else v
-    m = re.search(r"([+-]?\d+(?:\.\d+)?)", clean)
-    return float(m.group(1)) if m else None
+    hc_part = clean.split("|", 1)[0]
+    m_cmp = re.search(r"([+-]?)(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)", hc_part)
+    if m_cmp:
+        sign = -1.0 if (neg or m_cmp.group(1) == "-") else 1.0
+        return sign * (float(m_cmp.group(2)) + float(m_cmp.group(3))) / 2.0
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)", hc_part)
+    if not m:
+        return None
+    val = float(m.group(1))
+    return -abs(val) if neg else val
 
 
 def analyze_asian_lean(ns_asian: str, intl_asian: str) -> dict:
@@ -81,8 +89,13 @@ def analyze_asian_lean(ns_asian: str, intl_asian: str) -> dict:
         parts = re.split(r"→|->", ns_asian, maxsplit=1)
         p0, p1 = parts[0], parts[1]
         l0, l1 = _parse_cn_handicap(p0), _parse_cn_handicap(p1)
-        w0 = [float(x) for x in re.findall(r"\b(0\.\d{2}|1\.\d{2})\b", p0)]
-        w1 = [float(x) for x in re.findall(r"\b(0\.\d{2}|1\.\d{2})\b", p1)]
+        p0_w, p1_w = p0.split("[", 1)[0], p1.split("[", 1)[0]
+        if "|" in p0_w:
+            p0_w = p0_w.split("|", 1)[1]
+        if "|" in p1_w:
+            p1_w = p1_w.split("|", 1)[1]
+        w0 = [float(x) for x in re.findall(r"\b(0\.\d{2}|1\.\d{2})\b", p0_w)]
+        w1 = [float(x) for x in re.findall(r"\b(0\.\d{2}|1\.\d{2})\b", p1_w)]
         if l0 is not None and l1 is not None:
             upper = "主队(上盘)" if l1 > 0 else ("客队(上盘)" if l1 < 0 else "平手盘")
             diff_l = abs(l1) - abs(l0)
@@ -277,8 +290,16 @@ JQS_LABELS = ["0球", "1球", "2球", "3球", "4球", "5球", "6球", "7+球"]
 
 
 # ================= 工具函数 & 历史快照 =================
+_LATIN_TRANS = str.maketrans({"ø": "o", "Ø": "o", "ł": "l", "Ł": "l", "đ": "d", "Đ": "d", "ß": "ss", "æ": "ae", "Æ": "ae", "œ": "oe", "Œ": "oe"})
+
+
 def strip_accents(text: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+    s = str(text or "").translate(_LATIN_TRANS)
+    return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)).lower()
+
+
+def _norm_en_text(text: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9\s]", " ", strip_accents(text)).split())
 
 
 def clean_html_text(s: str) -> str:
@@ -294,7 +315,7 @@ def parse_num(s: str) -> float:
 
 
 def norm_probs(odds: list | None) -> list | None:
-    if not odds or len(odds) < 3 or any(o <= 0 for o in odds[:3]):
+    if not odds or len(odds) < 3 or any(o is None or o <= 0 for o in odds[:3]):
         return None
     inv = [1.0 / o for o in odds[:3]]
     s = sum(inv)
@@ -303,9 +324,11 @@ def norm_probs(odds: list | None) -> list | None:
 
 def calc_kelly_variance(h_list: list, d_list: list, a_list: list) -> list | None:
     n = len(h_list)
-    if n < 3:
+    if n < 3 or len(d_list) != n or len(a_list) != n:
         return None
     avg_odds = [sum(h_list) / n, sum(d_list) / n, sum(a_list) / n]
+    if any(o <= 0 for o in avg_odds):
+        return None
     inv = [1.0 / o for o in avg_odds]
     s = sum(inv)
     probs = [x / s for x in inv]
@@ -426,10 +449,11 @@ def get_dual_history(prev_matches: dict, key: str) -> tuple[dict, dict, str, lis
 
 # ================= 竞彩官方接口（优先走阿里云中转）：彩民支持率 + 差异值 + 庄家模拟盈亏 =================
 def _get_json_with_relay(url: str, timeout: int = 12) -> dict | None:
+    req_timeout = (min(6, timeout), timeout) if isinstance(timeout, (int, float)) else timeout
     if PROXY_500_URL:
         try:
             sep = "&" if "?" in PROXY_500_URL else "?"
-            r = requests.get(f"{PROXY_500_URL}{sep}url={quote(url, safe='')}", timeout=timeout)
+            r = requests.get(f"{PROXY_500_URL}{sep}url={quote(url, safe='')}", timeout=req_timeout)
             if r.status_code == 200 and r.text.strip().startswith("{"):
                 return r.json()
             print(f"[竞彩中转诊断] status={r.status_code} body={r.text[:120]!r}")
@@ -441,7 +465,7 @@ def _get_json_with_relay(url: str, timeout: int = 12) -> dict | None:
         "Origin": "https://www.sporttery.cn",
     }
     try:
-        r = requests.get(url, headers=headers, timeout=timeout)
+        r = requests.get(url, headers=headers, timeout=req_timeout)
         if r.status_code == 200 and r.text.strip().startswith("{"):
             return r.json()
     except Exception:
@@ -479,6 +503,8 @@ def fetch_sporttery_support_rates() -> tuple[dict, str]:
                     continue
                 clean_mid = str(mid).lstrip("_")
                 had = info.get("had") or info.get("HAD") or {}
+                if not isinstance(had, dict):
+                    continue
                 h_s, d_s, a_s = parse_num(had.get("hSupportRate") or had.get("h", 0)), parse_num(had.get("dSupportRate") or had.get("d", 0)), parse_num(had.get("aSupportRate") or had.get("a", 0))
                 if h_s + d_s + a_s > 0 and clean_mid in id_to_num:
                     rate_map[id_to_num[clean_mid]] = [round(h_s, 1), round(d_s, 1), round(a_s, 1)]
@@ -546,7 +572,7 @@ def fetch_arbworld_moneyway() -> tuple[list, str]:
         "Accept-Language": "en-US,en;q=0.9",
     }
     try:
-        resp = requests.get(ARBWORLD_MONEYWAY_URL, headers=headers, timeout=15)
+        resp = requests.get(ARBWORLD_MONEYWAY_URL, headers=headers, timeout=(6, 15))
         if resp.status_code != 200:
             return [], f"Arbworld HTTP {resp.status_code}"
         page = resp.text
@@ -559,19 +585,22 @@ def fetch_arbworld_moneyway() -> tuple[list, str]:
         txt = " ".join(txt.split())
         if "—" not in txt:
             continue
-        triples = re.findall(r"(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s*[£€$]([\d,]+)", txt)
+        triples = re.findall(r"(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s*[£€$](\d[\d,]*)", txt)
         if len(triples) < 3:
             continue
-        first_m = re.search(r"\d+(?:\.\d+)?\s+\d+(?:\.\d+)?%\s*[£€$][\d,]+", txt)
+        first_m = re.search(r"\d+(?:\.\d+)?\s+\d+(?:\.\d+)?%\s*[£€$]\d[\d,]*", txt)
         match_part = txt[:first_m.start()].strip() if first_m else txt
         parts = match_part.split("—", 1)
         if len(parts) != 2:
             continue
         sides, total_vol = [], 0
-        for odd_s, pct_s, vol_s in triples[:3]:
-            v = int(vol_s.replace(",", ""))
-            total_vol += v
-            sides.append({"odd": float(odd_s), "pct": float(pct_s), "vol": v})
+        try:
+            for odd_s, pct_s, vol_s in triples[:3]:
+                v = int(vol_s.replace(",", ""))
+                total_vol += v
+                sides.append({"odd": float(odd_s), "pct": float(pct_s), "vol": v})
+        except (ValueError, TypeError):
+            continue
         if total_vol <= 0:
             continue
         rows.append({"left": parts[0].strip(), "right": parts[1].strip(), "total_vol": total_vol, "sides": sides})
@@ -609,11 +638,16 @@ ARB_EN_ALIASES = {
 def _en_team_match(mapped_en: str, target_raw: str) -> bool:
     if not mapped_en or not target_raw:
         return False
-    tgt = re.sub(r"[^a-z0-9\s]", " ", strip_accents(target_raw))
-    tgt = " ".join(tgt.split())
-    cands = ARB_EN_ALIASES.get(mapped_en, [mapped_en])
+    tgt = _norm_en_text(target_raw)
+    if not tgt:
+        return False
+    norm_mapped = _norm_en_text(mapped_en)
+    cands = ARB_EN_ALIASES.get(mapped_en) or ARB_EN_ALIASES.get(norm_mapped) or [mapped_en]
     for c in cands:
-        if c in tgt or (len(tgt) >= 3 and tgt in c):
+        nc = _norm_en_text(c)
+        if not nc:
+            continue
+        if nc in tgt or (len(tgt) >= 3 and tgt in nc):
             return True
     return False
 
@@ -662,7 +696,7 @@ def fetch_500_betfair(session: requests.Session, fid: str, debug_log: list | Non
 
     html, last_status, last_err = "", None, ""
     try:
-        resp = session.get(req_url, timeout=12)
+        resp = session.get(req_url, timeout=(6, 12))
         last_status = resp.status_code
         if resp.status_code == 200:
             resp.encoding = "gb18030"
@@ -787,10 +821,9 @@ def extract_pm_hda(jc: dict, pm: dict | None) -> list[dict | None]:
         if k == "平局":
             res[1] = v
         else:
-            kl = strip_accents(k)
-            if h_en and (h_en in kl or kl in h_en) and res[0] is None:
+            if h_en and _en_team_match(h_en, k) and res[0] is None:
                 res[0] = v
-            elif a_en and (a_en in kl or kl in a_en) and res[2] is None:
+            elif a_en and _en_team_match(a_en, k) and res[2] is None:
                 res[2] = v
             else:
                 unassigned.append(v)
@@ -883,7 +916,8 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
 # ================= 自动打标 & 写入 records.csv =================
 def evaluate_signal_tags(jc: dict, init_d: dict, pm: dict | None, euro_flag: bool) -> list[str]:
     cold_tags, steady_tags = [], []
-    fav_idx = min(range(3), key=lambda i: jc["had"][i]) if jc["had"] else None
+    has_valid_had = bool(jc["had"] and len(jc["had"]) >= 3 and all(x is not None for x in jc["had"][:3]))
+    fav_idx = min(range(3), key=lambda i: jc["had"][i]) if has_valid_had else None
 
     if fav_idx is not None and jc.get("kelly_var") and jc["kelly_var"][fav_idx] >= 0.15:
         cold_tags.append("[冷-凯利分歧]")
@@ -914,7 +948,7 @@ def evaluate_signal_tags(jc: dict, init_d: dict, pm: dict | None, euro_flag: boo
     if not cold_tags:
         if euro_flag:
             steady_tags.append("[稳-低赔防范]")
-        if fav_idx is not None and init_d.get("had"):
+        if fav_idx is not None and init_d.get("had") and len(init_d["had"]) >= 3 and init_d["had"][fav_idx] is not None:
             drop = jc["had"][fav_idx] - init_d["had"][fav_idx]
             if drop <= -0.02 and (euro_flag or (pm_top_obi is not None and pm_top_obi >= 0.10)):
                 steady_tags.append("[稳-多维共振]")
@@ -980,7 +1014,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         resp = None
         for mk_try in ("h2h,spreads,h2h_lay", "h2h,spreads", "h2h"):
             try:
-                resp = requests.get(url, params={"apiKey": ODDS_API_KEY, "regions": "eu", "markets": mk_try, "oddsFormat": "decimal"}, timeout=15)
+                resp = requests.get(url, params={"apiKey": ODDS_API_KEY, "regions": "eu", "markets": mk_try, "oddsFormat": "decimal"}, timeout=(6, 15))
                 if "x-requests-remaining" in resp.headers:
                     remaining = resp.headers["x-requests-remaining"]
                 if resp.status_code != 422:
@@ -992,17 +1026,39 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             if resp:
                 remaining = f"报错 HTTP {resp.status_code}"
             continue
+        try:
+            raw_events = resp.json()
+        except Exception as e:
+            remaining = f"JSON异常 {type(e).__name__}"
+            continue
+        if not isinstance(raw_events, list):
+            continue
         ev_list = []
-        for ev in resp.json():
-            home_name, away_name, bookmakers = ev.get("home_team", ""), ev.get("away_team", ""), ev.get("bookmakers", [])
+        for ev in raw_events:
+            if not isinstance(ev, dict):
+                continue
+            home_name, away_name, bookmakers = ev.get("home_team") or "", ev.get("away_team") or "", ev.get("bookmakers") or []
             if not bookmakers:
                 continue
             h_list, d_list, a_list, pin_euro, bf_back, bf_lay = [], [], [], None, None, None
             for bk in bookmakers:
-                bk_key = bk.get("key", "")
-                for mk in bk.get("markets", []):
+                if not isinstance(bk, dict):
+                    continue
+                bk_key = bk.get("key") or ""
+                for mk in bk.get("markets") or []:
+                    if not isinstance(mk, dict):
+                        continue
                     mk_key = mk.get("key")
-                    outs = {o["name"]: float(o["price"]) for o in mk.get("outcomes", [])}
+                    outs = {}
+                    for o in mk.get("outcomes") or []:
+                        if not isinstance(o, dict) or not o.get("name"):
+                            continue
+                        try:
+                            p_val = float(o.get("price"))
+                        except (ValueError, TypeError):
+                            continue
+                        if p_val > 1.0:
+                            outs[o["name"]] = p_val
                     if mk_key == "h2h" and home_name in outs and away_name in outs and "Draw" in outs:
                         h_list.append(outs[home_name]); d_list.append(outs["Draw"]); a_list.append(outs[away_name])
                         if bk_key == "pinnacle":
@@ -1014,21 +1070,31 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             euro_avg = [round(sum(h_list) / len(h_list), 2), round(sum(d_list) / len(d_list), 2), round(sum(a_list) / len(a_list), 2)] if h_list else None
             kelly_var = calc_kelly_variance(h_list, d_list, a_list)
             preferred_bks = ["pinnacle", "betfair_ex_eu", "1xbet", "unibet_eu", "marathonbet"]
-            bk_sorted = sorted(bookmakers, key=lambda b: preferred_bks.index(b["key"]) if b["key"] in preferred_bks else 99)
+            bk_sorted = sorted(
+                [b for b in bookmakers if isinstance(b, dict)],
+                key=lambda b: preferred_bks.index(b.get("key", "")) if b.get("key", "") in preferred_bks else 99,
+            )
             asian_info = ""
             for bk in bk_sorted:
-                for mk in bk.get("markets", []):
-                    if mk.get("key") != "spreads":
+                bk_key = bk.get("key") or ""
+                for mk in bk.get("markets") or []:
+                    if not isinstance(mk, dict) or mk.get("key") != "spreads":
                         continue
-                    outs = mk.get("outcomes", [])
+                    outs = [o for o in (mk.get("outcomes") or []) if isinstance(o, dict)]
                     if len(outs) >= 2:
-                        o_home = next((o for o in outs if o["name"] == home_name), outs[0])
-                        o_away = next((o for o in outs if o["name"] == away_name), outs[1])
-                        pt = o_home.get("point", 0)
-                        if abs(float(pt or 0)) <= MAX_SPREAD_LINE:
+                        o_home = next((o for o in outs if o.get("name") == home_name), outs[0])
+                        o_away = next((o for o in outs if o.get("name") == away_name), outs[1])
+                        try:
+                            raw_pt = o_home.get("point")
+                            pt = float(raw_pt) if raw_pt is not None else 0.0
+                            h_price = float(o_home.get("price"))
+                            a_price = float(o_away.get("price"))
+                        except (ValueError, TypeError):
+                            continue
+                        if abs(pt) <= MAX_SPREAD_LINE:
                             pt_str = f"{pt:+g}" if pt != 0 else "0"
-                            bk_title = "平博" if bk["key"] == "pinnacle" else bk.get("title", bk["key"])
-                            asian_info = f"{bk_title}：主({pt_str}) {o_home['price']:.2f} | 客 {o_away['price']:.2f}"
+                            bk_title = "平博" if bk_key == "pinnacle" else bk.get("title", bk_key)
+                            asian_info = f"{bk_title}：主({pt_str}) {h_price:.2f} | 客 {a_price:.2f}"
                             break
                 if asian_info:
                     break
@@ -1045,8 +1111,7 @@ def match_odds_api_event(jc: dict, odds_events: list) -> dict:
     if not h_en or not a_en:
         return {}
     for ev in odds_events:
-        eh, ea = strip_accents(ev["home"]), strip_accents(ev["away"])
-        if (h_en in eh or eh in h_en) and (a_en in ea or ea in a_en):
+        if _en_team_match(h_en, ev.get("home", "")) and _en_team_match(a_en, ev.get("away", "")):
             return ev
     return {}
 
@@ -1056,7 +1121,7 @@ def fetch_html(session: requests.Session, url: str, retries: int = 3) -> tuple[s
     last_err = None
     for i in range(retries):
         try:
-            resp = session.get(url, headers=HEADERS_500, timeout=20)
+            resp = session.get(url, headers=HEADERS_500, timeout=(6, 15))
             resp.raise_for_status()
             resp.encoding = "gb18030"
             return resp.text, None
@@ -1069,7 +1134,7 @@ def fetch_html(session: requests.Session, url: str, retries: int = 3) -> tuple[s
 def extract_row_odds(row_html: str) -> list | None:
     if "未开售" in row_html:
         return None
-    sp = re.findall(r'data-sp="([\d.]+)"', row_html)
+    sp = re.findall(r'data-sp="(\d+(?:\.\d+)?)"', row_html)
     if len(sp) >= 3:
         return [float(x) for x in sp[:3]]
     btns = re.findall(r'class="[^"]*betbtn[^"]*"[^>]*>(.*?)</span>', row_html, re.S)
@@ -1088,7 +1153,7 @@ def fetch_500_jqs(session: requests.Session) -> dict:
         if not home or not away:
             continue
         key = f"{home.group(1).strip()}_{away.group(1).strip()}"
-        sp = re.findall(r'data-sp="([\d.]+)"', tr_body)
+        sp = re.findall(r'data-sp="(\d+(?:\.\d+)?)"', tr_body)
         if len(sp) < 8:
             btns = re.findall(r'class="[^"]*betbtn[^"]*"[^>]*>(.*?)</span>', tr_body, re.S)
             sp = [n.group(0) for b in btns if (n := re.search(r'\d+\.\d{2}', re.sub(r'<[^>]+>', '', b)))]
@@ -1109,8 +1174,8 @@ def fetch_500_bf(session: requests.Session) -> dict:
         if not home or not away:
             continue
         key, scores = f"{home.group(1).strip()}_{away.group(1).strip()}", {}
-        for tag in re.findall(r'<[^>]+data-sp="[\d.]+"[^>]*>', chunk):
-            v_m, sp_m = re.search(r'data-value="(\d{2})"', tag), re.search(r'data-sp="([\d.]+)"', tag)
+        for tag in re.findall(r'<[^>]+data-sp="\d+(?:\.\d+)?"[^>]*>', chunk):
+            v_m, sp_m = re.search(r'data-value="(\d{2})"', tag), re.search(r'data-sp="(\d+(?:\.\d+)?)"', tag)
             if v_m and sp_m and v_m.group(1) in BF_CODE_MAP:
                 scores[BF_CODE_MAP[v_m.group(1)]] = float(sp_m.group(1))
         if not scores:
@@ -1194,7 +1259,7 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
         if len(bet_rows) >= 2:
             had_odds, hhad_odds = extract_row_odds(bet_rows[0]), extract_row_odds(bet_rows[1])
         else:
-            all_sp = [float(x) for x in re.findall(r'data-sp="([\d.]+)"', tr_body)]
+            all_sp = [float(x) for x in re.findall(r'data-sp="(\d+(?:\.\d+)?)"', tr_body)]
             if len(all_sp) >= 6:
                 had_odds, hhad_odds = all_sp[:3], all_sp[3:6]
             elif len(all_sp) >= 3:
@@ -1222,38 +1287,65 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
 
 
 # ================= Polymarket 全玩法拉取 =================
+_PM_SESSION = requests.Session()
+
+
+def _safe_json_list(val) -> list:
+    if isinstance(val, list):
+        return val
+    if isinstance(val, str) and val.strip():
+        try:
+            parsed = json.loads(val)
+            return parsed if isinstance(parsed, list) else []
+        except Exception:
+            return []
+    return []
+
+
 def fetch_polymarket_all_events(hours: int = 168) -> list:
     now_utc = datetime.now(timezone.utc)
     end_min, end_max = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), (now_utc + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
     all_events = []
     for offset in (0, 200, 400):
         try:
-            resp = requests.get(GAMMA_EVENTS_URL, params={"closed": "false", "tag_slug": "soccer", "end_date_min": end_min, "end_date_max": end_max, "limit": 200, "offset": offset, "order": "volume", "ascending": "false"}, timeout=20)
+            resp = _PM_SESSION.get(GAMMA_EVENTS_URL, params={"closed": "false", "tag_slug": "soccer", "end_date_min": end_min, "end_date_max": end_max, "limit": 200, "offset": offset, "order": "volume", "ascending": "false"}, timeout=(6, 15))
             resp.raise_for_status()
             batch = resp.json()
-            all_events.extend(batch)
+            if not isinstance(batch, list):
+                break
+            all_events.extend(ev for ev in batch if isinstance(ev, dict))
             if len(batch) < 200:
                 break
         except Exception as e:
             print(f"[PM] offset={offset} 拉取异常: {e}")
             break
-    valid = [ev for ev in all_events if "vs" in ev.get("title", "").lower() and ev.get("markets")]
+    valid = [ev for ev in all_events if "vs" in (ev.get("title") or "").lower() and ev.get("markets")]
     print(f"[PM] 拉取到足球事件 {len(valid)} 个")
     return valid
 
 
 def search_pm_fallback(h_en: str, a_en: str) -> list:
     try:
-        resp = requests.get(GAMMA_SEARCH_URL, params={"q": f"{h_en} {a_en}", "limit_per_type": 15}, timeout=12)
+        q = f"{_norm_en_text(h_en)} {_norm_en_text(a_en)}".strip()
+        if not q:
+            return []
+        resp = _PM_SESSION.get(GAMMA_SEARCH_URL, params={"q": q, "limit_per_type": 15}, timeout=(5, 8))
         if resp.status_code != 200:
             return []
-        return [ev for ev in (resp.json().get("events") or []) if not ev.get("closed") and h_en in strip_accents(ev.get("title", "")) and a_en in strip_accents(ev.get("title", ""))]
+        payload = resp.json()
+        events = (payload.get("events") or []) if isinstance(payload, dict) else []
+        return [
+            ev for ev in events
+            if isinstance(ev, dict) and not ev.get("closed")
+            and _en_team_match(h_en, ev.get("title") or "")
+            and _en_team_match(a_en, ev.get("title") or "")
+        ]
     except Exception:
         return []
 
 
 def fetch_pm_sub_events_by_slug(existing_events: list) -> list:
-    existing_slugs = {ev.get("slug", "") for ev in existing_events if ev.get("slug")}
+    existing_slugs = {ev.get("slug", "") for ev in existing_events if isinstance(ev, dict) and ev.get("slug")}
     base_slugs = {re.sub(r"-(more-markets|exact-score|halftime)$", "", s) for s in existing_slugs}
     extra = []
     for base in base_slugs:
@@ -1262,9 +1354,11 @@ def fetch_pm_sub_events_by_slug(existing_events: list) -> list:
             if target in existing_slugs:
                 continue
             try:
-                resp = requests.get(GAMMA_EVENTS_URL, params={"slug": target}, timeout=10)
-                if resp.status_code == 200 and isinstance(resp.json(), list):
-                    extra.extend(ev for ev in resp.json() if not ev.get("closed") and ev.get("markets"))
+                resp = _PM_SESSION.get(GAMMA_EVENTS_URL, params={"slug": target}, timeout=(5, 8))
+                if resp.status_code == 200:
+                    data = resp.json()
+                    if isinstance(data, list):
+                        extra.extend(ev for ev in data if isinstance(ev, dict) and not ev.get("closed") and ev.get("markets"))
             except Exception:
                 pass
     return extra
@@ -1272,14 +1366,25 @@ def fetch_pm_sub_events_by_slug(existing_events: list) -> list:
 
 def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
     try:
-        resp = requests.get(CLOB_BOOK_URL, params={"token_id": token_id}, timeout=8)
+        resp = _PM_SESSION.get(CLOB_BOOK_URL, params={"token_id": token_id}, timeout=(4, 6))
         if resp.status_code != 200:
             return {"bid_usd": 0.0, "obi": 0.0}
         book = resp.json()
-    except requests.RequestException:
+        if not isinstance(book, dict):
+            return {"bid_usd": 0.0, "obi": 0.0}
+        bids, asks = [], []
+        for b in book.get("bids") or []:
+            if isinstance(b, dict) and b.get("price") is not None and b.get("size") is not None:
+                p, s = float(b["price"]), float(b["size"])
+                if s > 0:
+                    bids.append((p, s))
+        for a in book.get("asks") or []:
+            if isinstance(a, dict) and a.get("price") is not None and a.get("size") is not None:
+                p, s = float(a["price"]), float(a["size"])
+                if s > 0:
+                    asks.append((p, s))
+    except Exception:
         return {"bid_usd": 0.0, "obi": 0.0}
-    bids = [(float(b["price"]), float(b["size"])) for b in book.get("bids", []) if float(b["size"]) > 0]
-    asks = [(float(a["price"]), float(a["size"])) for a in book.get("asks", []) if float(a["size"]) > 0]
     best_bid, best_ask = max((p for p, _ in bids), default=None), min((p for p, _ in asks), default=None)
     bid_usd = sum(p * s for p, s in bids if best_bid and p >= best_bid - depth_band)
     ask_usd = sum(p * s for p, s in asks if best_ask and p <= best_ask + depth_band)
@@ -1291,13 +1396,15 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
     h_en, a_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], "")), strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
     if not h_en or not a_en:
         return None
-    matched_raw = [ev for ev in pm_events if h_en in strip_accents(ev.get("title", "")) and a_en in strip_accents(ev.get("title", ""))]
-    if len(matched_raw) < 3:
+    matched_raw = [ev for ev in pm_events if _en_team_match(h_en, ev.get("title") or "") and _en_team_match(a_en, ev.get("title") or "")]
+    if not matched_raw:
         matched_raw.extend(search_pm_fallback(h_en, a_en))
     if matched_raw:
         matched_raw.extend(fetch_pm_sub_events_by_slug(matched_raw))
     dedup = {}
     for ev in matched_raw:
+        if not isinstance(ev, dict):
+            continue
         uid = str(ev.get("id") or ev.get("slug") or ev.get("title"))
         if uid not in dedup:
             dedup[uid] = ev
@@ -1307,14 +1414,19 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
 
     result = {"total_vol": 0.0, "1x2": {}, "totals": {}, "spreads": {}, "scores": {}}
     for ev in matched:
-        ev_title_l, markets = ev.get("title", "").lower(), ev.get("markets", [])
-        result["total_vol"] += sum(float(m.get("volume", 0) or 0) for m in markets)
+        ev_title_l = (ev.get("title") or "").lower()
+        markets = [m for m in (ev.get("markets") or []) if isinstance(m, dict)]
+        result["total_vol"] += sum(parse_num(m.get("volume", 0) or 0) for m in markets)
         for m in markets:
-            prices = json.loads(m["outcomePrices"]) if isinstance(m.get("outcomePrices"), str) else m.get("outcomePrices", [])
-            tokens = json.loads(m["clobTokenIds"]) if isinstance(m.get("clobTokenIds"), str) else m.get("clobTokenIds", [])
+            prices = _safe_json_list(m.get("outcomePrices"))
+            tokens = _safe_json_list(m.get("clobTokenIds"))
             if not prices:
                 continue
-            raw_prob, vol = round(float(prices[0]) * 100, 1), round(float(m.get("volume", 0) or 0), 0)
+            try:
+                raw_prob = round(float(prices[0]) * 100, 1)
+            except (ValueError, TypeError):
+                continue
+            vol = round(parse_num(m.get("volume", 0) or 0), 0)
             label, q_text, smt = (m.get("groupItemTitle") or m.get("question") or "").strip(), (m.get("question") or "").strip(), (m.get("sportsMarketType") or "").lower()
             combined_l = f"{ev_title_l} {label.lower()} {q_text.lower()}"
 
@@ -1397,15 +1509,18 @@ def fmt_betfair_html(bf_back: list | None, bf_lay: list | None) -> str:
 
 
 def calc_jc_euro_html(had: list | None, euro: list | None, euro_pin: list | None, prev_euro: list | None, init_euro: list | None) -> tuple[str, bool]:
-    if not euro:
+    if not euro or len(euro) < 3 or any(x is None for x in euro[:3]):
         return "", False
-    pe, ie = prev_euro or [None, None, None], init_euro or [None, None, None]
+    pe = prev_euro if (prev_euro and len(prev_euro) >= 3) else [None, None, None]
+    ie = init_euro if (init_euro and len(init_euro) >= 3) else [None, None, None]
     euro_str = f"胜 {fmt_dual_odds(euro[0], pe[0], ie[0])} &nbsp;|&nbsp; 平 {fmt_dual_odds(euro[1], pe[1], ie[1])} &nbsp;|&nbsp; 负 {fmt_dual_odds(euro[2], pe[2], ie[2])}"
-    if euro_pin:
+    if euro_pin and len(euro_pin) >= 3 and all(x is not None for x in euro_pin[:3]):
         euro_str += f" <span style='color:#64748b;font-size:11.5px;'>(平博 {euro_pin[0]:.2f}/{euro_pin[1]:.2f}/{euro_pin[2]:.2f})</span>"
     if not had:
         return euro_str, False
     jc_p, eu_p = norm_probs(had), norm_probs(euro)
+    if not jc_p or not eu_p:
+        return euro_str, False
     diffs = [jc_p[i] - eu_p[i] for i in range(3)]
     max_i = max(range(3), key=lambda i: diffs[i])
     if diffs[max_i] >= 2.0:
@@ -1419,15 +1534,21 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
         reasons.append("竞彩/欧赔明显背离")
     if jc.get("kelly_var") and any(v >= 0.15 for v in jc["kelly_var"]):
         reasons.append("欧赔凯利分歧偏高")
-    if jc["had"] and (base_had := init.get("had") or prev.get("had")):
+    base_had = init.get("had") or prev.get("had")
+    if jc["had"] and len(jc["had"]) >= 3 and base_had and len(base_had) >= 3:
         for i, lbl in enumerate(("主胜", "平局", "客胜")):
+            if jc["had"][i] is None or base_had[i] is None:
+                continue
             diff = jc["had"][i] - base_had[i]
             if diff <= -0.02:
                 reasons.append(f"胜平负{lbl}降水{abs(diff):.2f}")
             elif diff >= 0.08:
                 reasons.append(f"胜平负{lbl}大幅升水+{diff:.2f}")
-    if jc["hhad"] and (base_hhad := init.get("hhad") or prev.get("hhad")):
+    base_hhad = init.get("hhad") or prev.get("hhad")
+    if jc["hhad"] and len(jc["hhad"]) >= 3 and base_hhad and len(base_hhad) >= 3:
         for i, lbl in enumerate(("让胜", "让平", "让负")):
+            if jc["hhad"][i] is None or base_hhad[i] is None:
+                continue
             if (diff := jc["hhad"][i] - base_hhad[i]) <= -0.03:
                 reasons.append(f"{lbl}降水{abs(diff):.2f}")
     if pm and (vol_jump := pm["total_vol"] - ((prev.get("pm") or {}).get("total_vol") or pm["total_vol"])) >= 1500:
@@ -1445,8 +1566,8 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
 
 def build_clear_rule_analysis(item: dict) -> str:
     jc, parts = item["jc"], []
-    if jc["had"]:
-        probs = norm_probs(jc["had"])
+    probs = norm_probs(jc["had"]) if jc["had"] else None
+    if probs:
         labels = [f"主胜({jc['home']})", "平局", f"客胜({jc['away']})"]
         top_i, sec_i = sorted(range(3), key=lambda i: probs[i], reverse=True)[:2]
         parts.append(f"【倾向】{labels[top_i]}（{probs[top_i]:.0f}%），防{labels[sec_i]}（{probs[sec_i]:.0f}%）")
@@ -1463,14 +1584,18 @@ def build_clear_rule_analysis(item: dict) -> str:
 
 def discover_best_gemini_models() -> list[str]:
     try:
-        resp = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=15)
+        resp = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=(6, 12))
         if resp.status_code != 200:
             return ["gemini-2.5-pro", "gemini-2.5-flash"]
+        payload = resp.json()
+        raw_models = (payload.get("models") or []) if isinstance(payload, dict) else []
         pros, flashes = [], []
-        for m in resp.json().get("models", []):
-            name = m.get("name", "").replace("models/", "")
+        for m in raw_models:
+            if not isinstance(m, dict):
+                continue
+            name = (m.get("name") or "").replace("models/", "")
             nl = name.lower()
-            if not nl.startswith("gemini-") or "generateContent" not in m.get("supportedGenerationMethods", []):
+            if not nl.startswith("gemini-") or "generateContent" not in (m.get("supportedGenerationMethods") or []):
                 continue
             if any(x in nl for x in ["tts", "image", "audio", "vision", "embedding", "lyria", "robotics", "thinking"]):
                 continue
@@ -1482,7 +1607,7 @@ def discover_best_gemini_models() -> list[str]:
             return (1 if ("preview" in nl or "exp" in nl) else 0, -float(ver_m.group(1)) if ver_m else 0.0, 1 if "lite" in nl else 0, name)
 
         pros.sort(key=sort_ver); flashes.sort(key=sort_ver)
-        return (pros[:2] + flashes[:5]) or ["gemini-2.5-pro", "gemini-2.5-flash"]
+        return (pros[:2] + flashes[:2]) or ["gemini-2.5-pro", "gemini-2.5-flash"]
     except Exception:
         return ["gemini-2.5-pro", "gemini-2.5-flash"]
 
@@ -1550,9 +1675,15 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
     )
 
     last_err = ""
+    deadline = time.monotonic() + 180.0
     for model_name in discover_best_gemini_models():
+        if time.monotonic() >= deadline:
+            last_err = last_err or "总耗时超限"
+            break
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
         for attempt in range(2):
+            if time.monotonic() >= deadline:
+                break
             try:
                 resp = requests.post(
                     url,
@@ -1563,11 +1694,22 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
                             "temperature": 0.3,
                         },
                     },
-                    timeout=120,
+                    timeout=(10, 90),
                 )
                 if resp.status_code == 200:
-                    text = re.sub(r"^```json\s*|\s*```$", "", resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip())
-                    return json.loads(text), f"{model_name} 智能体深度研判"
+                    payload = resp.json()
+                    cands = (payload.get("candidates") or []) if isinstance(payload, dict) else []
+                    parts = ((cands[0].get("content") or {}).get("parts") or []) if cands and isinstance(cands[0], dict) else []
+                    raw_txt = (parts[0].get("text") or "").strip() if parts and isinstance(parts[0], dict) else ""
+                    if not raw_txt:
+                        last_err = f"{model_name} 空响应"
+                        break
+                    text = re.sub(r"^```json\s*|\s*```$", "", raw_txt)
+                    parsed = json.loads(text)
+                    if isinstance(parsed, dict):
+                        return parsed, f"{model_name} 智能体深度研判"
+                    last_err = f"{model_name} 返回非dict JSON"
+                    break
                 last_err = f"{model_name} HTTP {resp.status_code}"
                 if resp.status_code in (429, 503) and attempt == 0:
                     time.sleep(2); continue
@@ -1698,8 +1840,10 @@ def main():
 
     for it in items:
         jc, init_d, prev_d, pm = it["jc"], it["init"], it["prev"], it["pm"]
-        p_had, i_had = prev_d.get("had") or [None, None, None], init_d.get("had") or [None, None, None]
-        p_hhad, i_hhad = prev_d.get("hhad") or [None, None, None], init_d.get("hhad") or [None, None, None]
+        p_had = prev_d.get("had") if (isinstance(prev_d.get("had"), list) and len(prev_d["had"]) >= 3) else [None, None, None]
+        i_had = init_d.get("had") if (isinstance(init_d.get("had"), list) and len(init_d["had"]) >= 3) else [None, None, None]
+        p_hhad = prev_d.get("hhad") if (isinstance(prev_d.get("hhad"), list) and len(prev_d["hhad"]) >= 3) else [None, None, None]
+        i_hhad = init_d.get("hhad") if (isinstance(init_d.get("hhad"), list) and len(init_d["hhad"]) >= 3) else [None, None, None]
 
         had_html = f"胜 {fmt_dual_odds(jc['had'][0], p_had[0], i_had[0])} &nbsp;|&nbsp; 平 {fmt_dual_odds(jc['had'][1], p_had[1], i_had[1])} &nbsp;|&nbsp; 负 {fmt_dual_odds(jc['had'][2], p_had[2], i_had[2])}" if jc["had"] else "<span style='color:#94a3b8;'>未开售</span>"
         hhad_html = f"<span style='color:#1d4ed8;font-weight:600;'>({jc['goal_line'] or '让'})</span> 胜 {fmt_dual_odds(jc['hhad'][0], p_hhad[0], i_hhad[0])} &nbsp;|&nbsp; 平 {fmt_dual_odds(jc['hhad'][1], p_hhad[1], i_hhad[1])} &nbsp;|&nbsp; 负 {fmt_dual_odds(jc['hhad'][2], p_hhad[2], i_hhad[2])}" if jc["hhad"] else "<span style='color:#94a3b8;'>未开售</span>"
@@ -1764,8 +1908,8 @@ def main():
                     sp_lines = [f"<div>• <strong>{k}</strong>：成交 <strong>${v['vol']:,.0f}</strong> &nbsp;|&nbsp; 支持率 {fmt_num_diff(v['prob'], prev_sp.get(k, {}).get('prob') if isinstance(prev_sp.get(k), dict) else None, '%', 1)}</div>" for k, v in active_sp]
                     pm_parts.append(f"<div style='background:#f5f3ff;border-left:3px solid #7c3aed;padding:6px 10px;margin:6px 0;border-radius:4px;font-size:12px;line-height:1.65;color:#3b0764;'><div style='font-weight:700;color:#6d28d9;margin-bottom:2px;'>📌 有效让球盘（有交易 · ≤{MAX_SPREAD_LINE:g}球）</div>{''.join(sp_lines)}</div>")
             if pm["1x2"]:
-                prev_1x2 = prev_pm.get("1x2", {})
-                rows = [f"<tr><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;'>{dn}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:center;'>{fmt_num_diff(dv['prob'], prev_1x2.get(dn, {}).get('prob'), '%', 1)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['vol'], prev_1x2.get(dn, {}).get('vol'), '', 0)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['bid'], prev_1x2.get(dn, {}).get('bid'), '', 0)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;color:{'#16a34a' if dv['obi']>=0.1 else ('#dc2626' if dv['obi']<=-0.1 else '#64748b')};font-weight:700;'>{fmt_num_diff(dv['obi'], prev_1x2.get(dn, {}).get('obi'), '', 2)}</td></tr>" for dn, dv in pm["1x2"].items()]
+                prev_1x2 = prev_pm.get("1x2") if isinstance(prev_pm.get("1x2"), dict) else {}
+                rows = [f"<tr><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;'>{dn}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:center;'>{fmt_num_diff(dv['prob'], prev_1x2.get(dn, {}).get('prob') if isinstance(prev_1x2.get(dn), dict) else None, '%', 1)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['vol'], prev_1x2.get(dn, {}).get('vol') if isinstance(prev_1x2.get(dn), dict) else None, '', 0)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['bid'], prev_1x2.get(dn, {}).get('bid') if isinstance(prev_1x2.get(dn), dict) else None, '', 0)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;color:{'#16a34a' if dv['obi']>=0.1 else ('#dc2626' if dv['obi']<=-0.1 else '#64748b')};font-weight:700;'>{fmt_num_diff(dv['obi'], prev_1x2.get(dn, {}).get('obi') if isinstance(prev_1x2.get(dn), dict) else None, '', 2)}</td></tr>" for dn, dv in pm["1x2"].items()]
                 pm_parts.append(f"<table style='width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;border:1px solid #e2e8f0;'><tr style='background:#f8fafc;color:#475569;font-size:11.5px;'><th style='padding:4px 8px;text-align:left;border-bottom:1px solid #e2e8f0;'>胜平负方向</th><th style='padding:4px 8px;text-align:center;border-bottom:1px solid #e2e8f0;'>支持率</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>成交额</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>买盘深度</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>OBI</th></tr>{''.join(rows)}</table>")
             if pm["totals"]:
                 tot_items = [f"<span style='background:#dcfce7;color:#15803d;font-weight:700;padding:1px 5px;border-radius:3px;'>{k}</span> <strong style='color:#166534;'>${v['vol']:,.0f}</strong> <span style='color:#15803d;'>(大 <strong>{v.get('over_prob', v.get('prob', 0.0)):.1f}%</strong> / 小 <strong>{v.get('under_prob', round(100.0-v.get('over_prob', v.get('prob', 0.0)),1)):.1f}%</strong>)</span>" for k, v in sorted(pm["totals"].items(), key=parse_total_sort_key)[:8]]
@@ -1880,9 +2024,20 @@ def main():
     subject = f"今日【{target_wk}】竞彩×欧亚×必发×PM ({now_bj.strftime('%m-%d %H:%M')} | 异动{anomaly_cnt}/{len(items)}场)"
     msg = MIMEText(html, "html", "utf-8")
     msg["From"], msg["To"], msg["Subject"] = SENDER_EMAIL, RECEIVER_EMAIL, Header(subject, "utf-8")
-    with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=15) as server:
-        server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
-        server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
+    last_smtp_err = None
+    for attempt in range(2):
+        try:
+            with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=20) as server:
+                server.login(SENDER_EMAIL, SENDER_AUTH_CODE)
+                server.sendmail(SENDER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
+            last_smtp_err = None
+            break
+        except Exception as e:
+            last_smtp_err = e
+            if attempt == 0:
+                time.sleep(2)
+    if last_smtp_err is not None:
+        raise last_smtp_err
     print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 选号盈亏 {jc_off_cnt} 场 | 捷报 {ns_matched_cnt} 场 | 必发(Arb {arb_matched_cnt}/500 {bf500_cnt}) | PM {matched_cnt} 场 | {ai_mode}")
 
 

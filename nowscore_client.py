@@ -24,7 +24,7 @@ def goal_to_cn(val: str) -> str:
     try:
         g = float(val)
     except (ValueError, TypeError):
-        return val
+        return str(val or "")
     sign = "-" if g < 0 else ""
     ag = abs(g)
     whole = int(ag)
@@ -46,7 +46,7 @@ def _fetch_via_relay(target_url: str) -> str:
     else:
         url = f"{RELAY_BASE.rstrip('/')}/?token={RELAY_TOKEN}&url={quote(target_url, safe='')}"
     try:
-        r = requests.get(url, timeout=20)
+        r = requests.get(url, timeout=(6, 12))
         r.raise_for_status()
         r.encoding = "utf-8"
         return r.text
@@ -55,7 +55,7 @@ def _fetch_via_relay(target_url: str) -> str:
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
             "Referer": "https://m.nowscore.com/",
         }
-        r = requests.get(target_url, headers=headers, timeout=20)
+        r = requests.get(target_url, headers=headers, timeout=(6, 12))
         r.raise_for_status()
         r.encoding = "utf-8"
         return r.text
@@ -66,6 +66,8 @@ def _parse_nowscore_txt(raw_text: str, is_euro: bool) -> dict:
     解析捷报 $$ / ! / ^ 三级分隔文本
     返回: {mId: {"home": ..., "away": ..., "state": ..., "odds": {cId: {...}}}}
     """
+    if not raw_text:
+        return {}
     domains = raw_text.split("$$")
     if len(domains) < 3:
         return {}
@@ -137,13 +139,27 @@ def fetch_nowscore_odds_summary() -> list:
     """
     返回未开赛场次的欧亚指数及变化摘要列表，便于按队名匹配并喂给 Gemini
     """
-    euro_data = _parse_nowscore_txt(_fetch_via_relay(EURO_URL), is_euro=True)
-    asian_data = _parse_nowscore_txt(_fetch_via_relay(ASIAN_URL), is_euro=False)
+    euro_data, asian_data = {}, {}
+    euro_err = None
+    try:
+        euro_data = _parse_nowscore_txt(_fetch_via_relay(EURO_URL), is_euro=True)
+    except Exception as e:
+        euro_err = e
+    try:
+        asian_data = _parse_nowscore_txt(_fetch_via_relay(ASIAN_URL), is_euro=False)
+    except Exception:
+        asian_data = {}
+
+    if not euro_data and not asian_data and euro_err is not None:
+        raise euro_err
 
     results = []
-    for mid, m in euro_data.items():
-        _, e_item = _pick_company(m["odds"])
-        a_match = asian_data.get(mid, {})
+    all_mids = list(dict.fromkeys(list(euro_data.keys()) + list(asian_data.keys())))
+    for mid in all_mids:
+        e_match = euro_data.get(mid) or {}
+        a_match = asian_data.get(mid) or {}
+        m = e_match or a_match
+        _, e_item = _pick_company(e_match.get("odds", {}))
         _, a_item = _pick_company(a_match.get("odds", {}))
 
         euro_str = "无"
