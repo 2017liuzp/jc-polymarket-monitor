@@ -25,6 +25,7 @@ jobs:
 
       - name: Run daily review script
         env:
+          PROXY_500_URL: ${{ secrets.PROXY_500_URL }}
           GOOGLE_SHEETS_CREDENTIALS: ${{ secrets.GOOGLE_SHEETS_CREDENTIALS }}
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           QQ_EMAIL: ${{ secrets.QQ_EMAIL }}
