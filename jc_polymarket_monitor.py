@@ -292,7 +292,89 @@ def calc_kelly_variance(h_list: list, d_list: list, a_list: list) -> list | None
         res.append(round(var, 2))
     return res
 
+def calc_pinnacle_price_discovery(
+    pin_odds: list | None,
+    jc_odds: list | None,
+    init_pin_odds: list | None = None,
+    prev_pin_odds: list | None = None,
+) -> dict | None:
+    """
+    平博价格发现因子：
+    1. 静态层 (Pin-EV): 平博去水真实概率 × 竞彩赔率 - 1
+    2. 动态层 (Steam): 对比平博初赔/上期赔率，捕捉锐利资金移线方向
+    """
+    if not pin_odds or len(pin_odds) < 3 or any((x or 0) <= 1.0 for x in pin_odds[:3]):
+        return None
 
+    inv = [1.0 / x for x in pin_odds[:3]]
+    overround = sum(inv)
+    probs_raw = [v / overround for v in inv]
+    pin_probs = [round(p * 100.0, 1) for p in probs_raw]
+
+    labels = ["主胜", "平局", "客胜"]
+    tags = []
+    steam_dir, steam_delta = None, 0.0
+
+    # 动态层：捕捉锐利资金移线（优先比对首次记录的平博赔率）
+    base_pin = init_pin_odds if (init_pin_odds and len(init_pin_odds) >= 3) else prev_pin_odds
+    if base_pin and len(base_pin) >= 3 and all((x or 0) > 1.0 for x in base_pin[:3]):
+        b_inv = [1.0 / x for x in base_pin[:3]]
+        b_sum = sum(b_inv)
+        b_probs = [v / b_sum for v in b_inv]
+        deltas = [round((probs_raw[i] - b_probs[i]) * 100.0, 1) for i in range(3)]
+        max_i = max(range(3), key=lambda i: deltas[i])
+        if deltas[max_i] >= 3.0:
+            steam_dir = labels[max_i]
+            steam_delta = deltas[max_i]
+            tags.append(f"[⚡平博锐利资金→{steam_dir}+{steam_delta:.1f}%]")
+
+    # 静态层：计算竞彩三向 EV（价值偏离度）
+    jc_evs = None
+    ev_parts = []
+    if jc_odds and len(jc_odds) >= 3 and all((x or 0) > 1.0 for x in jc_odds[:3]):
+        jc_evs = [round((probs_raw[i] * jc_odds[i] - 1.0) * 100.0, 1) for i in range(3)]
+        for i, ev in enumerate(jc_evs):
+            ev_parts.append(f"{labels[i][0]}{ev:+.1f}%")
+            if ev > 0:
+                tags.append(f"[★{labels[i]}+EV {ev:+.1f}%]")
+            elif ev < -12.0:
+                tags.append(f"[⚠{labels[i]}负EV {ev:+.1f}%]")
+
+    p_str = f"真概率 主{pin_probs[0]}%/平{pin_probs[1]}%/客{pin_probs[2]}%"
+    ev_str = f" | 竞彩EV {'/'.join(ev_parts)}" if ev_parts else ""
+    tag_str = f" | {' '.join(tags)}" if tags else ""
+    return {
+        "pin_probs": pin_probs,
+        "jc_evs": jc_evs,
+        "steam_dir": steam_dir,
+        "steam_delta": steam_delta,
+        "tags": tags,
+        "summary": f"{p_str}{ev_str}{tag_str}",
+    }
+
+
+def fmt_pin_factor_html(pf: dict | None) -> str:
+    if not pf:
+        return ""
+    pp = pf["pin_probs"]
+    line1 = f"真概率 主<strong>{pp[0]}%</strong> / 平<strong>{pp[1]}%</strong> / 客<strong>{pp[2]}%</strong>"
+    ev_html = ""
+    if pf.get("jc_evs"):
+        parts = []
+        for lbl, ev in zip(("主", "平", "客"), pf["jc_evs"]):
+            if ev > 0:
+                parts.append(f"{lbl} <span style='background:#dcfce7;color:#15803d;font-weight:700;padding:0 4px;border-radius:3px;'>{ev:+.1f}% ★</span>")
+            elif ev >= -5.0:
+                parts.append(f"{lbl} <strong style='color:#0369a1;'>{ev:+.1f}%</strong>")
+            elif ev < -12.0:
+                parts.append(f"{lbl} <strong style='color:#dc2626;'>{ev:+.1f}%</strong>")
+            else:
+                parts.append(f"{lbl} <span style='color:#475569;'>{ev:+.1f}%</span>")
+        ev_html = f" &nbsp;|&nbsp; 竞彩EV：{' / '.join(parts)}"
+    steam_html = ""
+    if pf.get("steam_dir"):
+        steam_html = f"<div style='margin-top:2px;'><span style='background:#f3e8ff;color:#7e22ce;font-weight:700;font-size:11px;padding:1px 6px;border-radius:3px;'>⚡ 锐利资金移线 → {pf['steam_dir']} (+{pf['steam_delta']:.1f}%)</span></div>"
+    return f"<span style='color:#334155;'>{line1}{ev_html}</span>{steam_html}"
 def load_snapshot() -> dict:
     if not os.path.exists(SNAPSHOT_FILE):
         return {}
@@ -1286,6 +1368,14 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
                 reasons.append(f"{lbl}降水{abs(diff):.2f}")
     if pm and (vol_jump := pm["total_vol"] - ((prev.get("pm") or {}).get("total_vol") or pm["total_vol"])) >= 1500:
         reasons.append(f"PM成交激增+${vol_jump:,.0f}")
+    pf = jc.get("pin_factor")
+    if pf:
+        if pf.get("steam_dir"):
+            reasons.append(f"平博锐利资金→{pf['steam_dir']}+{pf['steam_delta']:.1f}%")
+        if pf.get("jc_evs") and any(ev > 0 for ev in pf["jc_evs"]):
+            best_i = max(range(3), key=lambda i: pf["jc_evs"][i])
+            lbl = ["主胜", "平局", "客胜"][best_i]
+            reasons.append(f"平博锚定{lbl}+EV({pf['jc_evs'][best_i]:+.1f}%)")    
     return reasons
 
 
@@ -1357,6 +1447,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             "had": jc["had"], "init_had": it["init"].get("had"), "hhad": f"({jc['goal_line']}){jc['hhad']}",
             "jc_official_dist_pnl": jc.get("jc_official"),
             "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"], "kelly_variance": jc["kelly_var"],
+            "pinnacle_price_discovery": jc.get("pin_factor") or None,
             "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "betfair_moneyway": bf_arb_brief, "betfair_500_volume": bf500_brief,
             "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
             "nowscore_euro": jc.get("ns_euro") or None, "nowscore_asian": jc.get("ns_asian") or None,
@@ -1374,6 +1465,10 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
         "【观点锚定规则（防止反复横跳）】\n"
         "- 若 prev_ai_verdict 存在，说明此前已出过研判。只要平博/捷报亚指未变，竞彩/必发/PM的短时波动一律视为散户噪音，必须保持原方向一致！\n"
         "- 只有出现至少两项机构核心异动（亚指升降盘或水位变动>=0.05、必发大单方向彻底逆转、PM OBI实质反转>=0.20）时，才允许推翻原结论，且必须在开头标出【临场反转】并点明突变指标。\n"
+        "【平博价格发现因子（Pin-EV & 锐利资金移线）规则】\n"
+        "- 若 pinnacle_price_discovery 存在，平博去水概率代表全球聪明钱校准后的市场公允定价。\n"
+        "- 移线即价格发现：若出现 steam_dir（⚡平博锐利资金），代表职业资金进场修正定价，严禁将其解读为“庄家诱盘”而盲目反买，应顺应资金流向评估。\n"
+        "- 正期望优先与避坑：若某方向竞彩EV > 0%（★+EV滞后红利），说明竞彩尚未跟进调赔，在组合稳胆/二串时优先考量；若某方向EV < -12%（⚠重度负EV），说明竞彩过度压低赔率，禁止盲目单博。\n"
         "为每场输出一段果断、专业的中文研判（130~180字），严格按以下3行格式输出（用 \\n 换行）：\n"
         "【评级与倾向】先给信心星级（★★★★★极稳 / ★★★★较稳 / ★★★常规 / ★★防冷 / ★高危），若触发反转标出【临场反转】；明确竞彩胜平负、让球方向；若有亚指，必须写出具体队名和让球/受让盘口；\n"
         "【筹码与资金博弈】明确拆解“散户端是否过热”与“机构端（平博亚指+必发大单+PM盘口）是顺势承接还是借势出货”；\n"
@@ -1453,6 +1548,9 @@ def main():
 
         ev_o = match_odds_api_event(jc, odds_events)
         jc["euro"], jc["euro_pin"], jc["kelly_var"] = ev_o.get("euro"), ev_o.get("euro_pin"), ev_o.get("kelly_var")
+        jc["pin_factor"] = calc_pinnacle_price_discovery(
+            jc["euro_pin"], jc["had"], init_d.get("euro_pin"), prev_d.get("euro_pin")
+        )
         jc["bf_back"], jc["bf_lay"], jc["asian"] = ev_o.get("bf_back"), ev_o.get("bf_lay"), ev_o.get("asian", "")
         jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
 
@@ -1480,14 +1578,17 @@ def main():
                 hist_pts = hist_pts[-12:]
 
         cur_state = {
-            "had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"], "asian": jc["asian"],
+            "had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"], "euro_pin": jc["euro_pin"], "asian": jc["asian"],
             "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"], "jqs": jc["jqs"], "bf": jc["bf"],
             "pm": pm_data, "ai_verdict": prev_d.get("ai_verdict", ""),
         }
         if not init_d:
             init_d, init_time = cur_state, now_str
-        elif not init_d.get("euro") and jc["euro"]:
-            init_d = dict(init_d); init_d["euro"] = jc["euro"]
+        else:
+            if not init_d.get("euro") and jc["euro"]:
+                init_d = dict(init_d); init_d["euro"] = jc["euro"]
+            if not init_d.get("euro_pin") and jc["euro_pin"]:
+                init_d = dict(init_d); init_d["euro_pin"] = jc["euro_pin"]
 
         anomalies = detect_anomalies(jc, init_d, prev_d, pm_data, euro_flag)
         signal_tags = evaluate_signal_tags(jc, init_d, pm_data, euro_flag)
@@ -1544,6 +1645,8 @@ def main():
         odds_rows = [kv_row("竞彩胜平负", had_html), kv_row("竞彩让球", hhad_html)]
         if it["euro_html"]:
             odds_rows.append(kv_row("平均欧赔", f"<span style='color:#0369a1;'>{it['euro_html']}</span>"))
+        if pf_html := fmt_pin_factor_html(jc.get("pin_factor")):
+            odds_rows.append(kv_row("平博价格锚", pf_html))
         if jc["ns_euro"]:
             odds_rows.append(kv_row("捷报欧赔", f"<span style='color:#0f766e;font-weight:600;'>{jc['ns_euro']}</span>"))
         if jc["ns_asian"]:
@@ -1567,6 +1670,12 @@ def main():
             f'<span style="background:{"#fef2f2" if tg.startswith("[冷") else "#ecfdf5"};color:{"#dc2626" if tg.startswith("[冷") else "#059669"};border:1px solid {"#fca5a5" if tg.startswith("[冷") else "#6ee7b7"};font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">{"🚨" if tg.startswith("[冷") else "✅"} {tg}</span>'
             for tg in it["signal_tags"]
         ]
+        if jc.get("pin_factor") and jc["pin_factor"].get("tags"):
+            for ptg in jc["pin_factor"]["tags"]:
+                if "★" in ptg:
+                    badges.append(f'<span style="background:#dcfce7;color:#15803d;border:1px solid #86efac;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">{ptg}</span>')
+                elif "⚡" in ptg:
+                    badges.append(f'<span style="background:#f3e8ff;color:#7e22ce;border:1px solid #d8b4fe;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">{ptg}</span>')
         if jc["ns_euro"] or jc["ns_asian"]:
             badges.append('<span style="background:#ccfbf1;color:#0f766e;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">捷报</span>')
         if it["bf500_html"] or jc.get("bf_arb"):
