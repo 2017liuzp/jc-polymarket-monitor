@@ -139,7 +139,7 @@ SNAPSHOT_FILE = "history_snapshot.json"
 RECORDS_FILE = "records.csv"
 WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 ODDS_CACHE_HOURS = 3
-MAX_SPREAD_LINE = 1.5
+MAX_SPREAD_LINE = 2.5
 
 CSV_FIELDS = [
     "biz_date", "match_num", "league", "home", "away", "kickoff",
@@ -169,16 +169,24 @@ HEADERS_500 = {
 
 LEAGUE_TO_ODDS_API = {
     "英超": "soccer_epl", "英冠": "soccer_efl_champ",
+    "英甲": "soccer_england_league1", "英乙": "soccer_england_league2",
+    "英足总杯": "soccer_fa_cup", "足总杯": "soccer_fa_cup", "英联杯": "soccer_efl_cup",
     "西甲": "soccer_spain_la_liga", "西乙": "soccer_spain_segunda_division",
     "德甲": "soccer_germany_bundesliga", "德乙": "soccer_germany_bundesliga2",
     "意甲": "soccer_italy_serie_a", "意乙": "soccer_italy_serie_b",
     "法甲": "soccer_france_ligue_one", "法乙": "soccer_france_ligue_two",
     "荷甲": "soccer_netherlands_eredivisie", "葡超": "soccer_portugal_primeira_liga",
+    "苏超": "soccer_spl", "土超": "soccer_turkey_super_league",
+    "比甲": "soccer_belgium_first_div", "瑞士超": "soccer_switzerland_superleague",
+    "奥甲": "soccer_austria_bundesliga", "丹超": "soccer_denmark_superliga",
+    "希超": "soccer_greece_super_league", "波兰超": "soccer_poland_ekstraklasa",
     "挪超": "soccer_norway_eliteserien", "瑞超": "soccer_sweden_allsvenskan",
     "日职": "soccer_japan_j_league", "J联赛": "soccer_japan_j_league",
     "韩职": "soccer_korea_kleague1", "澳超": "soccer_australia_aleague",
-    "美职": "soccer_usa_mls", "欧冠": "soccer_uefa_champs_league",
-    "欧联": "soccer_uefa_europa_league", "欧协联": "soccer_uefa_europa_conference_league",
+    "美职": "soccer_usa_mls", "巴甲": "soccer_brazil_campeonato", "墨超": "soccer_mexico_ligamx",
+    "欧冠": "soccer_uefa_champs_league", "欧联": "soccer_uefa_europa_league",
+    "欧协联": "soccer_uefa_europa_conference_league",
+    "解放者杯": "soccer_conmebol_copa_libertadores", "南球杯": "soccer_conmebol_copa_sudamericana",
 }
 
 BF_CODE_MAP = {
@@ -190,28 +198,34 @@ BF_CODE_MAP = {
 }
 
 TEAM_NAME_MAP = {
-    # 英超 / 英冠
-    "阿森纳": "arsenal", "利物浦": "liverpool", "曼城": "manchester city",
-    "曼联": "manchester united", "切尔西": "chelsea", "热刺": "tottenham",
-    "纽卡斯尔": "newcastle", "纽卡": "newcastle", "阿斯顿维拉": "aston villa", "维拉": "aston villa",
-    "国际米兰": "inter", "弗洛西诺": "frosinone", "勒芒": "le mans",
+    # 英超 / 英冠 / 英甲
+    "阿森纳": "arsenal", "利物浦": "liverpool", "曼城": "manchester city", "曼彻斯特城": "manchester city",
+    "曼联": "manchester united", "曼彻斯特联": "manchester united", "切尔西": "chelsea",
+    "热刺": "tottenham", "托特纳姆热刺": "tottenham",
+    "纽卡斯尔": "newcastle", "纽卡斯尔联": "newcastle", "纽卡": "newcastle",
+    "阿斯顿维拉": "aston villa", "维拉": "aston villa",
+    "国际米兰": "inter", "弗洛西诺": "frosinone", "弗洛西诺内": "frosinone", "勒芒": "le mans",
     "布莱顿": "brighton", "西汉姆联": "west ham", "西汉姆": "west ham",
-    "谢菲联": "sheffield united", "谢菲尔德": "sheffield united", "谢周三": "sheffield wednesday",
+    "谢菲联": "sheffield united", "谢菲尔德": "sheffield united", "谢菲尔德联": "sheffield united", "谢周三": "sheffield wednesday",
     "富勒姆": "fulham", "布伦特福德": "brentford", "布伦特": "brentford",
-    "水晶宫": "crystal palace", "埃弗顿": "everton", "狼队": "wolves",
+    "水晶宫": "crystal palace", "埃弗顿": "everton", "狼队": "wolves", "伍尔弗汉普顿": "wolves",
     "伯恩茅斯": "bournemouth", "诺丁汉森林": "nottingham forest", "诺丁汉": "nottingham forest",
     "莱斯特城": "leicester", "莱斯特": "leicester", "南安普顿": "southampton",
     "利兹联": "leeds", "伊普斯": "ipswich", "伊普斯维奇": "ipswich",
     "考文垂": "coventry", "赫尔城": "hull", "桑德兰": "sunderland",
-    "伯恩利": "burnley", "卢顿": "luton", "米德尔斯": "middlesbrough", "米堡": "middlesbrough",
+    "伯恩利": "burnley", "卢顿": "luton", "米德尔斯": "middlesbrough", "米德尔斯堡": "middlesbrough", "米堡": "middlesbrough",
     "西布朗": "west brom", "诺维奇": "norwich", "沃特福德": "watford",
-    "布里斯托": "bristol city", "斯旺西": "swansea", "米尔沃尔": "millwall",
+    "布里斯托": "bristol city", "布里斯托城": "bristol city", "布里斯托尔": "bristol city",
+    "斯旺西": "swansea", "米尔沃尔": "millwall",
     "普雷斯顿": "preston", "布莱克本": "blackburn", "斯托克城": "stoke",
-    "女王公园": "qpr", "德比郡": "derby", "牛津联": "oxford",
+    "女王公园": "qpr", "女王巡游": "qpr", "女王公园巡游者": "qpr", "德比郡": "derby", "牛津联": "oxford",
     "朴茨茅斯": "portsmouth", "卡迪夫城": "cardiff", "普利茅斯": "plymouth",
     "伯明翰": "birmingham", "雷克瑟姆": "wrexham", "查尔顿": "charlton",
+    "博尔顿": "bolton", "林肯城": "lincoln", "罗瑟汉姆": "rotherham", "维冈": "wigan",
+    "布莱克浦": "blackpool", "哈德斯菲": "huddersfield", "雷丁": "reading", "巴恩斯利": "barnsley", "彼得堡联": "peterborough",
     # 西甲 / 西乙
-    "皇马": "real madrid", "巴萨": "barcelona", "马竞": "atletico madrid",
+    "皇马": "real madrid", "皇家马德里": "real madrid", "巴萨": "barcelona", "巴塞罗那": "barcelona",
+    "马竞": "atletico madrid", "马德里竞技": "atletico madrid",
     "阿拉维斯": "alaves", "西班牙人": "espanyol", "毕尔巴鄂": "athletic",
     "皇家社会": "real sociedad", "比利亚雷亚尔": "villarreal", "比利亚雷": "villarreal",
     "贝蒂斯": "betis", "塞维利亚": "sevilla", "瓦伦西亚": "valencia",
@@ -219,12 +233,12 @@ TEAM_NAME_MAP = {
     "马洛卡": "mallorca", "赫塔费": "getafe", "巴列卡诺": "rayo vallecano",
     "拉斯帕尔": "las palmas", "莱加内斯": "leganes", "巴拉多利": "valladolid",
     "莱万特": "levante", "埃尔切": "elche", "奥维耶多": "oviedo",
-    "桑坦德竞技": "racing santander", "桑坦德": "racing santander", "拉科": "deportivo",
+    "桑坦德竞技": "racing santander", "桑坦德": "racing santander", "拉科": "deportivo", "拉科鲁尼亚": "deportivo",
     "阿尔梅里": "almeria", "格拉纳达": "granada", "加的斯": "cadiz",
     "希洪竞技": "sporting gijon", "萨拉戈萨": "zaragoza", "马拉加": "malaga",
     # 德甲 / 德乙
-    "拜仁": "bayern", "帕德博恩": "paderborn", "多特蒙德": "dortmund", "多特": "dortmund",
-    "勒沃库森": "leverkusen", "莱比锡": "leipzig", "莱红牛": "leipzig",
+    "拜仁": "bayern", "拜仁慕尼黑": "bayern", "帕德博恩": "paderborn", "多特蒙德": "dortmund", "多特": "dortmund",
+    "勒沃库森": "leverkusen", "莱比锡": "leipzig", "莱比锡红牛": "leipzig", "莱红牛": "leipzig",
     "法兰克福": "frankfurt", "斯图加特": "stuttgart", "比勒菲尔德": "bielefeld",
     "比勒费": "bielefeld", "德累斯顿": "dresden", "弗赖堡": "freiburg",
     "沃尔夫斯堡": "wolfsburg", "沃尔夫斯": "wolfsburg", "门兴": "monchengladbach",
@@ -233,9 +247,10 @@ TEAM_NAME_MAP = {
     "海登海姆": "heidenheim", "圣保利": "st. pauli", "波鸿": "bochum",
     "基尔": "holstein kiel", "汉堡": "hamburger", "沙尔克": "schalke", "沙尔克04": "schalke",
     "埃沃斯堡": "elversberg",
-    "柏林赫塔": "hertha", "汉诺威": "hannover", "杜塞尔多": "dusseldorf",
-    "凯泽斯劳": "kaiserslautern", "卡尔斯鲁": "karlsruher", "纽伦堡": "nurnberg",
-    "马格德堡": "magdeburg", "达姆施塔": "darmstadt", "菲尔特": "furth",
+    "柏林赫塔": "hertha", "汉诺威": "hannover", "杜塞尔多": "dusseldorf", "杜塞尔多夫": "dusseldorf",
+    "凯泽斯劳": "kaiserslautern", "凯泽斯劳滕": "kaiserslautern",
+    "卡尔斯鲁": "karlsruher", "卡尔斯鲁厄": "karlsruher", "纽伦堡": "nurnberg",
+    "马格德堡": "magdeburg", "达姆施塔": "darmstadt", "达姆施塔特": "darmstadt", "菲尔特": "furth",
     # 意甲 / 意乙
     "国米": "inter", "AC米兰": "ac milan", "尤文": "juventus", "尤文图斯": "juventus", "那不勒斯": "napoli",
     "罗马": "roma", "博洛尼亚": "bologna", "拉齐奥": "lazio", "亚特兰大": "atalanta",
@@ -244,28 +259,50 @@ TEAM_NAME_MAP = {
     "维罗纳": "verona", "莱切": "lecce", "恩波利": "empoli",
     "威尼斯": "venezia", "蒙扎": "monza", "科莫": "como",
     "萨索洛": "sassuolo", "比萨": "pisa", "斯佩齐亚": "spezia",
-    "克雷莫纳": "cremonese", "巴勒莫": "palermo", "桑普多利": "sampdoria",
+    "克雷莫纳": "cremonese", "巴勒莫": "palermo", "桑普多利": "sampdoria", "桑普多利亚": "sampdoria",
     # 法甲 / 法乙
-    "巴黎": "paris", "巴黎圣曼": "paris", "图卢兹": "toulouse",
+    "巴黎": "paris", "巴黎圣曼": "paris", "巴黎圣日耳曼": "paris", "图卢兹": "toulouse",
     "马赛": "marseille", "摩纳哥": "monaco", "里尔": "lille", "里昂": "lyon", "尼斯": "nice",
-    "朗斯": "lens", "雷恩": "rennes", "斯特拉斯": "strasbourg", "布雷斯特": "brest",
+    "朗斯": "lens", "雷恩": "rennes", "斯特拉斯": "strasbourg", "斯特拉斯堡": "strasbourg", "布雷斯特": "brest",
     "南特": "nantes", "兰斯": "reims", "欧塞尔": "auxerre", "昂热": "angers",
     "勒阿弗尔": "le havre", "圣埃蒂安": "saint-etienne", "蒙彼利埃": "montpellier",
-    "洛里昂": "lorient", "梅斯": "metz", "巴黎FC": "paris fc", "特鲁瓦": "troyes",
-    # 荷甲 / 葡超 / 挪超 / 瑞超 / 巴甲
+    "洛里昂": "lorient", "梅斯": "metz", "巴黎FC": "paris fc", "特鲁瓦": "troyes", "罗德兹": "rodez",
+    # 荷甲 / 葡超 / 欧战高频球队 / 挪超 / 瑞超 / 巴甲
     "阿贾克斯": "ajax", "埃因霍温": "psv", "费耶诺德": "feyenoord",
-    "阿尔克马": "az alkmaar", "特温特": "twente", "乌德勒支": "utrecht",
+    "阿尔克马": "az alkmaar", "阿尔克马尔": "az alkmaar", "特温特": "twente", "乌德勒支": "utrecht",
     "奈梅亨": "nec", "海伦芬": "heerenveen", "前进之鹰": "go ahead",
-    "鹿特丹斯": "sparta rotterdam", "布雷达": "nac breda", "福图纳": "fortuna sittard",
+    "鹿特丹斯": "sparta rotterdam", "鹿特丹斯巴达": "sparta rotterdam",
+    "布雷达": "nac breda", "福图纳": "fortuna sittard",
     "兹沃勒": "zwolle", "赫拉克勒": "heracles", "威廉二世": "willem ii",
     "特尔斯达": "telstar", "格罗宁根": "groningen", "奥斯": "oss", "阿尔梅勒": "almere", "坎布尔": "cambuur",
-    "本菲卡": "benfica", "波尔图": "porto", "葡萄牙体育": "sporting", "葡体": "sporting",
+    "本菲卡": "benfica", "波尔图": "porto", "葡萄牙体育": "sporting", "葡体": "sporting", "里斯本": "sporting",
     "布拉加": "braga", "吉马良斯": "guimaraes", "圣克拉拉": "santa clara",
-    "法马利康": "famalicao", "莫雷伦斯": "moreirense", "里奥阿维": "rio ave",
-    "卡萨皮亚": "casa pia", "埃斯托里": "estoril", "吉尔维森": "gil vicente", "吉维森特": "gil vicente",
-    "阿罗卡": "arouca", "博阿维斯": "boavista", "马德拉": "nacional", "阿马多拉": "amadora",
-    "莫尔德": "molde", "维京": "viking", "博德闪耀": "bodo/glimt", "布兰": "brann", "罗森博格": "rosenborg",
+    "法马利康": "famalicao", "莫雷伦斯": "moreirense", "摩雷伦斯": "moreirense", "里奥阿维": "rio ave",
+    "卡萨皮亚": "casa pia", "埃斯托里": "estoril", "埃斯托里尔": "estoril",
+    "吉尔维森": "gil vicente", "吉维森特": "gil vicente", "吉尔维森特": "gil vicente",
+    "阿罗卡": "arouca", "博阿维斯": "boavista", "博阿维斯塔": "boavista",
+    "马德拉": "nacional", "阿马多拉": "amadora", "阿尔维卡": "alverca",
+    "莫尔德": "molde", "维京": "viking", "博德闪耀": "bodo/glimt", "布兰": "brann", "罗森博格": "rosenborg", "奥勒松": "aalesund",
     "帕梅拉斯": "palmeiras", "格雷米奥": "gremio",
+    # 欧冠 / 欧联 / 欧协联高频球队
+    "萨巴赫": "sabah", "布鲁日": "club brugge", "斯拉维亚": "slavia prague", "布拉格斯拉维亚": "slavia prague",
+    "雅典AEK": "aek athens", "加拉塔萨": "galatasaray", "加拉塔萨雷": "galatasaray",
+    "费内巴切": "fenerbahce", "贝西克塔": "besiktas", "贝西克塔斯": "besiktas",
+    "奥林匹亚": "olympiacos", "奥林匹亚科斯": "olympiacos", "帕纳辛纳": "panathinaikos", "塞萨洛尼": "paok", "PAOK": "paok",
+    "凯尔特人": "celtic", "流浪者": "rangers", "格拉斯哥流浪者": "rangers",
+    "矿工": "shakhtar", "顿矿工": "shakhtar", "顿涅茨克": "shakhtar", "顿涅茨克矿工": "shakhtar",
+    "斯洛万": "slovan bratislava", "布拉迪斯": "slovan bratislava", "布拉迪斯拉发": "slovan bratislava",
+    "林茨": "lask", "LASK林茨": "lask", "萨尔茨堡": "salzburg", "萨茨堡": "salzburg",
+    "格拉茨": "sturm graz", "格拉茨风": "sturm graz", "格拉茨风暴": "sturm graz",
+    "年轻男孩": "young boys", "年轻人": "young boys", "伯尔尼": "young boys", "巴塞尔": "basel",
+    "布拉格斯": "sparta prague", "布拉格斯巴达": "sparta prague", "比尔森": "viktoria plzen", "比尔森胜利": "viktoria plzen",
+    "费伦茨瓦": "ferencvaros", "费伦茨瓦罗斯": "ferencvaros", "卡拉巴赫": "qarabag", "卢多戈雷": "ludogorets",
+    "安德莱赫": "anderlecht", "安德莱赫特": "anderlecht", "根特": "gent", "亨克": "genk",
+    "圣吉罗斯": "union saint gilloise", "圣吉联": "union saint gilloise",
+    "中日德兰": "midtjylland", "哥本哈根": "copenhagen", "马尔默": "malmo", "佐加顿斯": "djurgarden",
+    "贝尔格莱": "red star", "红星": "red star", "贝尔格莱德红星": "red star",
+    "萨格勒布": "dinamo zagreb", "萨格勒布迪纳摩": "dinamo zagreb",
+    "华沙莱吉": "legia warsaw", "波兹南": "lech poznan",
     # 日职 / 日乙 / 韩职 / 澳超
     "东京FC": "tokyo", "川崎前锋": "kawasaki", "浦和红钻": "urawa",
     "名古屋鲸": "nagoya", "大阪樱花": "cerezo osaka", "水户蜀葵": "mito hollyhock",
@@ -340,16 +377,31 @@ def calc_kelly_variance(h_list: list, d_list: list, a_list: list) -> list | None
         res.append(round(var, 2))
     return res
 
+def _parse_ns_live_euro(ns_euro: str) -> list[float] | None:
+    """从捷报欧赔摘要中提取即时胜平负欧赔（作为平博缺失时的兜底参考锚）"""
+    if not ns_euro:
+        return None
+    m = re.search(r"即\(\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*\)", ns_euro)
+    if not m:
+        return None
+    try:
+        vals = [round(float(m.group(i)), 2) for i in (1, 2, 3)]
+        return vals if all(v > 1.0 for v in vals) else None
+    except (ValueError, TypeError):
+        return None
+
+
 def calc_pinnacle_price_discovery(
     pin_odds: list | None,
     jc_odds: list | None,
     init_pin_odds: list | None = None,
     prev_pin_odds: list | None = None,
+    source: str = "平博",
 ) -> dict | None:
     """
-    平博价格发现因子：
-    1. 静态层 (Pin-EV): 平博去水真实概率 × 竞彩赔率 - 1
-    2. 动态层 (Steam): 对比平博初赔/上期赔率，捕捉锐利资金移线方向
+    平博/参考价格发现因子：
+    1. 静态层 (Pin-EV): 价格锚去水真实概率 × 竞彩赔率 - 1
+    2. 动态层 (Steam): 对比初赔/上期赔率，捕捉锐利资金移线方向
     """
     if not pin_odds or len(pin_odds) < 3 or any((x or 0) <= 1.0 for x in pin_odds[:3]):
         return None
@@ -363,7 +415,7 @@ def calc_pinnacle_price_discovery(
     tags = []
     steam_dir, steam_delta = None, 0.0
 
-    # 动态层：捕捉锐利资金移线（优先比对首次记录的平博赔率）
+    # 动态层：捕捉锐利资金移线（优先比对首次记录的赔率）
     base_pin = init_pin_odds if (init_pin_odds and len(init_pin_odds) >= 3) else prev_pin_odds
     if base_pin and len(base_pin) >= 3 and all((x or 0) > 1.0 for x in base_pin[:3]):
         b_inv = [1.0 / x for x in base_pin[:3]]
@@ -374,7 +426,7 @@ def calc_pinnacle_price_discovery(
         if deltas[max_i] >= 3.0:
             steam_dir = labels[max_i]
             steam_delta = deltas[max_i]
-            tags.append(f"[⚡平博锐利资金→{steam_dir}+{steam_delta:.1f}%]")
+            tags.append(f"[⚡{source}锐利资金→{steam_dir}+{steam_delta:.1f}%]")
 
     # 静态层：计算竞彩三向 EV（价值偏离度）
     jc_evs = None
@@ -388,10 +440,12 @@ def calc_pinnacle_price_discovery(
             elif ev < -12.0:
                 tags.append(f"[⚠{labels[i]}负EV {ev:+.1f}%]")
 
-    p_str = f"真概率 主{pin_probs[0]}%/平{pin_probs[1]}%/客{pin_probs[2]}%"
+    src_prefix = "" if source == "平博" else f"[{source}] "
+    p_str = f"{src_prefix}真概率 主{pin_probs[0]}%/平{pin_probs[1]}%/客{pin_probs[2]}%"
     ev_str = f" | 竞彩EV {'/'.join(ev_parts)}" if ev_parts else ""
     tag_str = f" | {' '.join(tags)}" if tags else ""
     return {
+        "source": source,
         "pin_probs": pin_probs,
         "jc_evs": jc_evs,
         "steam_dir": steam_dir,
@@ -405,7 +459,9 @@ def fmt_pin_factor_html(pf: dict | None) -> str:
     if not pf:
         return ""
     pp = pf["pin_probs"]
-    line1 = f"真概率 主<strong>{pp[0]}%</strong> / 平<strong>{pp[1]}%</strong> / 客<strong>{pp[2]}%</strong>"
+    src = pf.get("source") or "平博"
+    src_badge = "" if src == "平博" else f"<span style='background:#f1f5f9;color:#475569;font-size:11px;padding:0 4px;border-radius:3px;margin-right:4px;'>{src}</span>"
+    line1 = f"{src_badge}真概率 主<strong>{pp[0]}%</strong> / 平<strong>{pp[1]}%</strong> / 客<strong>{pp[2]}%</strong>"
     ev_html = ""
     if pf.get("jc_evs"):
         parts = []
@@ -612,12 +668,16 @@ ARB_EN_ALIASES = {
     "manchester united": ["man utd", "man united", "manchester utd", "manchester united"],
     "manchester city": ["man city", "manchester city"],
     "tottenham": ["spurs", "tottenham"],
-    "wolves": ["wolverhampton", "wolves"],
+    "wolves": ["wolverhampton wanderers", "wolverhampton", "wolves"],
+    "qpr": ["queens park rangers", "qpr"],
+    "west brom": ["west bromwich albion", "west bromwich", "west brom"],
     "nottingham forest": ["nottm forest", "nott forest", "nottingham"],
     "sheffield united": ["sheff utd", "sheffield utd", "sheffield united"],
     "aston villa": ["a villa", "aston villa", "villa"],
     "newcastle": ["newcastle utd", "newcastle"],
     "west ham": ["west ham utd", "west ham"],
+    "bolton": ["bolton wanderers", "bolton"],
+    "lincoln": ["lincoln city", "lincoln"],
     "atletico madrid": ["atl madrid", "atletico", "atl"],
     "real madrid": ["r madrid", "real madrid"],
     "athletic": ["ath bilbao", "athletic bilbao", "athletic club"],
@@ -627,12 +687,35 @@ ARB_EN_ALIASES = {
     "monchengladbach": ["b monchengladbach", "gladbach", "monchengladbach"],
     "leverkusen": ["bayer leverkusen", "leverkusen"],
     "leipzig": ["rb leipzig", "leipzig"],
+    "koln": ["fc koln", "cologne", "koln"],
+    "werder bremen": ["werder bremen", "bremen"],
     "inter": ["inter milan", "internazionale", "inter"],
     "ac milan": ["ac milan", "milan"],
     "psv": ["psv eindhoven", "psv"],
     "az alkmaar": ["az alkmaar", "alkmaar"],
     "sporting": ["sporting cp", "sporting lisbon", "sporting"],
+    "club brugge": ["club brugge", "brugge"],
+    "slavia prague": ["slavia prague", "slavia praha", "slavia"],
+    "sparta prague": ["sparta prague", "sparta praha"],
+    "aek athens": ["aek athens", "aek"],
+    "sabah": ["sabah fk", "sabah baku", "sabah"],
+    "slovan bratislava": ["slovan bratislava", "bratislava"],
+    "shakhtar": ["shakhtar donetsk", "shakhtar"],
+    "fenerbahce": ["fenerbahce", "fenerbache"],
+    "olympiacos": ["olympiacos", "olympiakos"],
+    "red star": ["crvena zvezda", "red star belgrade", "red star"],
+    "union saint gilloise": ["union saint gilloise", "union sg", "saint gilloise"],
+    "viktoria plzen": ["viktoria plzen", "plzen"],
+    "copenhagen": ["fc copenhagen", "kobenhavn", "copenhagen"],
+    "salzburg": ["rb salzburg", "red bull salzburg", "salzburg"],
+    "lask": ["lask linz", "lask"],
 }
+
+
+def _get_en_pair(jc: dict) -> tuple[str, str]:
+    h_en = strip_accents(TEAM_NAME_MAP.get(jc.get("home", ""), "") or jc.get("en_home", ""))
+    a_en = strip_accents(TEAM_NAME_MAP.get(jc.get("away", ""), "") or jc.get("en_away", ""))
+    return h_en, a_en
 
 
 def _en_team_match(mapped_en: str, target_raw: str) -> bool:
@@ -653,8 +736,7 @@ def _en_team_match(mapped_en: str, target_raw: str) -> bool:
 
 
 def match_arbworld_event(jc: dict, arb_rows: list) -> dict | None:
-    h_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], ""))
-    a_en = strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
+    h_en, a_en = _get_en_pair(jc)
     if not h_en or not a_en or not arb_rows:
         return None
     for r in arb_rows:
@@ -814,8 +896,7 @@ def build_betfair_500_html(bf500: dict | None) -> str:
 def extract_pm_hda(jc: dict, pm: dict | None) -> list[dict | None]:
     if not pm or not pm.get("1x2"):
         return [None, None, None]
-    h_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], ""))
-    a_en = strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
+    h_en, a_en = _get_en_pair(jc)
     res, unassigned = [None, None, None], []
     for k, v in pm["1x2"].items():
         if k == "平局":
@@ -1002,7 +1083,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
 def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict, str]:
     if not ODDS_API_KEY:
         return [], prev_cache, "未配置 ODDS_API_KEY"
-    now_ts, window_hours = time.time(), 12.0
+    now_ts, window_hours = time.time(), 24.0
     due_sports = {LEAGUE_TO_ODDS_API[m["league"]] for m in jc_matches if m["league"] in LEAGUE_TO_ODDS_API and m.get("kickoff_ts") and 0 < (m["kickoff_ts"] - now_ts) <= window_hours * 3600}
     league_cache = {sk: v for sk, v in dict(prev_cache.get("leagues", {})).items() if (now_ts - v.get("ts", 0)) < 18 * 3600}
     remaining = prev_cache.get("remaining", "未知")
@@ -1098,21 +1179,55 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
                             break
                 if asian_info:
                     break
-            ev_list.append({"home": home_name, "away": away_name, "euro": euro_avg, "euro_pin": pin_euro, "kelly_var": kelly_var, "bf_back": bf_back, "bf_lay": bf_lay, "asian": asian_info})
+            commence_ts = None
+            ct_raw = ev.get("commence_time")
+            if isinstance(ct_raw, str) and ct_raw:
+                try:
+                    commence_ts = datetime.fromisoformat(ct_raw.replace("Z", "+00:00")).timestamp()
+                except ValueError:
+                    commence_ts = None
+            ev_list.append({"home": home_name, "away": away_name, "sport_key": sk, "commence_ts": commence_ts, "euro": euro_avg, "euro_pin": pin_euro, "kelly_var": kelly_var, "bf_back": bf_back, "bf_lay": bf_lay, "asian": asian_info})
         league_cache[sk] = {"ts": now_ts, "events": ev_list}
         fetched_now.append(sk)
     all_events = [ev for v in league_cache.values() for ev in v.get("events", [])]
-    note = f"暂无12小时内开赛联赛（剩余额度：{remaining}）" if not due_sports else (f"本次点射 {len(fetched_now)} 个联赛（含欧亚+必发，剩余额度：{remaining}）" if fetched_now else f"命中缓存 0 消耗（剩余额度：{remaining}）")
+    note = f"暂无24小时内开赛联赛（剩余额度：{remaining}）" if not due_sports else (f"本次点射 {len(fetched_now)} 个联赛（含欧亚+必发，剩余额度：{remaining}）" if fetched_now else f"命中缓存 0 消耗（剩余额度：{remaining}）")
     return all_events, {"leagues": league_cache, "remaining": remaining}, note
 
 
 def match_odds_api_event(jc: dict, odds_events: list) -> dict:
-    h_en, a_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], "")), strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
-    if not h_en or not a_en:
-        return {}
-    for ev in odds_events:
-        if _en_team_match(h_en, ev.get("home", "")) and _en_team_match(a_en, ev.get("away", "")):
-            return ev
+    h_en, a_en = _get_en_pair(jc)
+    target_sk = LEAGUE_TO_ODDS_API.get(jc.get("league", ""))
+    ko_ts = jc.get("kickoff_ts")
+
+    # 1. 双侧精确匹配（若同名多场，优先同联赛且开赛时间最接近）
+    if h_en and a_en:
+        cands = [ev for ev in odds_events if _en_team_match(h_en, ev.get("home", "")) and _en_team_match(a_en, ev.get("away", ""))]
+        if cands:
+            cands.sort(key=lambda ev: (
+                0 if (not target_sk or not ev.get("sport_key") or ev.get("sport_key") == target_sk) else 1,
+                0 if ev.get("euro_pin") else 1,
+                abs((ev.get("commence_ts") or 0) - ko_ts) if (ko_ts and ev.get("commence_ts")) else 0,
+            ))
+            return cands[0]
+
+    # 2. 单侧自动反推兜底（当另一方冷门队名尚未录入 TEAM_NAME_MAP 时，用同侧队名 + 联赛/开赛时间唯一锁定）
+    if h_en or a_en:
+        single_cands = []
+        for ev in odds_events:
+            if target_sk and ev.get("sport_key") and ev.get("sport_key") != target_sk:
+                continue
+            if ko_ts and ev.get("commence_ts") and abs(ev["commence_ts"] - ko_ts) > 4 * 3600:
+                continue
+            if h_en and not a_en and _en_team_match(h_en, ev.get("home", "")):
+                single_cands.append(ev)
+            elif a_en and not h_en and _en_team_match(a_en, ev.get("away", "")):
+                single_cands.append(ev)
+        # 优先过滤已有平博或唯一命中，避免误匹配
+        if len(single_cands) == 1:
+            return single_cands[0]
+        pin_cands = [ev for ev in single_cands if ev.get("euro_pin")]
+        if len(pin_cands) == 1:
+            return pin_cands[0]
     return {}
 
 
@@ -1306,7 +1421,7 @@ def fetch_polymarket_all_events(hours: int = 168) -> list:
     now_utc = datetime.now(timezone.utc)
     end_min, end_max = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), (now_utc + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
     all_events = []
-    for offset in (0, 200, 400):
+    for offset in (0, 200, 400, 600, 800):
         try:
             resp = _PM_SESSION.get(GAMMA_EVENTS_URL, params={"closed": "false", "tag_slug": "soccer", "end_date_min": end_min, "end_date_max": end_max, "limit": 200, "offset": offset, "order": "volume", "ascending": "false"}, timeout=(6, 15))
             resp.raise_for_status()
@@ -1324,24 +1439,56 @@ def fetch_polymarket_all_events(hours: int = 168) -> list:
     return valid
 
 
-def search_pm_fallback(h_en: str, a_en: str) -> list:
-    try:
-        q = f"{_norm_en_text(h_en)} {_norm_en_text(a_en)}".strip()
-        if not q:
-            return []
-        resp = _PM_SESSION.get(GAMMA_SEARCH_URL, params={"q": q, "limit_per_type": 15}, timeout=(5, 8))
-        if resp.status_code != 200:
-            return []
-        payload = resp.json()
-        events = (payload.get("events") or []) if isinstance(payload, dict) else []
-        return [
-            ev for ev in events
-            if isinstance(ev, dict) and not ev.get("closed")
-            and _en_team_match(h_en, ev.get("title") or "")
-            and _en_team_match(a_en, ev.get("title") or "")
-        ]
-    except Exception:
-        return []
+def _is_pm_category_mismatch(jc: dict, title: str) -> bool:
+    """过滤男足一线队误匹配到女足/青年队/预备队事件"""
+    tl = (title or "").lower()
+    cn_all = f"{jc.get('league', '')} {jc.get('home', '')} {jc.get('away', '')}"
+    if ("女" not in cn_all) and any(k in tl for k in ("women", "woman", "(w)", " wfc", "ladies", "feminin", "femenino")):
+        return True
+    if not re.search(r"U\d{2}|青年|预备", cn_all, re.I):
+        if re.search(r"\b(u19|u20|u21|u23|reserves|youth)\b", tl):
+            return True
+    return False
+
+
+def _pm_short_query_word(en_name: str) -> str:
+    norm = _norm_en_text(en_name)
+    cands = ARB_EN_ALIASES.get(en_name) or ARB_EN_ALIASES.get(norm) or [norm]
+    normed = [_norm_en_text(c) for c in cands if _norm_en_text(c)]
+    if not normed:
+        return ""
+    shortest = min(normed, key=len)
+    return shortest if len(shortest) >= 3 else normed[0]
+
+
+def search_pm_fallback(h_en: str, a_en: str, jc: dict | None = None) -> list:
+    queries = []
+    q_full = f"{_norm_en_text(h_en)} {_norm_en_text(a_en)}".strip()
+    if q_full:
+        queries.append(q_full)
+    q_short = f"{_pm_short_query_word(h_en)} {_pm_short_query_word(a_en)}".strip()
+    if q_short and q_short != q_full:
+        queries.append(q_short)
+
+    for q in queries:
+        try:
+            resp = _PM_SESSION.get(GAMMA_SEARCH_URL, params={"q": q, "limit_per_type": 20}, timeout=(5, 8))
+            if resp.status_code != 200:
+                continue
+            payload = resp.json()
+            events = (payload.get("events") or []) if isinstance(payload, dict) else []
+            hits = [
+                ev for ev in events
+                if isinstance(ev, dict) and not ev.get("closed")
+                and not (jc and _is_pm_category_mismatch(jc, ev.get("title") or ""))
+                and _en_team_match(h_en, ev.get("title") or "")
+                and _en_team_match(a_en, ev.get("title") or "")
+            ]
+            if hits:
+                return hits
+        except Exception:
+            continue
+    return []
 
 
 def fetch_pm_sub_events_by_slug(existing_events: list) -> list:
@@ -1365,13 +1512,14 @@ def fetch_pm_sub_events_by_slug(existing_events: list) -> list:
 
 
 def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
+    empty = {"bid_usd": 0.0, "obi": 0.0, "best_bid": None, "best_ask": None}
     try:
         resp = _PM_SESSION.get(CLOB_BOOK_URL, params={"token_id": token_id}, timeout=(4, 6))
         if resp.status_code != 200:
-            return {"bid_usd": 0.0, "obi": 0.0}
+            return empty
         book = resp.json()
         if not isinstance(book, dict):
-            return {"bid_usd": 0.0, "obi": 0.0}
+            return empty
         bids, asks = [], []
         for b in book.get("bids") or []:
             if isinstance(b, dict) and b.get("price") is not None and b.get("size") is not None:
@@ -1384,23 +1532,36 @@ def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
                 if s > 0:
                     asks.append((p, s))
     except Exception:
-        return {"bid_usd": 0.0, "obi": 0.0}
+        return empty
     best_bid, best_ask = max((p for p, _ in bids), default=None), min((p for p, _ in asks), default=None)
     bid_usd = sum(p * s for p, s in bids if best_bid and p >= best_bid - depth_band)
     ask_usd = sum(p * s for p, s in asks if best_ask and p <= best_ask + depth_band)
     total = bid_usd + ask_usd
-    return {"bid_usd": round(bid_usd, 0), "obi": round((bid_usd - ask_usd) / total if total > 0 else 0.0, 2)}
+    return {
+        "bid_usd": round(bid_usd, 0),
+        "obi": round((bid_usd - ask_usd) / total if total > 0 else 0.0, 2),
+        "best_bid": round(best_bid, 3) if best_bid is not None else None,
+        "best_ask": round(best_ask, 3) if best_ask is not None else None,
+    }
 
 
 def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
-    h_en, a_en = strip_accents(TEAM_NAME_MAP.get(jc["home"], "")), strip_accents(TEAM_NAME_MAP.get(jc["away"], ""))
+    h_en, a_en = _get_en_pair(jc)
     if not h_en or not a_en:
         return None
-    matched_raw = [ev for ev in pm_events if _en_team_match(h_en, ev.get("title") or "") and _en_team_match(a_en, ev.get("title") or "")]
+    matched_raw = [
+        ev for ev in pm_events
+        if not _is_pm_category_mismatch(jc, ev.get("title") or "")
+        and _en_team_match(h_en, ev.get("title") or "")
+        and _en_team_match(a_en, ev.get("title") or "")
+    ]
     if not matched_raw:
-        matched_raw.extend(search_pm_fallback(h_en, a_en))
+        matched_raw.extend(search_pm_fallback(h_en, a_en, jc=jc))
     if matched_raw:
-        matched_raw.extend(fetch_pm_sub_events_by_slug(matched_raw))
+        sub_evs = fetch_pm_sub_events_by_slug(matched_raw)
+        matched_raw.extend(sub_evs)
+        if len(matched_raw) == 1 and not sub_evs:
+            matched_raw.extend(search_pm_fallback(h_en, a_en, jc=jc))
     dedup = {}
     for ev in matched_raw:
         if not isinstance(ev, dict):
@@ -1423,36 +1584,52 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
             if not prices:
                 continue
             try:
-                raw_prob = round(float(prices[0]) * 100, 1)
+                raw_price = float(prices[0])
+                raw_prob = round(raw_price * 100, 1)
             except (ValueError, TypeError):
                 continue
+            opp_prob = round(100.0 - raw_prob, 1)
+            if len(prices) >= 2:
+                try:
+                    opp_prob = round(float(prices[1]) * 100, 1)
+                except (ValueError, TypeError):
+                    pass
             vol = round(parse_num(m.get("volume", 0) or 0), 0)
             label, q_text, smt = (m.get("groupItemTitle") or m.get("question") or "").strip(), (m.get("question") or "").strip(), (m.get("sportsMarketType") or "").lower()
             combined_l = f"{ev_title_l} {label.lower()} {q_text.lower()}"
 
             sc_m = re.search(r"\b(\d+)\s*-\s*(\d+)\b", label)
             if smt == "exact_score" or "exact score" in ev_title_l or "correct score" in ev_title_l or sc_m or "any other score" in label.lower():
-                if vol > 0:
+                if vol > 0 or (0.5 <= raw_prob <= 99.5):
                     sc_name = f"{sc_m.group(1)}:{sc_m.group(2)}" if sc_m else ("其它比分" if "other" in label.lower() else label)
-                    result["scores"][sc_name] = {"prob": raw_prob, "vol": vol}
+                    if sc_name not in result["scores"] or vol > result["scores"][sc_name]["vol"]:
+                        result["scores"][sc_name] = {"prob": raw_prob, "price": round(raw_price, 3), "vol": vol}
                 continue
             if smt == "spreads" or any(k in combined_l for k in ["spread", "handicap"]) or re.search(r"\([+-]?\d+(?:\.\d+)?\)", label):
-                if vol > 0:
+                if vol > 0 or (0.5 <= raw_prob <= 99.5):
                     line_m = re.search(r"\(([+-]?\d+(?:\.\d+)?)\)", label)
-                    if not line_m or abs(float(line_m.group(1))) <= MAX_SPREAD_LINE:
+                    line_val = float(line_m.group(1)) if line_m else None
+                    if line_val is None or abs(line_val) <= MAX_SPREAD_LINE:
                         short = re.sub(r"(?i)^spread:\s*", "", label).strip()
                         if short not in result["spreads"] or vol > result["spreads"][short]["vol"]:
-                            result["spreads"][short] = {"prob": raw_prob, "vol": vol}
+                            result["spreads"][short] = {
+                                "prob": raw_prob,
+                                "opp_prob": opp_prob,
+                                "price": round(raw_price, 3),
+                                "line": line_val,
+                                "vol": vol,
+                            }
                 continue
             if (smt == "totals" or any(k in combined_l for k in ["o/u", "over/under", "total goals", "over ", "under "])) and not any(k in combined_l for k in ["corner", "card"]):
-                if vol > 0:
+                if vol > 0 or (1.0 <= raw_prob <= 99.0):
                     is_under = bool(re.search(r"\bunder\b", label.lower()))
                     over_prob = round(100.0 - raw_prob, 1) if is_under else raw_prob
                     under_prob = round(100.0 - over_prob, 1)
-                    line_m = re.search(r"(\d+(?:\.\d+)?)", label)
-                    line_val = line_m.group(1) if line_m else label
-                    is_half = "半场 " if ("half" in label.lower() or "1st" in label.lower()) else ""
-                    team_prefix = re.sub(r"[\d.\s+\-()]+", "", re.sub(r"(?i)will there be |goals scored.*|\?|over|under|o/u", "", label).strip()).strip()
+                    is_half = "半场 " if re.search(r"\b(1st|2nd|first|second)\s*half\b|halftime|half-time", label, re.I) else ""
+                    clean_lbl = re.sub(r"(?i)\b(1st|2nd|first|second)\s*half\b|halftime|half-time", "", label).strip()
+                    line_m = re.search(r"(\d+(?:\.\d+)?)", clean_lbl)
+                    line_val = line_m.group(1) if line_m else clean_lbl
+                    team_prefix = re.sub(r"[\d.\s+\-()]+", "", re.sub(r"(?i)will there be |goals scored.*|\?|over|under|o/u|total goals?", "", clean_lbl).strip()).strip()
                     tot_key = f"{is_half}{team_prefix + ' ' if team_prefix and len(team_prefix) <= 20 else ''}{line_val}球"
                     if tot_key not in result["totals"] or vol > result["totals"][tot_key]["vol"]:
                         result["totals"][tot_key] = {"over_prob": over_prob, "under_prob": under_prob, "prob": max(over_prob, under_prob), "vol": vol}
@@ -1463,7 +1640,15 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
                 name = "平局" if ("draw" in label.lower() or "tie" in label.lower()) else label
                 if name not in result["1x2"]:
                     ob = get_orderbook_strength(str(tokens[0]))
-                    result["1x2"][name] = {"prob": raw_prob, "vol": vol, "bid": ob["bid_usd"], "obi": ob["obi"]}
+                    result["1x2"][name] = {
+                        "prob": raw_prob,
+                        "price": round(raw_price, 3),
+                        "best_bid": ob["best_bid"],
+                        "best_ask": ob["best_ask"],
+                        "vol": vol,
+                        "bid": ob["bid_usd"],
+                        "obi": ob["obi"],
+                    }
     result["total_vol"] = round(result["total_vol"], 0)
     return result
 
@@ -1618,9 +1803,61 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
     brief_list = []
     for it in items[:15]:
         jc, pm = it["jc"], it["pm"]
-        pm_sc = sorted(pm["scores"].items(), key=lambda x: x[1]["vol"], reverse=True)[:3] if (pm and pm["scores"]) else None
-        pm_sp = [{"盘口": k, "成交": v["vol"], "支持率": f"{v['prob']}%"} for k, v in sorted(pm["spreads"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:3]] if (pm and pm["spreads"]) else None
-        pm_tot = [{"盘口": k, "大球支持率": f"{v.get('over_prob', v.get('prob'))}%", "小球支持率": f"{v.get('under_prob', round(100-v.get('prob',50),1))}%", "成交": v["vol"]} for k, v in sorted(pm["totals"].items(), key=parse_total_sort_key)[:3]] if (pm and pm["totals"]) else None
+        pm_1x2 = (
+            {
+                k: {
+                    "支持率": f"{v['prob']}%",
+                    "价格": f"${v.get('price', round(v['prob'] / 100.0, 3)):.3f}",
+                    "成交": v["vol"],
+                    "OBI": v["obi"],
+                }
+                for k, v in pm["1x2"].items()
+            }
+            if (pm and pm.get("1x2"))
+            else None
+        )
+        pm_sc = None
+        if pm and pm.get("scores"):
+            sc_by_vol = sorted(pm["scores"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:3]
+            sc_by_prob = sorted([(k, v) for k, v in pm["scores"].items() if k != "其它比分"], key=lambda x: x[1]["prob"], reverse=True)[:3]
+            sc_seen = {}
+            for k, v in sc_by_prob + sc_by_vol:
+                if k not in sc_seen:
+                    sc_seen[k] = {"支持率": f"{v['prob']}%", "成交": v["vol"]}
+            pm_sc = sc_seen
+        pm_sp = (
+            [
+                {
+                    "盘口": k,
+                    "成交": v["vol"],
+                    "让球支持率": f"{v['prob']}%",
+                    "受让支持率": f"{v.get('opp_prob', round(100.0 - v['prob'], 1))}%",
+                }
+                for k, v in sorted(pm["spreads"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:4]
+            ]
+            if (pm and pm.get("spreads"))
+            else None
+        )
+        pm_tot = (
+            [
+                {
+                    "盘口": k,
+                    "大球支持率": f"{v.get('over_prob', v.get('prob'))}%",
+                    "小球支持率": f"{v.get('under_prob', round(100 - v.get('prob', 50), 1))}%",
+                    "成交": v["vol"],
+                }
+                for k, v in sorted(
+                    pm["totals"].items(),
+                    key=lambda x: (
+                        0 if ("半场" not in x[0] and " " not in x[0]) else 1,
+                        -x[1].get("vol", 0),
+                        parse_total_sort_key(x),
+                    ),
+                )[:4]
+            ]
+            if (pm and pm.get("totals"))
+            else None
+        )
 
         bf500, bf500_brief = jc.get("bf500"), None
         if bf500 and bf500.get("sides") and (bf500["total_vol"] > 0 or bf500["big_trades"]):
@@ -1642,7 +1879,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             "nowscore_euro": jc.get("ns_euro") or None, "nowscore_asian": jc.get("ns_asian") or None,
             "cross_validation": it["cross_data"], "signal_tags": it["signal_tags"],
             "prev_ai_verdict": it["prev"].get("ai_verdict") or None,
-            "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
+            "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_1x2": pm_1x2, "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
         })
 
     prompt = (
@@ -1753,10 +1990,9 @@ def main():
             missing_teams.add(jc["away"])
 
         ev_o = match_odds_api_event(jc, odds_events)
+        if ev_o:
+            jc["en_home"], jc["en_away"] = ev_o.get("home") or "", ev_o.get("away") or ""
         jc["euro"], jc["euro_pin"], jc["kelly_var"] = ev_o.get("euro"), ev_o.get("euro_pin"), ev_o.get("kelly_var")
-        jc["pin_factor"] = calc_pinnacle_price_discovery(
-            jc["euro_pin"], jc["had"], init_d.get("euro_pin"), prev_d.get("euro_pin")
-        )
         jc["bf_back"], jc["bf_lay"], jc["asian"] = ev_o.get("bf_back"), ev_o.get("bf_lay"), ev_o.get("asian", "")
         jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
 
@@ -1773,6 +2009,25 @@ def main():
                 jc["euro"] = bf500["euro_500"]
             if not bf500_cb["tripped"]:
                 time.sleep(0.4)
+
+        # 价格锚：优先平博(Pinnacle)，未开盘或冷门联赛按 必发买盘 -> 欧赔均值 -> 捷报即时欧赔 兜底，确保全场次都有价格锚与 EV
+        if jc["euro_pin"]:
+            jc["pin_factor"] = calc_pinnacle_price_discovery(
+                jc["euro_pin"], jc["had"], init_d.get("euro_pin"), prev_d.get("euro_pin"), source="平博"
+            )
+        elif jc["bf_back"]:
+            jc["pin_factor"] = calc_pinnacle_price_discovery(
+                jc["bf_back"], jc["had"], init_d.get("euro"), prev_d.get("euro"), source="必发参考"
+            )
+        elif jc["euro"]:
+            jc["pin_factor"] = calc_pinnacle_price_discovery(
+                jc["euro"], jc["had"], init_d.get("euro"), prev_d.get("euro"), source="欧赔参考"
+            )
+        else:
+            ns_live_euro = _parse_ns_live_euro(jc["ns_euro"])
+            jc["pin_factor"] = calc_pinnacle_price_discovery(
+                ns_live_euro, jc["had"], _parse_ns_live_euro(init_d.get("ns_euro", "")), _parse_ns_live_euro(prev_d.get("ns_euro", "")), source="捷报参考"
+            )
 
         euro_html, euro_flag = calc_jc_euro_html(jc["had"], jc["euro"], jc["euro_pin"], prev_d.get("euro"), init_d.get("euro"))
         pm_data = match_all_pm_events(jc, pm_events)
@@ -1854,7 +2109,8 @@ def main():
         if it["euro_html"]:
             odds_rows.append(kv_row("平均欧赔", f"<span style='color:#0369a1;'>{it['euro_html']}</span>"))
         if pf_html := fmt_pin_factor_html(jc.get("pin_factor")):
-            odds_rows.append(kv_row("平博价格锚", pf_html))
+            pf_label = "平博价格锚" if (jc["pin_factor"].get("source") or "平博") == "平博" else "价格锚参考"
+            odds_rows.append(kv_row(pf_label, pf_html))
         if jc["ns_euro"]:
             odds_rows.append(kv_row("捷报欧赔", f"<span style='color:#0f766e;font-weight:600;'>{jc['ns_euro']}</span>"))
         if jc["ns_asian"]:
@@ -1903,21 +2159,52 @@ def main():
             pm_parts = [f"<div style='font-size:12px;color:#334155;margin:10px 0 5px;font-weight:700;'>💎 Polymarket 全玩法资金面 <span style='font-weight:400;color:#64748b;'>(总成交：${fmt_num_diff(pm['total_vol'], prev_pm.get('total_vol'), '', 0)})</span></div>"]
             if pm["spreads"]:
                 prev_sp = prev_pm.get("spreads", {})
-                active_sp = sorted([(k, v) for k, v in pm["spreads"].items() if v.get("vol", 0) > 0], key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:4]
+                active_sp = sorted(pm["spreads"].items(), key=lambda x: (x[1].get("vol", 0), x[1].get("prob", 0)), reverse=True)[:4]
                 if active_sp:
-                    sp_lines = [f"<div>• <strong>{k}</strong>：成交 <strong>${v['vol']:,.0f}</strong> &nbsp;|&nbsp; 支持率 {fmt_num_diff(v['prob'], prev_sp.get(k, {}).get('prob') if isinstance(prev_sp.get(k), dict) else None, '%', 1)}</div>" for k, v in active_sp]
-                    pm_parts.append(f"<div style='background:#f5f3ff;border-left:3px solid #7c3aed;padding:6px 10px;margin:6px 0;border-radius:4px;font-size:12px;line-height:1.65;color:#3b0764;'><div style='font-weight:700;color:#6d28d9;margin-bottom:2px;'>📌 有效让球盘（有交易 · ≤{MAX_SPREAD_LINE:g}球）</div>{''.join(sp_lines)}</div>")
+                    sp_lines = []
+                    for k, v in active_sp:
+                        opp_p = v.get("opp_prob", round(100.0 - v["prob"], 1))
+                        lv = v.get("line")
+                        if lv is None:
+                            lm = re.search(r"\(([+-]?\d+(?:\.\d+)?)\)", k)
+                            lv = float(lm.group(1)) if lm else None
+                        if lv is not None and lv < 0:
+                            side_txt = f"让球 {fmt_num_diff(v['prob'], prev_sp.get(k, {}).get('prob') if isinstance(prev_sp.get(k), dict) else None, '%', 1)} / 对手受让({-lv:+g}) <strong>{opp_p:.1f}%</strong>"
+                        elif lv is not None and lv > 0:
+                            side_txt = f"受让 {fmt_num_diff(v['prob'], prev_sp.get(k, {}).get('prob') if isinstance(prev_sp.get(k), dict) else None, '%', 1)} / 对手让球({-lv:+g}) <strong>{opp_p:.1f}%</strong>"
+                        else:
+                            side_txt = f"支持率 {fmt_num_diff(v['prob'], prev_sp.get(k, {}).get('prob') if isinstance(prev_sp.get(k), dict) else None, '%', 1)} / 对手 <strong>{opp_p:.1f}%</strong>"
+                        sp_lines.append(f"<div>• <strong>{k}</strong>：{side_txt} &nbsp;|&nbsp; 成交 <strong>${v['vol']:,.0f}</strong></div>")
+                    pm_parts.append(f"<div style='background:#f5f3ff;border-left:3px solid #7c3aed;padding:6px 10px;margin:6px 0;border-radius:4px;font-size:12px;line-height:1.65;color:#3b0764;'><div style='font-weight:700;color:#6d28d9;margin-bottom:2px;'>📌 让球与受让球支持率（≤{MAX_SPREAD_LINE:g}球）</div>{''.join(sp_lines)}</div>")
             if pm["1x2"]:
                 prev_1x2 = prev_pm.get("1x2") if isinstance(prev_pm.get("1x2"), dict) else {}
-                rows = [f"<tr><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;'>{dn}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:center;'>{fmt_num_diff(dv['prob'], prev_1x2.get(dn, {}).get('prob') if isinstance(prev_1x2.get(dn), dict) else None, '%', 1)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['vol'], prev_1x2.get(dn, {}).get('vol') if isinstance(prev_1x2.get(dn), dict) else None, '', 0)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['bid'], prev_1x2.get(dn, {}).get('bid') if isinstance(prev_1x2.get(dn), dict) else None, '', 0)}</td><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;color:{'#16a34a' if dv['obi']>=0.1 else ('#dc2626' if dv['obi']<=-0.1 else '#64748b')};font-weight:700;'>{fmt_num_diff(dv['obi'], prev_1x2.get(dn, {}).get('obi') if isinstance(prev_1x2.get(dn), dict) else None, '', 2)}</td></tr>" for dn, dv in pm["1x2"].items()]
-                pm_parts.append(f"<table style='width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;border:1px solid #e2e8f0;'><tr style='background:#f8fafc;color:#475569;font-size:11.5px;'><th style='padding:4px 8px;text-align:left;border-bottom:1px solid #e2e8f0;'>胜平负方向</th><th style='padding:4px 8px;text-align:center;border-bottom:1px solid #e2e8f0;'>支持率</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>成交额</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>买盘深度</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>OBI</th></tr>{''.join(rows)}</table>")
+                rows = []
+                for dn, dv in pm["1x2"].items():
+                    px = dv.get("price", round(dv["prob"] / 100.0, 3))
+                    bb, ba = dv.get("best_bid"), dv.get("best_ask")
+                    px_sub = f"${px:.3f}" + (f" (买{bb:.2f}/卖{ba:.2f})" if (bb is not None and ba is not None) else "")
+                    rows.append(
+                        f"<tr><td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;'>{dn}</td>"
+                        f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:center;'>{fmt_num_diff(dv['prob'], prev_1x2.get(dn, {}).get('prob') if isinstance(prev_1x2.get(dn), dict) else None, '%', 1)}<div style='font-size:10.5px;color:#64748b;'>{px_sub}</div></td>"
+                        f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['vol'], prev_1x2.get(dn, {}).get('vol') if isinstance(prev_1x2.get(dn), dict) else None, '', 0)}</td>"
+                        f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['bid'], prev_1x2.get(dn, {}).get('bid') if isinstance(prev_1x2.get(dn), dict) else None, '', 0)}</td>"
+                        f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right;color:{'#16a34a' if dv['obi']>=0.1 else ('#dc2626' if dv['obi']<=-0.1 else '#64748b')};font-weight:700;'>{fmt_num_diff(dv['obi'], prev_1x2.get(dn, {}).get('obi') if isinstance(prev_1x2.get(dn), dict) else None, '', 2)}</td></tr>"
+                    )
+                pm_parts.append(f"<table style='width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;border:1px solid #e2e8f0;'><tr style='background:#f8fafc;color:#475569;font-size:11.5px;'><th style='padding:4px 8px;text-align:left;border-bottom:1px solid #e2e8f0;'>胜平负方向</th><th style='padding:4px 8px;text-align:center;border-bottom:1px solid #e2e8f0;'>支持率 / 价格</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>成交额</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>买盘深度</th><th style='padding:4px 8px;text-align:right;border-bottom:1px solid #e2e8f0;'>OBI</th></tr>{''.join(rows)}</table>")
             if pm["totals"]:
                 tot_items = [f"<span style='background:#dcfce7;color:#15803d;font-weight:700;padding:1px 5px;border-radius:3px;'>{k}</span> <strong style='color:#166534;'>${v['vol']:,.0f}</strong> <span style='color:#15803d;'>(大 <strong>{v.get('over_prob', v.get('prob', 0.0)):.1f}%</strong> / 小 <strong>{v.get('under_prob', round(100.0-v.get('over_prob', v.get('prob', 0.0)),1)):.1f}%</strong>)</span>" for k, v in sorted(pm["totals"].items(), key=parse_total_sort_key)[:8]]
                 pm_parts.append(f"<div style='background:#f0fdf4;border-left:3px solid #16a34a;padding:6px 10px;margin-top:6px;border-radius:4px;font-size:12px;line-height:1.75;color:#14532d;'><strong style='color:#15803d;'>⚽ PM大小球：</strong>{' &nbsp;|&nbsp; '.join(tot_items)}</div>")
             if pm["scores"]:
                 prev_sc = prev_pm.get("scores", {})
-                sc_items = [f"<span style='background:#ffe4e6;color:#be123c;font-weight:700;padding:1px 5px;border-radius:3px;'>{s}</span> <strong style='color:#9f1239;'>${fmt_num_diff(v['vol'], prev_sc.get(s, {}).get('vol') if isinstance(prev_sc.get(s), dict) else None, '', 0)}</strong><span style='color:#881337;'>({fmt_num_diff(v['prob'], prev_sc.get(s, {}).get('prob') if isinstance(prev_sc.get(s), dict) else None, '%', 1)})</span>" for s, v in sorted(pm["scores"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:6]]
-                pm_parts.append(f"<div style='background:#fff1f2;border-left:3px solid #e11d48;padding:6px 10px;margin-top:6px;border-radius:4px;font-size:12px;line-height:1.75;'><strong style='color:#be123c;'>🎯 PM比分买量：</strong>{' &nbsp;|&nbsp; '.join(sc_items)}</div>")
+                sc_by_prob = sorted([(s, v) for s, v in pm["scores"].items() if s != "其它比分"], key=lambda x: (x[1]["prob"], x[1]["vol"]), reverse=True)[:4]
+                sc_by_vol = sorted(pm["scores"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:4]
+                sc_merged, sc_seen = [], set()
+                for s, v in sc_by_prob + sc_by_vol:
+                    if s not in sc_seen:
+                        sc_seen.add(s)
+                        sc_merged.append((s, v))
+                sc_items = [f"<span style='background:#ffe4e6;color:#be123c;font-weight:700;padding:1px 5px;border-radius:3px;'>{s}</span> <strong style='color:#9f1239;'>{fmt_num_diff(v['prob'], prev_sc.get(s, {}).get('prob') if isinstance(prev_sc.get(s), dict) else None, '%', 1)}</strong><span style='color:#881337;'>(${fmt_num_diff(v['vol'], prev_sc.get(s, {}).get('vol') if isinstance(prev_sc.get(s), dict) else None, '', 0)})</span>" for s, v in sc_merged[:6]]
+                pm_parts.append(f"<div style='background:#fff1f2;border-left:3px solid #e11d48;padding:6px 10px;margin-top:6px;border-radius:4px;font-size:12px;line-height:1.75;'><strong style='color:#be123c;'>🎯 PM比分支持率与买量：</strong>{' &nbsp;|&nbsp; '.join(sc_items)}</div>")
             pm_html = "".join(pm_parts)
 
         raw_ai = ai_map.get(jc["key"]) or build_clear_rule_analysis(it)
