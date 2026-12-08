@@ -13,6 +13,7 @@ from urllib.parse import quote
 import requests
 from nowscore_client import fetch_nowscore_odds_summary
 from gsheets_manager import validate_and_build_strategies, upsert_strategies_to_sheet
+from bfindex_csv_parser import load_latest_bfindex_data, build_bfindex_html, build_bfindex_ai_brief
 
 
 CN_TEAM_ALIASES = {
@@ -1859,12 +1860,13 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             else None
         )
 
+        bfindex_brief = build_bfindex_ai_brief(jc.get("bfindex"))
         bf500, bf500_brief = jc.get("bf500"), None
-        if bf500 and bf500.get("sides") and (bf500["total_vol"] > 0 or bf500["big_trades"]):
+        if not bfindex_brief and bf500 and bf500.get("sides") and (bf500["total_vol"] > 0 or bf500["big_trades"]):
             bf500_brief = {"总成交港币": bf500["total_vol"], "分布": [{s["key"]: f"比例{s['prop']}/量{s['vol']}/盈亏{s['pnl']}/冷热{s['hot']}"} for s in bf500["sides"]], "大单买卖": bf500["big_summary"], "最大单笔": bf500["big_trades"][:3]}
 
         bf_arb, bf_arb_brief = jc.get("bf_arb"), None
-        if bf_arb and bf_arb.get("sides"):
+        if not bfindex_brief and bf_arb and bf_arb.get("sides"):
             pnls = calc_arb_pnl(bf_arb) or [0, 0, 0]
             bf_arb_brief = {"总成交英镑": bf_arb["total_vol"], "主平客资金占比": {lbl: f"{s['pct']}% (£{s['vol']:,} @ {s['odd']})" for lbl, s in zip(("主", "平", "客"), bf_arb["sides"])}, "模拟盈亏英镑": {"主": pnls[0], "平": pnls[1], "客": pnls[2]}}
 
@@ -1874,7 +1876,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
             "jc_official_dist_pnl": jc.get("jc_official"),
             "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"], "kelly_variance": jc["kelly_var"],
             "pinnacle_price_discovery": jc.get("pin_factor") or None,
-            "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "betfair_moneyway": bf_arb_brief, "betfair_500_volume": bf500_brief,
+            "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": bf_arb_brief, "betfair_500_volume": bf500_brief,
             "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
             "nowscore_euro": jc.get("ns_euro") or None, "nowscore_asian": jc.get("ns_asian") or None,
             "cross_validation": it["cross_data"], "signal_tags": it["signal_tags"],
@@ -1967,6 +1969,9 @@ def main():
     odds_events, new_odds_cache, odds_note = fetch_odds_api_smart(jc_matches, prev_odds_cache) if jc_matches else ([], prev_odds_cache, "")
     pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
     arb_rows, arb_note = fetch_arbworld_moneyway() if jc_matches else ([], "未拉取")
+    bfindex_map, bfindex_note = load_latest_bfindex_data(biz_date) if jc_matches else ({}, "")
+    if bfindex_note:
+        print(f"[BFindex] {bfindex_note}")
     jc_rate_map, jc_rate_note = fetch_sporttery_support_rates() if jc_matches else ({}, "未拉取")
 
     nowscore_rows, ns_note = [], "未拉取"
@@ -1996,13 +2001,26 @@ def main():
         jc["bf_back"], jc["bf_lay"], jc["asian"] = ev_o.get("bf_back"), ev_o.get("bf_lay"), ev_o.get("asian", "")
         jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
 
+        bfi = bfindex_map.get(jc["match_num"])
+        if not bfi and bfindex_map:
+            for cand in bfindex_map.values():
+                if _cn_team_match(jc["home"], cand.get("home", "")) and _cn_team_match(jc["away"], cand.get("away", "")):
+                    bfi = cand
+                    break
+        jc["bfindex"] = bfi
+        if bfi and len(bfi.get("sides", [])) == 3:
+            if not jc["bf_back"] and all((s.get("bid_price") or 0) > 1.0 for s in bfi["sides"]):
+                jc["bf_back"] = [round(s["bid_price"], 2) for s in bfi["sides"]]
+            if not jc["bf_lay"] and all((s.get("ask_price") or 0) > 1.0 for s in bfi["sides"]):
+                jc["bf_lay"] = [round(s["ask_price"], 2) for s in bfi["sides"]]
+
         jc["jc_official"] = calc_jc_official_metrics(jc["had"], jc_rate_map.get(jc["match_num"]))
 
         ns = match_nowscore_odds(jc["home"], jc["away"], nowscore_rows)
         jc["ns_euro"], jc["ns_asian"] = ns["euro_text"], ns["asian_text"]
         jc["asian_lean"] = analyze_asian_lean(jc["ns_asian"], jc["asian"])
 
-        if jc.get("fid") and PROXY_500_URL and not bf500_cb["tripped"]:
+        if not jc.get("bfindex") and jc.get("fid") and PROXY_500_URL and not bf500_cb["tripped"]:
             bf500 = fetch_500_betfair(session_500, jc["fid"], debug_log=bf500_debug, cb_state=bf500_cb)
             jc["bf500"] = bf500
             if not jc["euro"] and bf500 and bf500.get("euro_500"):
@@ -2060,7 +2078,7 @@ def main():
             "pm": pm_data, "euro_html": euro_html, "cross_html": cross_html,
             "jc_dist_html": build_jc_dist_html(jc),
             "charts_html": build_charts_html(jc, hist_pts, pm_data),
-            "bf500_html": build_betfair_500_html(jc["bf500"]),
+            "bf500_html": build_bfindex_html(jc.get("bfindex")) or build_betfair_500_html(jc["bf500"]),
             "cross_data": cross_data, "anomalies": anomalies, "signal_tags": signal_tags, "bf_top": bf_top,
         })
         new_matches_snap[key] = {"init": init_d, "prev": cur_state, "init_time": init_time, "history": hist_pts}
@@ -2086,7 +2104,8 @@ def main():
     anomaly_cnt = sum(1 for x in items if x["anomalies"])
     euro_cnt = sum(1 for x in items if x["jc"]["euro"] or x["jc"]["asian"] or x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
     ns_matched_cnt = sum(1 for x in items if x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
-    bf500_cnt, arb_matched_cnt = sum(1 for x in items if x["bf500_html"]), sum(1 for x in items if x["jc"].get("bf_arb"))
+    bfindex_cnt = sum(1 for x in items if x["jc"].get("bfindex"))
+    bf500_cnt, arb_matched_cnt = sum(1 for x in items if x["bf500_html"] and not x["jc"].get("bfindex")), sum(1 for x in items if x["jc"].get("bf_arb"))
     bf_any_cnt = sum(1 for x in items if x["bf500_html"] or x["jc"].get("bf_arb"))
     jc_off_cnt = sum(1 for x in items if x["jc"].get("jc_official"))
 
@@ -2123,7 +2142,7 @@ def main():
             odds_rows.append(kv_row("凯利方差", kv_html))
         if bf_html := fmt_betfair_html(jc.get("bf_back"), jc.get("bf_lay")):
             odds_rows.append(kv_row("必发买卖", bf_html))
-        if arb_html := fmt_arbworld_html(jc.get("bf_arb")):
+        if not jc.get("bfindex") and (arb_html := fmt_arbworld_html(jc.get("bf_arb"))):
             odds_rows.append(kv_row("必发资金流", arb_html))
         if jc["asian"]:
             odds_rows.append(kv_row("国际亚指", f"<span style='color:#0369a1;font-weight:600;'>{jc['asian']}</span>"))
@@ -2142,7 +2161,9 @@ def main():
                     badges.append(f'<span style="background:#f3e8ff;color:#7e22ce;border:1px solid #d8b4fe;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">{ptg}</span>')
         if jc["ns_euro"] or jc["ns_asian"]:
             badges.append('<span style="background:#ccfbf1;color:#0f766e;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">捷报</span>')
-        if it["bf500_html"] or jc.get("bf_arb"):
+        if jc.get("bfindex"):
+            badges.append('<span style="background:#ffedd5;color:#c2410c;font-weight:700;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">BFindex必发</span>')
+        elif it["bf500_html"] or jc.get("bf_arb"):
             badges.append('<span style="background:#ffedd5;color:#c2410c;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">必发</span>')
         if pm:
             badges.append('<span style="background:#dbeafe;color:#1d4ed8;font-weight:600;font-size:11px;padding:1px 6px;border-radius:10px;margin-right:4px;">PM</span>')
@@ -2235,7 +2256,15 @@ def main():
           </div>
         </div>""")
 
-    bf_status = f"{arb_note}（命中 {arb_matched_cnt} 场）" + (" / 500已熔断" if bf500_cb["tripped"] else (f" / 500命中 {bf500_cnt} 场" if bf500_cnt > 0 else ""))
+    bf_parts = []
+    if bfindex_cnt > 0:
+        bf_parts.append(f"{bfindex_note}（命中 {bfindex_cnt} 场）")
+    bf_parts.append(f"{arb_note}（命中 {arb_matched_cnt} 场）")
+    if bf500_cb["tripped"]:
+        bf_parts.append("500已熔断")
+    elif bf500_cnt > 0:
+        bf_parts.append(f"500命中 {bf500_cnt} 场")
+    bf_status = " / ".join(bf_parts)
 
     validated_strategies, st_html = validate_and_build_strategies(items, ai_map.get("_strategies"))
     if validated_strategies:
