@@ -504,7 +504,7 @@ def discover_best_gemini_models() -> list[str]:
                     if "flash" in nl or "pro" in nl:
                         models.append(name)
         models.sort(key=lambda n: (1 if ("preview" in n or "exp" in n) else 0, 0 if "flash" in n else 1, n))
-        return models[:3] or ["gemini-2.5-flash", "gemini-2.5-pro"]
+        return models[:4] or ["gemini-2.5-flash", "gemini-2.5-pro"]
     except Exception:
         return ["gemini-2.5-flash", "gemini-2.5-pro"]
 

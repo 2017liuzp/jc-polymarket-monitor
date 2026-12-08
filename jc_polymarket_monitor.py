@@ -1607,7 +1607,7 @@ def discover_best_gemini_models() -> list[str]:
             return (1 if ("preview" in nl or "exp" in nl) else 0, -float(ver_m.group(1)) if ver_m else 0.0, 1 if "lite" in nl else 0, name)
 
         pros.sort(key=sort_ver); flashes.sort(key=sort_ver)
-        return (pros[:2] + flashes[:2]) or ["gemini-2.5-pro", "gemini-2.5-flash"]
+        return (pros[:2] + flashes[:5]) or ["gemini-2.5-pro", "gemini-2.5-flash"]
     except Exception:
         return ["gemini-2.5-pro", "gemini-2.5-flash"]
 
@@ -1675,7 +1675,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
     )
 
     last_err = ""
-    deadline = time.monotonic() + 180.0
+    deadline = time.monotonic() + 420.0
     for model_name in discover_best_gemini_models():
         if time.monotonic() >= deadline:
             last_err = last_err or "总耗时超限"
@@ -1694,7 +1694,7 @@ def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
                             "temperature": 0.3,
                         },
                     },
-                    timeout=(10, 90),
+                    timeout=(10, 120),
                 )
                 if resp.status_code == 200:
                     payload = resp.json()
