@@ -132,6 +132,10 @@ SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_PREFERRED_MODEL = os.getenv("GEMINI_PREFERRED_MODEL", "").strip()
+LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
+LLM_MODEL = os.getenv("LLM_MODEL", "").strip()
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
 PROXY_500_URL = os.getenv("PROXY_500_URL", "").strip()
 
@@ -141,6 +145,7 @@ RECORDS_FILE = "records.csv"
 WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 ODDS_CACHE_HOURS = 3
 MAX_SPREAD_LINE = 2.5
+STRATEGY_WINDOW_HOURS = float(os.getenv("STRATEGY_WINDOW_HOURS", "6.5"))
 
 CSV_FIELDS = [
     "biz_date", "match_num", "league", "home", "away", "kickoff",
@@ -1768,11 +1773,104 @@ def build_clear_rule_analysis(item: dict) -> str:
     return "；".join(parts)
 
 
+def _extract_verdict_meta(verdict: str, home: str = "", away: str = "") -> tuple[str, str]:
+    """从 AI 研判文本中提取 (信心星级, 核心方向)，用于观点演变轨迹追踪"""
+    text = str(verdict or "").strip()
+    if not text:
+        return "", ""
+    head = text.split("【筹码")[0].split("【实战")[0]
+    star_m = re.search(r"(★{1,5})", head)
+    stars = star_m.group(1) if star_m else ""
+    direction = ""
+    if any(k in head for k in ("主不败", "胜/平", "胜平")):
+        direction = "主不败"
+    elif any(k in head for k in ("客不败", "平/负", "平负")):
+        direction = "客不败"
+    elif any(k in head for k in ("主胜", f"{home}胜", f"{home}赢")) and home:
+        direction = "主胜"
+    elif any(k in head for k in ("客胜", "主负", f"{away}胜", f"{away}赢")) and away:
+        direction = "客胜"
+    elif "主胜" in head:
+        direction = "主胜"
+    elif "客胜" in head or "主负" in head:
+        direction = "客胜"
+    elif "平局" in head or "防平" in head:
+        direction = "平局"
+    elif "防冷" in head or "高危" in head:
+        direction = "防冷"
+    return stars, direction
+
+
+def _fmt_vol_cn(v: float | int | None) -> str:
+    if not v or v <= 0:
+        return "$0"
+    if v >= 10000:
+        return f"${v / 10000:.1f}万"
+    return f"${v:,.0f}"
+
+
+def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None) -> str:
+    """渲染观点演变轨迹 + 关键数据前后对比（让早盘->临场观点变化与依据一目了然）"""
+    if not ai_history or len(ai_history) < 2:
+        return ""
+    pts = []
+    for h in ai_history[-4:]:
+        tag = f"{h.get('t', '')}[{h.get('phase', '')}]"
+        lbl = f"{h.get('stars', '')}{h.get('dir') or '观察'}"
+        pts.append(f"<span style='white-space:nowrap;'>{tag} <strong>{lbl}</strong></span>")
+
+    first, last = ai_history[0], ai_history[-1]
+    prev_h = ai_history[-2]
+    d0, d1 = first.get("dir") or "", last.get("dir") or ""
+    dp = prev_h.get("dir") or ""
+    if d1 and ((d0 and d1 != d0) or (dp and d1 != dp)):
+        status_badge = "<span style='background:#fef2f2;color:#dc2626;border:1px solid #fca5a5;padding:0 5px;border-radius:4px;font-weight:700;font-size:11px;margin-left:6px;'>🔄 方向已变</span>"
+    elif first.get("stars") and last.get("stars") and first.get("stars") != last.get("stars"):
+        status_badge = "<span style='background:#fef9c3;color:#a16207;border:1px solid #fde047;padding:0 5px;border-radius:4px;font-weight:700;font-size:11px;margin-left:6px;'>⚖️ 信心微调</span>"
+    else:
+        status_badge = "<span style='background:#dcfce7;color:#15803d;border:1px solid #86efac;padding:0 5px;border-radius:4px;font-weight:700;font-size:11px;margin-left:6px;'>✅ 观点延续</span>"
+
+    diffs = []
+    # 对比最早一次记录与当前的关键数据变化
+    p0, p1 = first.get("pin_probs"), last.get("pin_probs")
+    if isinstance(p0, list) and isinstance(p1, list) and len(p0) >= 3 and len(p1) >= 3:
+        d_h, d_a = round(p1[0] - p0[0], 1), round(p1[2] - p0[2], 1)
+        if abs(d_h) >= 1.5 or abs(d_a) >= 1.5:
+            diffs.append(f"平博真概率 主{p0[0]:.0f}%→{p1[0]:.0f}%({d_h:+.1f}%) / 客{p0[2]:.0f}%→{p1[2]:.0f}%({d_a:+.1f}%)")
+    h0, h1 = first.get("had"), last.get("had")
+    if isinstance(h0, list) and isinstance(h1, list) and len(h0) >= 3 and len(h1) >= 3:
+        if any(abs((h1[i] or 0) - (h0[i] or 0)) >= 0.03 for i in range(3)):
+            diffs.append(f"竞彩赔率 {h0[0]:.2f}/{h0[2]:.2f}→{h1[0]:.2f}/{h1[2]:.2f}")
+    bv0, bv1 = first.get("bf_vol") or 0, last.get("bf_vol") or 0
+    if bv1 > 0 and bv0 > 0 and abs(bv1 - bv0) >= 10000:
+        diffs.append(f"必发总成交 {_fmt_vol_cn(bv0)}→{_fmt_vol_cn(bv1)}")
+    pv0, pv1 = first.get("pm_vol") or 0, last.get("pm_vol") or 0
+    if pv1 > 0 and pv0 > 0 and abs(pv1 - pv0) >= 2000:
+        diffs.append(f"PM成交 {_fmt_vol_cn(pv0)}→{_fmt_vol_cn(pv1)}")
+    obi0, obi1 = first.get("pm_obi"), last.get("pm_obi")
+    if obi0 is not None and obi1 is not None and abs(obi1 - obi0) >= 0.08:
+        diffs.append(f"PM OBI {obi0:+.2f}→{obi1:+.2f}")
+    as0, as1 = (first.get("asian") or "").strip(), (last.get("asian") or "").strip()
+    if as0 and as1 and as0 != as1:
+        diffs.append(f"亚指变动：{as1}")
+
+    diff_line = (
+        f"<div style='margin-top:3px;color:#475569;font-size:11px;'>📊 关键数据变化({first.get('t','')}→{last.get('t','')})：{' &nbsp;|&nbsp; '.join(diffs)}</div>"
+        if diffs
+        else ""
+    )
+    return (
+        f"<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;padding:5px 8px;margin-bottom:6px;font-size:11.5px;color:#334155;line-height:1.55;'>"
+        f"📜 <strong>观点演变：</strong>{' → '.join(pts)}{status_badge}{diff_line}</div>"
+    )
+
+
 def discover_best_gemini_models() -> list[str]:
+    fallback = ["gemini-2.5-pro", "gemini-2.5-flash"]
     try:
         resp = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=(6, 12))
         if resp.status_code != 200:
-            return ["gemini-2.5-pro", "gemini-2.5-flash"]
+            return ([GEMINI_PREFERRED_MODEL] + fallback) if GEMINI_PREFERRED_MODEL else fallback
         payload = resp.json()
         raw_models = (payload.get("models") or []) if isinstance(payload, dict) else []
         pros, flashes = [], []
@@ -1790,172 +1888,309 @@ def discover_best_gemini_models() -> list[str]:
         def sort_ver(name: str):
             nl = name.lower()
             ver_m = re.search(r"(\d+\.\d+)", nl)
-            return (1 if ("preview" in nl or "exp" in nl) else 0, -float(ver_m.group(1)) if ver_m else 0.0, 1 if "lite" in nl else 0, name)
+            # 版本号降序优先（让新版旗舰 Pro 如 3.x-pro-preview 排在旧版 2.5-pro 前面），同版本正式版优先于 preview
+            return (-float(ver_m.group(1)) if ver_m else 0.0, 1 if ("preview" in nl or "exp" in nl) else 0, 1 if "lite" in nl else 0, name)
 
         pros.sort(key=sort_ver); flashes.sort(key=sort_ver)
-        return (pros[:2] + flashes[:5]) or ["gemini-2.5-pro", "gemini-2.5-flash"]
+        ordered = (pros[:3] + flashes[:4]) or fallback
+        if GEMINI_PREFERRED_MODEL:
+            ordered = [GEMINI_PREFERRED_MODEL] + [x for x in ordered if x != GEMINI_PREFERRED_MODEL]
+        return ordered
     except Exception:
-        return ["gemini-2.5-pro", "gemini-2.5-flash"]
+        return ([GEMINI_PREFERRED_MODEL] + fallback) if GEMINI_PREFERRED_MODEL else fallback
 
 
-def fetch_gemini_batch_analysis(items: list) -> tuple[dict, str]:
-    if not GEMINI_API_KEY or not items:
-        return {}, "内置量化规则"
-    brief_list = []
-    for it in items[:15]:
-        jc, pm = it["jc"], it["pm"]
-        pm_1x2 = (
-            {
-                k: {
-                    "支持率": f"{v['prob']}%",
-                    "价格": f"${v.get('price', round(v['prob'] / 100.0, 3)):.3f}",
-                    "成交": v["vol"],
-                    "OBI": v["obi"],
-                }
-                for k, v in pm["1x2"].items()
-            }
-            if (pm and pm.get("1x2"))
-            else None
+def _call_openai_compat_json(prompt: str) -> tuple[dict | None, str, str]:
+    """可选外部高阶推理模型接口（兼容 OpenAI/DeepSeek/OpenRouter，配置 LLM_API_KEY + LLM_MODEL 时自动启用）"""
+    if not LLM_API_KEY or not LLM_MODEL:
+        return None, "", ""
+    url = f"{LLM_BASE_URL}/chat/completions"
+    headers = {"Authorization": f"Bearer {LLM_API_KEY}", "Content-Type": "application/json"}
+    try:
+        resp = requests.post(
+            url,
+            headers=headers,
+            json={
+                "model": LLM_MODEL,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.25,
+                "response_format": {"type": "json_object"},
+            },
+            timeout=(10, 150),
         )
-        pm_sc = None
-        if pm and pm.get("scores"):
-            sc_by_vol = sorted(pm["scores"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:3]
-            sc_by_prob = sorted([(k, v) for k, v in pm["scores"].items() if k != "其它比分"], key=lambda x: x[1]["prob"], reverse=True)[:3]
-            sc_seen = {}
-            for k, v in sc_by_prob + sc_by_vol:
-                if k not in sc_seen:
-                    sc_seen[k] = {"支持率": f"{v['prob']}%", "成交": v["vol"]}
-            pm_sc = sc_seen
-        pm_sp = (
-            [
-                {
-                    "盘口": k,
-                    "成交": v["vol"],
-                    "让球支持率": f"{v['prob']}%",
-                    "受让支持率": f"{v.get('opp_prob', round(100.0 - v['prob'], 1))}%",
-                }
-                for k, v in sorted(pm["spreads"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:4]
-            ]
-            if (pm and pm.get("spreads"))
-            else None
-        )
-        pm_tot = (
-            [
-                {
-                    "盘口": k,
-                    "大球支持率": f"{v.get('over_prob', v.get('prob'))}%",
-                    "小球支持率": f"{v.get('under_prob', round(100 - v.get('prob', 50), 1))}%",
-                    "成交": v["vol"],
-                }
-                for k, v in sorted(
-                    pm["totals"].items(),
-                    key=lambda x: (
-                        0 if ("半场" not in x[0] and " " not in x[0]) else 1,
-                        -x[1].get("vol", 0),
-                        parse_total_sort_key(x),
-                    ),
-                )[:4]
-            ]
-            if (pm and pm.get("totals"))
-            else None
-        )
+        if resp.status_code == 200:
+            data = resp.json()
+            raw_txt = ((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
+            text = re.sub(r"^```json\s*|\s*```$", "", raw_txt)
+            parsed = json.loads(text)
+            if isinstance(parsed, dict):
+                return parsed, f"{LLM_MODEL} 高阶推理研判", ""
+            return None, "", f"{LLM_MODEL} 返回非dict JSON"
+        return None, "", f"{LLM_MODEL} HTTP {resp.status_code}"
+    except Exception as e:
+        return None, "", f"{LLM_MODEL} {type(e).__name__}"
 
-        bfindex_brief = build_bfindex_ai_brief(jc.get("bfindex"))
-        bf500, bf500_brief = jc.get("bf500"), None
-        if not bfindex_brief and bf500 and bf500.get("sides") and (bf500["total_vol"] > 0 or bf500["big_trades"]):
-            bf500_brief = {"总成交港币": bf500["total_vol"], "分布": [{s["key"]: f"比例{s['prop']}/量{s['vol']}/盈亏{s['pnl']}/冷热{s['hot']}"} for s in bf500["sides"]], "大单买卖": bf500["big_summary"], "最大单笔": bf500["big_trades"][:3]}
 
-        bf_arb, bf_arb_brief = jc.get("bf_arb"), None
-        if not bfindex_brief and bf_arb and bf_arb.get("sides"):
-            pnls = calc_arb_pnl(bf_arb) or [0, 0, 0]
-            bf_arb_brief = {"总成交英镑": bf_arb["total_vol"], "主平客资金占比": {lbl: f"{s['pct']}% (£{s['vol']:,} @ {s['odd']})" for lbl, s in zip(("主", "平", "客"), bf_arb["sides"])}, "模拟盈亏英镑": {"主": pnls[0], "平": pnls[1], "客": pnls[2]}}
-
-        brief_list.append({
-            "key": jc["key"], "match": f"[{jc['match_num']}]{jc['league']} {jc['home']} vs {jc['away']}",
-            "had": jc["had"], "init_had": it["init"].get("had"), "hhad": f"({jc['goal_line']}){jc['hhad']}",
-            "jc_official_dist_pnl": jc.get("jc_official"),
-            "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"], "kelly_variance": jc["kelly_var"],
-            "pinnacle_price_discovery": jc.get("pin_factor") or None,
-            "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": bf_arb_brief, "betfair_500_volume": bf500_brief,
-            "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
-            "nowscore_euro": jc.get("ns_euro") or None, "nowscore_asian": jc.get("ns_asian") or None,
-            "cross_validation": it["cross_data"], "signal_tags": it["signal_tags"],
-            "prev_ai_verdict": it["prev"].get("ai_verdict") or None,
-            "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_1x2": pm_1x2, "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
-        })
-
-    prompt = (
-        "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实 JSON 数据做深度研判：\n"
-        "【严禁编造约束】如果某场比赛的字段为 null/空，严禁编造或提及不存在的数据，只基于实际存在的数据分析！\n"
-        "【核心分析框架：区分散户假象 vs 机构承接】\n"
-        "- 散户冲击假象：竞彩支持率远高于隐含概率(差异值>=+5%)、必发冷热飙升但大单以卖单(Lay)为主、PM小额波动或支持率虚高但OBI深度为负(-0.30以下)，而平博/捷报亚指纹丝不动。\n"
-        "- 机构真正承接：平博/捷报亚指同步升盘或实质性降水(>=0.05)、凯利方差收敛(<=0.04)、必发大单持续买单(Back)吃货且成交价压低、PM高成交下OBI转正或买盘增厚。\n"
-        "【观点锚定规则（防止反复横跳）】\n"
-        "- 若 prev_ai_verdict 存在，说明此前已出过研判。只要平博/捷报亚指未变，竞彩/必发/PM的短时波动一律视为散户噪音，必须保持原方向一致！\n"
-        "- 只有出现至少两项机构核心异动（亚指升降盘或水位变动>=0.05、必发大单方向彻底逆转、PM OBI实质反转>=0.20）时，才允许推翻原结论，且必须在开头标出【临场反转】并点明突变指标。\n"
-        "【平博价格发现因子（Pin-EV & 锐利资金移线）规则】\n"
-        "- 若 pinnacle_price_discovery 存在，平博去水概率代表全球聪明钱校准后的市场公允定价。\n"
-        "- 移线即价格发现：若出现 steam_dir（⚡平博锐利资金），代表职业资金进场修正定价，严禁将其解读为“庄家诱盘”而盲目反买，应顺应资金流向评估。\n"
-        "- 正期望优先与避坑：若某方向竞彩EV > 0%（★+EV滞后红利），说明竞彩尚未跟进调赔，在组合稳胆/二串时优先考量；若某方向EV < -12%（⚠重度负EV），说明竞彩过度压低赔率，禁止盲目单博。\n"
-        "为每场输出一段果断、专业的中文研判（130~180字），严格按以下3行格式输出（用 \\n 换行）：\n"
-        "【评级与倾向】先给信心星级（★★★★★极稳 / ★★★★较稳 / ★★★常规 / ★★防冷 / ★高危），若触发反转标出【临场反转】；明确竞彩胜平负、让球方向；若有亚指，必须写出具体队名和让球/受让盘口；\n"
-        "【筹码与资金博弈】明确拆解“散户端是否过热”与“机构端（平博亚指+必发大单+PM盘口）是顺势承接还是借势出货”；\n"
-        "【实战策略与比分】给出具体操作、大小球倾向（若有PM大小球数据），以及 1-2 个参考比分。\n"
-        "此外，请在 JSON 中增加固定键 \"_strategies\"，严格按以下 JSON 结构输出 4 档组合（只用竞彩真实开售的胜/平/负/让胜/让平/让负，赔率不达标或无把握的档位直接设为空对象 {}）：\n"
-        "\"_strategies\": {\n"
-        "  \"稳胆\": {\"legs\": [{\"match_num\": \"周一004\", \"pick\": \"胜\"}], \"reason\": \"一句话核心理由\"},\n"
-        "  \"二串≥2.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"胜\"}, {\"match_num\": \"...\", \"pick\": \"胜\"}], \"reason\": \"两场真实竞彩赔率相乘必须>=2.0\"},\n"
-        "  \"二串≥3.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"让胜\"}, {\"match_num\": \"...\", \"pick\": \"胜\"}], \"reason\": \"两场真实竞彩赔率相乘必须>=3.0\"},\n"
-        "  \"博单≥10.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"让胜\"}, ...], \"reason\": \"2~4场真实竞彩赔率相乘必须>=10.0\"},\n"
-        "  \"风险避坑\": \"1-2场散户过热或资金背离的高危场次+原因\"\n"
-        "}\n"
-        "严格返回纯 JSON 对象 {\"_strategies\": {...}, \"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
-        f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
-    )
-
+def _call_gemini_json(prompt: str, models: list[str], deadline: float) -> tuple[dict | None, str, str]:
     last_err = ""
-    deadline = time.monotonic() + 420.0
-    for model_name in discover_best_gemini_models():
+    for model_name in models:
         if time.monotonic() >= deadline:
             last_err = last_err or "总耗时超限"
             break
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
+        is_pro = "pro" in model_name.lower()
+        read_timeout = 150 if is_pro else 120
+        use_thinking = ("2.5" in model_name or "3." in model_name) and ("lite" not in model_name.lower())
         for attempt in range(2):
             if time.monotonic() >= deadline:
                 break
+            gen_cfg = {
+                "responseMimeType": "application/json",
+                "temperature": 0.25,
+            }
+            if use_thinking:
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": 4096 if is_pro else 2048}
             try:
                 resp = requests.post(
                     url,
-                    json={
-                        "contents": [{"parts": [{"text": prompt}]}],
-                        "generationConfig": {
-                            "responseMimeType": "application/json",
-                            "temperature": 0.3,
-                        },
-                    },
-                    timeout=(10, 120),
+                    json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen_cfg},
+                    timeout=(10, read_timeout),
                 )
                 if resp.status_code == 200:
                     payload = resp.json()
                     cands = (payload.get("candidates") or []) if isinstance(payload, dict) else []
                     parts = ((cands[0].get("content") or {}).get("parts") or []) if cands and isinstance(cands[0], dict) else []
-                    raw_txt = (parts[0].get("text") or "").strip() if parts and isinstance(parts[0], dict) else ""
+                    # thinking 模型可能返回多个 part（thought part + 最终文本 part），取最后一个非 thought 文本
+                    raw_txt = ""
+                    for pt in reversed(parts):
+                        if isinstance(pt, dict) and not pt.get("thought") and pt.get("text"):
+                            raw_txt = str(pt["text"]).strip()
+                            break
+                    if not raw_txt and parts and isinstance(parts[0], dict):
+                        raw_txt = str(parts[0].get("text") or "").strip()
                     if not raw_txt:
                         last_err = f"{model_name} 空响应"
+                        print(f"[Gemini] 跳过: {last_err}")
                         break
                     text = re.sub(r"^```json\s*|\s*```$", "", raw_txt)
                     parsed = json.loads(text)
                     if isinstance(parsed, dict):
-                        return parsed, f"{model_name} 智能体深度研判"
+                        mode_tag = f"{model_name}(深度思考) 智能体研判" if use_thinking else f"{model_name} 智能体深度研判"
+                        return parsed, mode_tag, ""
                     last_err = f"{model_name} 返回非dict JSON"
+                    print(f"[Gemini] 跳过: {last_err}")
                     break
+                if resp.status_code == 400 and use_thinking:
+                    # 若个别模型不支持 thinkingConfig，自动降级去掉该参数立即重试
+                    use_thinking = False
+                    continue
                 last_err = f"{model_name} HTTP {resp.status_code}"
+                print(f"[Gemini] 跳过: {last_err}")
                 if resp.status_code in (429, 503) and attempt == 0:
-                    time.sleep(2); continue
+                    time.sleep(2)
+                    continue
                 break
             except Exception as e:
-                last_err = f"{model_name} {type(e).__name__}"; break
-    return {}, f"Gemini 暂不可用({last_err})，已使用结构化规则分析"
+                last_err = f"{model_name} {type(e).__name__}"
+                print(f"[Gemini] 跳过: {last_err}")
+                break
+    return None, "", last_err
+
+
+def _build_match_brief(it: dict) -> dict:
+    jc, pm = it["jc"], it["pm"]
+    pm_1x2 = (
+        {
+            k: {
+                "支持率": f"{v['prob']}%",
+                "价格": f"${v.get('price', round(v['prob'] / 100.0, 3)):.3f}",
+                "成交": v["vol"],
+                "OBI": v["obi"],
+            }
+            for k, v in pm["1x2"].items()
+        }
+        if (pm and pm.get("1x2"))
+        else None
+    )
+    pm_sc = None
+    if pm and pm.get("scores"):
+        sc_by_vol = sorted(pm["scores"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:3]
+        sc_by_prob = sorted([(k, v) for k, v in pm["scores"].items() if k != "其它比分"], key=lambda x: x[1]["prob"], reverse=True)[:3]
+        sc_seen = {}
+        for k, v in sc_by_prob + sc_by_vol:
+            if k not in sc_seen:
+                sc_seen[k] = {"支持率": f"{v['prob']}%", "成交": v["vol"]}
+        pm_sc = sc_seen
+    pm_sp = (
+        [
+            {
+                "盘口": k,
+                "成交": v["vol"],
+                "让球支持率": f"{v['prob']}%",
+                "受让支持率": f"{v.get('opp_prob', round(100.0 - v['prob'], 1))}%",
+            }
+            for k, v in sorted(pm["spreads"].items(), key=lambda x: (x[1]["vol"], x[1]["prob"]), reverse=True)[:4]
+        ]
+        if (pm and pm.get("spreads"))
+        else None
+    )
+    pm_tot = (
+        [
+            {
+                "盘口": k,
+                "大球支持率": f"{v.get('over_prob', v.get('prob'))}%",
+                "小球支持率": f"{v.get('under_prob', round(100 - v.get('prob', 50), 1))}%",
+                "成交": v["vol"],
+            }
+            for k, v in sorted(
+                pm["totals"].items(),
+                key=lambda x: (
+                    0 if ("半场" not in x[0] and " " not in x[0]) else 1,
+                    -x[1].get("vol", 0),
+                    parse_total_sort_key(x),
+                ),
+            )[:4]
+        ]
+        if (pm and pm.get("totals"))
+        else None
+    )
+
+    bfindex_brief = build_bfindex_ai_brief(jc.get("bfindex"))
+    bf500, bf500_brief = jc.get("bf500"), None
+    if not bfindex_brief and bf500 and bf500.get("sides") and (bf500["total_vol"] > 0 or bf500["big_trades"]):
+        bf500_brief = {"总成交港币": bf500["total_vol"], "分布": [{s["key"]: f"比例{s['prop']}/量{s['vol']}/盈亏{s['pnl']}/冷热{s['hot']}"} for s in bf500["sides"]], "大单买卖": bf500["big_summary"], "最大单笔": bf500["big_trades"][:3]}
+
+    bf_arb, bf_arb_brief = jc.get("bf_arb"), None
+    if not bfindex_brief and bf_arb and bf_arb.get("sides"):
+        pnls = calc_arb_pnl(bf_arb) or [0, 0, 0]
+        bf_arb_brief = {"总成交英镑": bf_arb["total_vol"], "主平客资金占比": {lbl: f"{s['pct']}% (£{s['vol']:,} @ {s['odd']})" for lbl, s in zip(("主", "平", "客"), bf_arb["sides"])}, "模拟盈亏英镑": {"主": pnls[0], "平": pnls[1], "客": pnls[2]}}
+
+    ai_hist = it.get("ai_history") or []
+    hist_brief = [
+        {"时间": h.get("t"), "阶段": h.get("phase"), "观点": f"{h.get('stars','')}{h.get('dir','')}", "平博概率": h.get("pin_probs"), "必发量": h.get("bf_vol"), "PM量": h.get("pm_vol"), "PM_OBI": h.get("pm_obi")}
+        for h in ai_hist[-3:]
+    ] or None
+
+    return {
+        "key": jc["key"], "match": f"[{jc['match_num']}]{jc['league']} {jc['home']} vs {jc['away']}",
+        "phase": jc.get("phase", "临场"), "hours_to_kickoff": jc.get("hours_left"),
+        "had": jc["had"], "init_had": it["init"].get("had"), "hhad": f"({jc['goal_line']}){jc['hhad']}",
+        "jc_official_dist_pnl": jc.get("jc_official"),
+        "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"], "kelly_variance": jc["kelly_var"],
+        "pinnacle_price_discovery": jc.get("pin_factor") or None,
+        "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": bf_arb_brief, "betfair_500_volume": bf500_brief,
+        "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
+        "nowscore_euro": jc.get("ns_euro") or None, "nowscore_asian": jc.get("ns_asian") or None,
+        "cross_validation": it["cross_data"], "signal_tags": it["signal_tags"],
+        "prev_ai_verdict": it["prev"].get("ai_verdict") or None,
+        "ai_history": hist_brief,
+        "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_1x2": pm_1x2, "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
+    }
+
+
+def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = None) -> tuple[dict, str]:
+    if (not GEMINI_API_KEY and not (LLM_API_KEY and LLM_MODEL)) or not items:
+        return {}, "内置量化规则"
+
+    eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
+    brief_list = [_build_match_brief(it) for it in items[:15]]
+
+    base_rules = (
+        "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实 JSON 数据做深度研判：\n"
+        "【严禁编造约束】如果某场比赛的字段为 null/空，严禁编造或提及不存在的数据，只基于实际存在的数据分析！严谨引用数值（例如凯利方差<=0.04才算极度收敛，0.05~0.14为常规，>=0.15为分歧）。\n"
+        "【核心分析框架：精准识别“真热门正路” vs “大热必死冷门”】\n"
+        "- 真热门正路特征：平博/机构亚指升盘或降水(>=0.05) + 凯利方差收敛(<=0.04) + 平博EV接近正值或>-6% + BFindex必发核心亚盘同向大资金承接且买挂托底 + PM买盘OBI为正或稳健。\n"
+        "- 冷门高危特征：竞彩支持率远高于隐含概率(差异值>=+5%) + 竞彩重度负EV(<-12%) + BFindex标盘庄家大额负盈亏(<-45)且卖挂压盘/必发指数虚高 + PM卖压明显(OBI<=-0.25) + 亚指退盘或高水阻击。\n"
+        "【BFindex 深度数据判读规则】\n"
+        "- 若 bfindex_vip 存在，优先结合其“标盘成交占比/必发指数/庄家盈亏/凯利/买卖挂牌墙”与“必发核心亚盘”交叉验证：若标盘热门成交极高且庄家大幅负盈亏，但核心亚盘大资金反而流向受让方，这是典型冷门预警。\n"
+        "【早盘 vs 临场观点演变规则（核心要求）】\n"
+        "- 每场含 phase（早盘/临场）和 ai_history（此前观点及当时数据）。\n"
+        "- 若处于早盘（phase=早盘），本场仅做初盘观察与倾向参考，不要给出绝对化断言。\n"
+        "- 若 ai_history 或 prev_ai_verdict 存在：\n"
+        "  1) 若从【早盘】进入【临场】，解除早盘锁定，必须以最新临场真金白银数据独立重判；\n"
+        "  2) 若同为临场期，仅当至少两项机构核心指标异动（亚指升降盘或水位>=0.05、平博真概率变动>=3%、BFindex亚盘/挂牌反转、PM OBI反转>=0.20）时才推翻原结论；\n"
+        "  3) 无论是否变观点，必须在【评级与倾向】最前面标出【观点延续】/【观点微调】/【临场反转】，一旦方向或星级变化，必须用具体前后数值说明变观点的依据！\n"
+        "【平博价格发现因子规则】\n"
+        "- 若 pinnacle_price_discovery 存在，平博去水概率代表聪明钱公允定价；若出现 steam_dir（⚡锐利资金），代表职业资金修正定价，严禁盲目反买；正期望(+EV)优先考量，重度负EV(<-12%)禁止盲目单博。\n"
+        "为每场输出一段果断、专业的中文研判（140~190字），严格按以下3行格式输出（用 \\n 换行）：\n"
+        "【评级与倾向】若有历史观点先标【观点延续】/【观点微调】/【临场反转】，再给信心星级（★★★★★极稳 / ★★★★较稳 / ★★★常规 / ★★防冷 / ★高危）；明确竞彩胜平负、让球方向；若有亚指，必须写出具体队名和让球/受让盘口；\n"
+        "【筹码与资金博弈】明确拆解“散户端是否过热”与“机构端（平博+BFindex标盘/亚盘+PM盘口）是顺势承接还是借势出货”，如观点有变化点明具体突变指标；\n"
+        "【实战策略与比分】给出具体操作（正路/防冷/双选）、大小球倾向（结合BFindex大小球与PM大小球），以及 1-2 个参考比分。\n"
+    )
+
+    if eligible_nums:
+        strat_rules = (
+            f"此外，请在 JSON 中增加固定键 \"_strategies\"，**严格只能从以下已进入临场成熟窗（距开赛≤{STRATEGY_WINDOW_HOURS:g}h）的场次中挑选**：{json.dumps(eligible_nums, ensure_ascii=False)}。"
+            "严禁把早盘未成熟场次放进策略！只用竞彩真实开售的胜/平/负/让胜/让平/让负，赔率不达标或无把握的档位直接设为空对象 {}：\n"
+            "\"_strategies\": {\n"
+            "  \"稳胆\": {\"legs\": [{\"match_num\": \"周一004\", \"pick\": \"胜\"}], \"reason\": \"一句话核心理由（真热门正路）\"},\n"
+            "  \"二串≥2.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"胜\"}, {\"match_num\": \"...\", \"pick\": \"胜\"}], \"reason\": \"两场真实竞彩赔率相乘必须>=2.0\"},\n"
+            "  \"二串≥3.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"让胜\"}, {\"match_num\": \"...\", \"pick\": \"胜\"}], \"reason\": \"两场真实竞彩赔率相乘必须>=3.0\"},\n"
+            "  \"博单≥10.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"让胜\"}, ...], \"reason\": \"2~4场真实竞彩赔率相乘必须>=10.0\"},\n"
+            "  \"风险避坑\": \"1-2场散户过热或资金背离的高危冷门场次+原因\"\n"
+            "}\n"
+            "严格返回纯 JSON 对象 {\"_strategies\": {...}, \"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
+        )
+    else:
+        strat_rules = (
+            "当前全部场次均处于早盘观察期（距开赛均 > 6.5 小时），请将 \"_strategies\" 设为 {\"风险避坑\": \"早盘初盘观察中，重点警惕1-2场已有过热/负EV迹象的场次\"}，不要强行输出稳胆或串关。\n"
+            "严格返回纯 JSON 对象 {\"_strategies\": {...}, \"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
+        )
+
+    def _run_llm(prompt_txt: str, models: list[str], deadline: float) -> tuple[dict | None, str, str]:
+        if LLM_API_KEY and LLM_MODEL:
+            res, mode, err = _call_openai_compat_json(prompt_txt)
+            if res is not None:
+                return res, mode, ""
+            print(f"[LLM] 外部模型降级: {err}")
+        if GEMINI_API_KEY:
+            return _call_gemini_json(prompt_txt, models, deadline)
+        return None, "", "未配置可用模型"
+
+    models = discover_best_gemini_models() if GEMINI_API_KEY else []
+    if models:
+        print(f"[Gemini] 候选模型顺序: {models}")
+    deadline = time.monotonic() + 420.0
+
+    # 场次 <= 7 时单次深度推理完成；场次 > 7 时自动按 6 场拆批精析，避免单次上下文过载导致 Pro 超时降级
+    if len(brief_list) <= 7:
+        prompt = base_rules + strat_rules + f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
+        parsed, mode, last_err = _run_llm(prompt, models, deadline)
+        if parsed is not None:
+            return parsed, mode
+        return {}, f"AI 暂不可用({last_err})，已使用结构化规则分析"
+
+    merged: dict = {}
+    used_mode = ""
+    last_err = ""
+    batch_prompt_tail = "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
+    for i in range(0, len(brief_list), 6):
+        chunk = brief_list[i:i + 6]
+        p_chunk = base_rules + batch_prompt_tail + f"数据：{json.dumps(chunk, ensure_ascii=False)}"
+        res, mode, err = _run_llm(p_chunk, models, deadline)
+        if res:
+            merged.update({k: v for k, v in res.items() if k != "_strategies"})
+            used_mode = used_mode or mode
+        else:
+            last_err = err
+
+    if not merged:
+        return {}, f"AI 暂不可用({last_err})，已使用结构化规则分析"
+
+    if eligible_nums:
+        elig_brief = [b for b in brief_list if any(f"[{mn}]" in b["match"] for mn in eligible_nums)]
+        verdict_map = {b["key"]: merged.get(b["key"], "") for b in elig_brief}
+        p_strat = (
+            "你是足球量化策略终审总监。基于以下已进入临场成熟窗的比赛数据与单场深度研判，严格筛选正路稳胆、高胜率二串与高价值博单：\n"
+            + strat_rules
+            + f"单场研判：{json.dumps(verdict_map, ensure_ascii=False)}\n"
+            + f"原始数据：{json.dumps(elig_brief, ensure_ascii=False)}"
+        )
+        res_s, mode_s, _ = _run_llm(p_strat, models, deadline)
+        if res_s and isinstance(res_s.get("_strategies"), dict):
+            merged["_strategies"] = res_s["_strategies"]
+            used_mode = mode_s or used_mode
+    return merged, used_mode or "智能体分批深度研判"
 
 
 # ================= 主流程 =================
@@ -1985,9 +2220,19 @@ def main():
     items, new_matches_snap, missing_teams, bf500_debug = [], dict(prev_matches), set(), []
     bf500_cb = {"tripped": False, "fails": 0, "reason": ""}
 
+    now_ts = time.time()
     for jc in jc_matches:
         key = jc["key"]
         init_d, prev_d, init_time, hist_pts = get_dual_history(prev_matches, key)
+        prev_entry = prev_matches.get(key) if isinstance(prev_matches.get(key), dict) else {}
+        ai_history = list(prev_entry.get("ai_history") or [])
+        if jc.get("kickoff_ts"):
+            hrs_left = round((jc["kickoff_ts"] - now_ts) / 3600.0, 1)
+            jc["hours_left"] = hrs_left
+            jc["phase"] = "临场" if hrs_left <= STRATEGY_WINDOW_HOURS else "早盘"
+        else:
+            jc["hours_left"] = None
+            jc["phase"] = "临场"
 
         if jc["home"] not in TEAM_NAME_MAP:
             missing_teams.add(jc["home"])
@@ -2074,14 +2319,14 @@ def main():
         bf_top = sorted(jc["bf"].items(), key=lambda x: x[1])[:5]
 
         items.append({
-            "jc": jc, "init": init_d, "prev": prev_d, "init_time": init_time, "history": hist_pts,
+            "jc": jc, "init": init_d, "prev": prev_d, "init_time": init_time, "history": hist_pts, "ai_history": ai_history,
             "pm": pm_data, "euro_html": euro_html, "cross_html": cross_html,
             "jc_dist_html": build_jc_dist_html(jc),
             "charts_html": build_charts_html(jc, hist_pts, pm_data),
             "bf500_html": build_bfindex_html(jc.get("bfindex")) or build_betfair_500_html(jc["bf500"]),
             "cross_data": cross_data, "anomalies": anomalies, "signal_tags": signal_tags, "bf_top": bf_top,
         })
-        new_matches_snap[key] = {"init": init_d, "prev": cur_state, "init_time": init_time, "history": hist_pts}
+        new_matches_snap[key] = {"init": init_d, "prev": cur_state, "init_time": init_time, "history": hist_pts, "ai_history": ai_history}
 
     if missing_teams:
         print(f"[队名缺失] 未收录到 TEAM_NAME_MAP: {sorted(missing_teams)}")
@@ -2090,10 +2335,43 @@ def main():
     if len(new_matches_snap) > 120:
         new_matches_snap = {k: new_matches_snap[k] for k in list(new_matches_snap.keys())[-120:]}
 
-    ai_map, ai_mode = fetch_gemini_batch_analysis(items)
+    eligible_items = [x for x in items if x["jc"].get("phase") == "临场"]
+    eligible_nums = {x["jc"]["match_num"] for x in eligible_items if x["jc"].get("match_num")}
+    ai_map, ai_mode = fetch_gemini_batch_analysis(items, strategy_eligible_nums=eligible_nums)
+
+    item_by_key = {x["jc"]["key"]: x for x in items}
     for k, v in ai_map.items():
-        if k in new_matches_snap and isinstance(new_matches_snap[k].get("prev"), dict):
+        if k in new_matches_snap and isinstance(new_matches_snap[k].get("prev"), dict) and isinstance(v, str) and v.strip():
             new_matches_snap[k]["prev"]["ai_verdict"] = v
+            it_ref = item_by_key.get(k)
+            if it_ref:
+                jc_r, pm_r = it_ref["jc"], it_ref["pm"]
+                stars, direction = _extract_verdict_meta(v, jc_r["home"], jc_r["away"])
+                pm_obi = None
+                if pm_r and pm_r.get("1x2"):
+                    tk = max(pm_r["1x2"], key=lambda x: pm_r["1x2"][x]["prob"])
+                    pm_obi = pm_r["1x2"][tk].get("obi")
+                bf_vol = (jc_r.get("bfindex") or {}).get("total_vol") or (jc_r.get("bf_arb") or {}).get("total_vol") or (jc_r.get("bf500") or {}).get("total_vol") or 0
+                pt_rec = {
+                    "t": now_hm,
+                    "phase": jc_r.get("phase", "临场"),
+                    "stars": stars,
+                    "dir": direction,
+                    "had": jc_r.get("had"),
+                    "pin_probs": (jc_r.get("pin_factor") or {}).get("pin_probs"),
+                    "bf_vol": bf_vol,
+                    "pm_vol": pm_r["total_vol"] if pm_r else 0,
+                    "pm_obi": pm_obi,
+                    "asian": jc_r.get("asian") or jc_r.get("ns_asian") or "",
+                }
+                ah = list(it_ref.get("ai_history") or [])
+                if not ah or ah[-1].get("t") != now_hm:
+                    ah.append(pt_rec)
+                    ah = ah[-6:]
+                else:
+                    ah[-1] = pt_rec
+                it_ref["ai_history"] = ah
+                new_matches_snap[k]["ai_history"] = ah
 
     save_snapshot({"_updated_at": now_str, "_odds_cache": new_odds_cache, "matches": new_matches_snap})
     if items:
@@ -2230,6 +2508,7 @@ def main():
 
         raw_ai = ai_map.get(jc["key"]) or build_clear_rule_analysis(it)
         ai_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", str(raw_ai).replace("\n", "<br/>"))
+        evo_html = _build_ai_evolution_html(it.get("ai_history") or [], jc, pm)
         border_color, header_bg = ("#f87171", "#fef2f2") if it["anomalies"] else ("#cbd5e1", "#f8fafc")
 
         cards.append(f"""
@@ -2251,7 +2530,7 @@ def main():
             {it['bf500_html']}
             {pm_html}
             <div style="background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #f59e0b;border-radius:6px;padding:8px 10px;margin-top:10px;font-size:12.5px;color:#78350f;line-height:1.65;">
-              🤖 {ai_html}
+              {evo_html}🤖 {ai_html}
             </div>
           </div>
         </div>""")
@@ -2266,15 +2545,17 @@ def main():
         bf_parts.append(f"500命中 {bf500_cnt} 场")
     bf_status = " / ".join(bf_parts)
 
-    validated_strategies, st_html = validate_and_build_strategies(items, ai_map.get("_strategies"))
-    if validated_strategies:
-        upsert_strategies_to_sheet(biz_date, validated_strategies)
+    validated_strategies, st_html = ([], "")
+    if eligible_items:
+        validated_strategies, st_html = validate_and_build_strategies(eligible_items, ai_map.get("_strategies"))
+        if validated_strategies:
+            upsert_strategies_to_sheet(biz_date, validated_strategies)
 
-    raw_combos = ai_map.get("_combos", "")
-    if not raw_combos and items:
-        steady_list = [x for x in items if x["jc"]["had"] and not any(t.startswith("[冷") for t in x["signal_tags"])]
+    raw_combos = ai_map.get("_combos", "") if eligible_items else ""
+    if not raw_combos and eligible_items:
+        steady_list = [x for x in eligible_items if x["jc"]["had"] and not any(t.startswith("[冷") for t in x["signal_tags"])]
         steady_list.sort(key=lambda x: min(x["jc"]["had"]))
-        cold_list = [x for x in items if x["jc"]["had"] and any(t.startswith("[冷") for t in x["signal_tags"])]
+        cold_list = [x for x in eligible_items if x["jc"]["had"] and any(t.startswith("[冷") for t in x["signal_tags"])]
         lines = []
         if steady_list:
             s0 = steady_list[0]["jc"]
@@ -2294,17 +2575,26 @@ def main():
         raw_combos = "\n".join(lines)
 
     combos_html = ""
-    if st_html:
+    if not eligible_items and items:
+        risk_note = (ai_map.get("_strategies") or {}).get("风险避坑") if isinstance(ai_map.get("_strategies"), dict) else ""
+        risk_line = f"<div style='margin-top:4px;'><strong style='color:#dc2626;'>【早盘风险初筛】</strong>{risk_note}</div>" if risk_note else ""
+        combos_html = f"""
+        <div style="background:#fffbeb;border:1px solid #fcd34d;border-left:4px solid #f59e0b;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#78350f;line-height:1.7;">
+          <div style="font-weight:700;color:#b45309;font-size:14px;margin-bottom:4px;">⏳ 早盘观察期（暂不出实盘稳胆与串关）</div>
+          <div>当前 {len(items)} 场比赛距开赛均超过 <strong>{STRATEGY_WINDOW_HOURS:g} 小时</strong>，临场资金尚未充分博弈。本封邮件仅用于初盘建档与走势追踪，<strong>不会写入谷歌实盘库</strong>；待进入赛前 {STRATEGY_WINDOW_HOURS:g} 小时临场窗后自动生成正式四档策略。</div>
+          {risk_line}
+        </div>"""
+    elif st_html:
         combos_html = f"""
         <div style="background:#ffffff;border:1px solid #93c5fd;border-left:4px solid #2563eb;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#1e293b;line-height:1.75;">
-          <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日四档量化策略（已同步谷歌实盘库 · 实时竞彩赔率校验）</div>
+          <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日四档量化策略（临场成熟场次 {len(eligible_items)}/{len(items)} · 已同步谷歌实盘库）</div>
           {st_html}
         </div>"""
     elif raw_combos:
         c_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#1e3a8a;'>\1</strong>", str(raw_combos).replace("\n", "<br/>"))
         combos_html = f"""
         <div style="background:#ffffff;border:1px solid #93c5fd;border-left:4px solid #2563eb;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#1e293b;line-height:1.75;">
-          <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日实战组合参考（稳胆 × 二串一 × 多串博单）</div>
+          <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日实战组合参考（临场成熟场次 {len(eligible_items)}/{len(items)}）</div>
           {c_html}
         </div>"""
 
