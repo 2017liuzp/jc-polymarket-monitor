@@ -2933,12 +2933,19 @@ def main():
         cards.append(f"""
         <div style="border:1.5px solid {border_color};border-radius:12px;overflow:hidden;margin-bottom:22px;background:#ffffff;box-shadow:0 2px 8px rgba(15,23,42,0.06);">
           <div style="background:{header_bg};padding:12px 16px;border-bottom:1px solid #e2e8f0;">
-            <div style="line-height:1.6;">
-              <span style="display:inline-block;background:linear-gradient(180deg,#2563eb 0%,#1e3a8a 100%);color:#ffffff;border-bottom:2.5px solid #172554;box-shadow:0 2px 4px rgba(30,58,138,0.28);font-size:12.5px;font-weight:700;padding:3px 9px;border-radius:6px;margin-right:6px;vertical-align:middle;">{jc['match_num']}</span>
-              {league_pill}
-              <span style="font-size:17px;font-weight:800;color:#0f172a;vertical-align:middle;">{h_logo_img}{jc['home']} <span style="color:#94a3b8;font-weight:400;font-size:14px;margin:0 3px;">vs</span> {jc['away']}{a_logo_img}</span>
-              <span style="font-size:12.5px;color:#64748b;margin-left:8px;">({jc['kickoff_str']})</span>{phase_pill}
-            </div>
+            <table style="width:100%;border-collapse:collapse;">
+              <tr>
+                <td style="width:26%;text-align:left;vertical-align:middle;white-space:nowrap;">
+                  <span style="display:inline-block;background:linear-gradient(180deg,#2563eb 0%,#1e3a8a 100%);color:#ffffff;border-bottom:2.5px solid #172554;box-shadow:0 2px 4px rgba(30,58,138,0.28);font-size:12.5px;font-weight:700;padding:3px 9px;border-radius:6px;margin-right:6px;vertical-align:middle;">{jc['match_num']}</span>{league_pill}
+                </td>
+                <td style="width:48%;text-align:center;vertical-align:middle;">
+                  <span style="font-size:17.5px;font-weight:800;color:#0f172a;vertical-align:middle;">{h_logo_img}{jc['home']} <span style="color:#94a3b8;font-weight:400;font-size:14px;margin:0 4px;">vs</span> {jc['away']}{a_logo_img}</span>
+                </td>
+                <td style="width:26%;text-align:right;vertical-align:middle;white-space:nowrap;">
+                  <span style="font-size:12.5px;color:#64748b;vertical-align:middle;">({jc['kickoff_str']})</span>{phase_pill}
+                </td>
+              </tr>
+            </table>
             <div style="margin-top:8px;line-height:2.0;">{''.join(badges)}{quick_links}</div>
           </div>
           <div style="padding:14px 16px;">
