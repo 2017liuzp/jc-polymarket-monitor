@@ -2455,13 +2455,39 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
         return {}, f"AI 暂不可用({last_err})，已使用结构化规则分析"
 
     if eligible_nums:
-        elig_brief = [b for b in brief_list if any(f"[{mn}]" in b["match"] for mn in eligible_nums)]
-        verdict_map = {b["key"]: merged.get(b["key"], "") for b in elig_brief}
+        elig_compact = []
+        for it in items:
+            jc_i = it["jc"]
+            mn = jc_i.get("match_num")
+            if mn not in eligible_nums:
+                continue
+            elig_compact.append({
+                "match_num": mn,
+                "match": f"{jc_i['home']} vs {jc_i['away']}",
+                "jc_had": jc_i.get("had"),
+                "jc_hhad": {"goal_line": jc_i.get("goal_line"), "odds": jc_i.get("hhad")} if jc_i.get("hhad") else None,
+                "signal_tags": it.get("signal_tags") or [],
+                "verdict": merged.get(jc_i["key"], ""),
+            })
+        strat_only_rules = (
+            f"请**严格只从以下已进入临场成熟窗的场次中挑选**：{json.dumps(eligible_nums, ensure_ascii=False)}。\n"
+            "只用竞彩真实开售的胜/平/负/让胜/让平/让负，真实赔率不达标或无把握的档位直接设为空对象 {}。\n"
+            "每一档必须给出清晰的一句话 reason 解释（说明真实赔率乘积及核心资金/盘口依据）。\n"
+            "严格只返回如下纯 JSON 对象（**严禁重复输出单场分析**，不要包含 markdown 代码块）：\n"
+            "{\n"
+            "  \"_strategies\": {\n"
+            "    \"稳胆\": {\"legs\": [{\"match_num\": \"周一004\", \"pick\": \"胜\"}], \"reason\": \"一句话核心理由（真热门正路）\"},\n"
+            "    \"二串≥2.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"胜\"}, {\"match_num\": \"...\", \"pick\": \"胜\"}], \"reason\": \"两场真实竞彩赔率相乘必须>=2.0及理由\"},\n"
+            "    \"二串≥3.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"让胜\"}, {\"match_num\": \"...\", \"pick\": \"胜\"}], \"reason\": \"两场真实竞彩赔率相乘必须>=3.0及理由\"},\n"
+            "    \"博单≥10.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"让胜\"}, ...], \"reason\": \"2~4场真实竞彩赔率相乘必须>=10.0及理由\"},\n"
+            "    \"风险避坑\": \"1-2场散户过热或资金背离的高危冷门场次+原因\"\n"
+            "  }\n"
+            "}\n"
+        )
         p_strat = (
-            "你是足球量化策略终审总监。基于以下已进入临场成熟窗的比赛数据与单场深度研判，严格筛选正路稳胆、高胜率二串与高价值博单：\n"
-            + strat_rules
-            + f"单场研判：{json.dumps(verdict_map, ensure_ascii=False)}\n"
-            + f"原始数据：{json.dumps(elig_brief, ensure_ascii=False)}"
+            "你是足球量化策略终审总监。基于以下已进入临场成熟窗的比赛竞彩赔率与单场深度研判，严格筛选正路稳胆、高胜率二串与高价值博单：\n"
+            + strat_only_rules
+            + f"临场候选场次与研判：{json.dumps(elig_compact, ensure_ascii=False)}"
         )
         strat_deadline = max(deadline, time.monotonic() + 90.0)
         res_s, mode_s, err_s = _run_llm(p_strat, cur_models, strat_deadline)
@@ -2955,7 +2981,7 @@ def main():
                 </td>
               </tr>
             </table>
-            <div style="margin-top:8px;line-height:2.0;">{''.join(badges)}{quick_links}</div>
+            <div style="margin-top:8px;line-height:2.0;text-align:center;">{''.join(badges)}{quick_links}</div>
           </div>
           <div style="padding:14px 16px;">
             {kpi_strip_html}
