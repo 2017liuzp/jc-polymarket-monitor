@@ -8,7 +8,16 @@ on:
     - cron: "15 12 * * *"  # 北京时间 20:15（晚场临场：21:00~次日04:00欧洲主力）
     - cron: "45 13 * * *"   # 北京时间 21:45（晚场二次临场）
     - cron: "45 14 * * *"   # 北京时间 22:45（深夜临场）
+  push:
+    branches:
+      - main
+    paths:
+      - "bfindex_data/*.csv"
   workflow_dispatch:
+
+concurrency:
+  group: jc-polymarket-monitor
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -46,4 +55,5 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add history_snapshot.json records.csv 2>/dev/null || true
           git diff --staged --quiet || git commit -m "chore: update odds snapshot & csv records"
+          git pull --rebase --autostash origin main || true
           git push

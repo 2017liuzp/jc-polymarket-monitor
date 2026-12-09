@@ -3,7 +3,12 @@ import glob
 import os
 import re
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+BJ_TZ = timezone(timedelta(hours=8))
+# 优先竞彩赛事导出（带周X编号，匹配最准），其次兼容“今日赛事”等其它导出
+CSV_PATTERNS = ("足球_竞彩赛事_*.csv", "足球_*赛事_*.csv")
 
 
 def _parse_float(val: str | None) -> float | None:
@@ -27,37 +32,53 @@ def find_latest_bfindex_csv(biz_date: str | None = None, max_age_hours: float = 
     """
     自动查找最新的 BFindex 导出 CSV，优先级：
     1. 环境变量 BFINDEX_CSV_PATH
-    2. 项目目录 ./bfindex_data/足球_竞彩赛事_*.csv 或 ./足球_竞彩赛事_*.csv
-    3. 本机下载目录 ~/Downloads/足球_竞彩赛事_*.csv（仅取最近 max_age_hours 小时内的文件）
+    2. 本机下载目录 ~/Downloads/足球_*赛事_*.csv（仅取最近 max_age_hours 小时内、最新修改的文件，兼容浏览器自动加的 "(1)" 后缀）
+    3. 项目目录 ./bfindex_data/ 或根目录（云端 GitHub Actions 使用）
     """
     env_path = os.getenv("BFINDEX_CSV_PATH", "").strip().strip('"').strip("'")
     if env_path and os.path.isfile(env_path):
         return env_path
 
     base_dir = Path(__file__).resolve().parent
-    search_dirs = [
-        base_dir / "bfindex_data",
-        base_dir,
-        Path.home() / "Downloads",
-    ]
+    downloads = Path.home() / "Downloads"
+    # 本机下载目录优先（刚导出的最新），其次是仓库内 bfindex_data（云端使用）
+    search_dirs = [downloads, base_dir / "bfindex_data", base_dir]
     now_ts = time.time()
     candidates = []
+    seen = set()
     for priority, d in enumerate(search_dirs):
         if not d.is_dir():
             continue
-        for fp in glob.glob(str(d / "足球_竞彩赛事_*.csv")):
-            try:
-                mtime = os.path.getmtime(fp)
-            except OSError:
-                continue
-            if (now_ts - mtime) <= max_age_hours * 3600:
+        for pat_rank, pat in enumerate(CSV_PATTERNS):
+            for fp in glob.glob(str(d / pat)):
+                if fp in seen:
+                    continue
+                seen.add(fp)
+                try:
+                    mtime = os.path.getmtime(fp)
+                except OSError:
+                    continue
+                # 云端 checkout 后 mtime 无意义，只对下载目录做时效过滤；仓库内文件靠开赛时间过滤
+                if d == downloads and (now_ts - mtime) > max_age_hours * 3600:
+                    continue
                 date_hit = 0 if (biz_date and biz_date in os.path.basename(fp)) else 1
-                candidates.append((priority, date_hit, -mtime, fp))
+                candidates.append((priority, pat_rank, -mtime, date_hit, fp))
 
     if not candidates:
         return None
     candidates.sort()
-    return candidates[0][3]
+    return candidates[0][4]
+
+
+def _parse_header_kickoff(header: str) -> float | None:
+    m = re.search(r"(\d{4})/(\d{1,2})/(\d{1,2}),?\s*(\d{1,2}):(\d{2})", header or "")
+    if not m:
+        return None
+    try:
+        y, mo, d, hh, mm = map(int, m.groups())
+        return datetime(y, mo, d, hh, mm, tzinfo=BJ_TZ).timestamp()
+    except ValueError:
+        return None
 
 
 def _read_csv_rows(csv_path: str) -> list[list[str]]:
@@ -191,6 +212,7 @@ def parse_bfindex_csv(csv_path: str) -> dict[str, dict]:
         item = {
             "match_num": match_num,
             "header": header,
+            "kickoff_ts": _parse_header_kickoff(header),
             "home": home_side["name"],
             "away": away_side["name"],
             "ranks": ranks if "[" in ranks else "",
@@ -206,16 +228,35 @@ def parse_bfindex_csv(csv_path: str) -> dict[str, dict]:
     return result
 
 
+def filter_fresh_matches(data: dict[str, dict], past_hours: float = 3.0, future_hours: float = 48.0) -> dict[str, dict]:
+    """只保留开赛时间在 [现在-3h, 现在+48h] 内的场次，防止旧文件的“周二001”串到下周"""
+    now_ts = time.time()
+    fresh = {}
+    for k, v in data.items():
+        ko = v.get("kickoff_ts")
+        if ko is None or (now_ts - past_hours * 3600) <= ko <= (now_ts + future_hours * 3600):
+            fresh[k] = v
+    return fresh
+
+
 def load_latest_bfindex_data(biz_date: str | None = None) -> tuple[dict[str, dict], str]:
     path = find_latest_bfindex_csv(biz_date=biz_date)
     if not path:
         return {}, ""
     try:
-        data = parse_bfindex_csv(path)
-        if not data:
-            return {}, ""
+        raw = parse_bfindex_csv(path)
+        data = filter_fresh_matches(raw)
         fname = os.path.basename(path)
-        return data, f"BFindex导出 {len(data)} 场({fname})"
+        if not data:
+            if raw:
+                print(f"[BFindex] {fname} 中 {len(raw)} 场均已过期，已忽略")
+            return {}, ""
+        try:
+            exported = datetime.fromtimestamp(os.path.getmtime(path), BJ_TZ).strftime("%m-%d %H:%M")
+        except OSError:
+            exported = ""
+        when = f" 导出于{exported}" if exported and "Downloads" in path else ""
+        return data, f"BFindex导出 {len(data)} 场({fname}{when})"
     except Exception as e:
         print(f"[BFindex] 解析 {path} 异常: {type(e).__name__}: {e}")
         return {}, ""
