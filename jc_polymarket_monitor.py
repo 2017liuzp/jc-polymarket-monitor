@@ -159,7 +159,7 @@ JC_URLS = {
     "jqs": "https://trade.500.com/jczq/index.php?playid=270",
     "bf": "https://trade.500.com/jczq/index.php?playid=271",
 }
-SPORTTERY_MATCH_URL = "https://webapi.sporttery.cn/gateway/jc/football/getMatchCalculatorV1.qry?poolCode=had,hhad&channel=c"
+SPORTTERY_MATCH_URL = "https://webapi.sporttery.cn/gateway/jc/football/getMatchCalculatorV1.qry?poolCode=had,hhad,ttg,crs&channel=c"
 SPORTTERY_RATE_URL = "https://webapi.sporttery.cn/gateway/jc/common/getSupportRateV1.qry?matchIds={ids}&poolCode=had,hhad&sportType=1"
 GAMMA_EVENTS_URL = "https://gamma-api.polymarket.com/events"
 GAMMA_SEARCH_URL = "https://gamma-api.polymarket.com/public-search"
@@ -535,23 +535,76 @@ def _get_json_with_relay(url: str, timeout: int = 12) -> dict | None:
     return None
 
 
+def _parse_sporttery_ttg(ttg: dict | None) -> dict[str, float]:
+    if not isinstance(ttg, dict):
+        return {}
+    out = {}
+    for i, lbl in enumerate(JQS_LABELS):
+        v = parse_num(ttg.get(f"s{i}", 0))
+        if v > 1.0:
+            out[lbl] = round(v, 2)
+    return out
+
+
+def _parse_sporttery_crs(crs: dict | None) -> dict[str, float]:
+    if not isinstance(crs, dict):
+        return {}
+    out = {}
+    special = {"s-1sh": "胜其它", "s-1sd": "平其它", "s-1sa": "负其它"}
+    for k, raw_v in crs.items():
+        if k.endswith("f"):
+            continue
+        v = parse_num(raw_v)
+        if v <= 1.0:
+            continue
+        if k in special:
+            out[special[k]] = round(v, 2)
+        else:
+            m = re.fullmatch(r"s(\d{2})s(\d{2})", k)
+            if m:
+                out[f"{int(m.group(1))}:{int(m.group(2))}"] = round(v, 2)
+    return out
+
+
+def _calc_pool_implied_probs(odds_map: dict | None, top_n: int = 5) -> list[dict]:
+    """将总进球/比分赔率字典去水换算为隐含概率 TopN"""
+    if not isinstance(odds_map, dict) or not odds_map:
+        return []
+    valid = [(k, float(v)) for k, v in odds_map.items() if v and float(v) > 1.0]
+    if not valid:
+        return []
+    inv_sum = sum(1.0 / v for _, v in valid)
+    if inv_sum <= 0:
+        return []
+    rows = [{"label": k, "odd": v, "prob": round((1.0 / v) / inv_sum * 100.0, 1)} for k, v in valid]
+    rows.sort(key=lambda x: (-x["prob"], x["odd"]))
+    return rows[:top_n]
+
+
 def fetch_sporttery_support_rates() -> tuple[dict, str]:
-    """从竞彩官方拉取全量彩民支持率（与 vipc.cn 同源），按 match_num 索引"""
+    """从竞彩官方拉取全量彩民支持率（胜平负 HAD + 让球胜平负 HHAD）及总进球/比分官方赔率兜底，按 match_num 索引"""
     data = _get_json_with_relay(SPORTTERY_MATCH_URL, timeout=15)
     if not data:
         return {}, "竞彩官方暂不可达"
     m_list = (data.get("value") or {}).get("matchInfoList") or []
     id_to_num = {}
+    rate_map = {}
     for grp in m_list:
         for sub in grp.get("subMatchList") or []:
             mid = str(sub.get("matchId") or "")
             mnum = str(sub.get("matchNumStr") or "").strip()
             if mid and mnum:
                 id_to_num[mid] = mnum
+                rate_map[mnum] = {
+                    "had": None,
+                    "hhad": None,
+                    "ttg": _parse_sporttery_ttg(sub.get("ttg")),
+                    "crs": _parse_sporttery_crs(sub.get("crs")),
+                }
     if not id_to_num:
         return {}, "竞彩官方无在售场次"
 
-    rate_map = {}
+    hit_cnt = 0
     all_ids = list(id_to_num.keys())
     for i in range(0, len(all_ids), 30):
         chunk = ",".join(all_ids[i:i + 30])
@@ -564,15 +617,25 @@ def fetch_sporttery_support_rates() -> tuple[dict, str]:
                 if not isinstance(info, dict):
                     continue
                 clean_mid = str(mid).lstrip("_")
-                had = info.get("had") or info.get("HAD") or {}
-                if not isinstance(had, dict):
+                if clean_mid not in id_to_num:
                     continue
-                h_s, d_s, a_s = parse_num(had.get("hSupportRate") or had.get("h", 0)), parse_num(had.get("dSupportRate") or had.get("d", 0)), parse_num(had.get("aSupportRate") or had.get("a", 0))
-                if h_s + d_s + a_s > 0 and clean_mid in id_to_num:
-                    rate_map[id_to_num[clean_mid]] = [round(h_s, 1), round(d_s, 1), round(a_s, 1)]
-        if not rate_map:
+                entry = rate_map[id_to_num[clean_mid]]
+                got_any = False
+                for p_key, raw_keys in (("had", ("had", "HAD")), ("hhad", ("hhad", "HHAD"))):
+                    pool = next((info.get(k) for k in raw_keys if isinstance(info.get(k), dict)), None)
+                    if not pool:
+                        continue
+                    h_s = parse_num(pool.get("hSupportRate") or pool.get("h", 0))
+                    d_s = parse_num(pool.get("dSupportRate") or pool.get("d", 0))
+                    a_s = parse_num(pool.get("aSupportRate") or pool.get("a", 0))
+                    if h_s + d_s + a_s > 0:
+                        entry[p_key] = [round(h_s, 1), round(d_s, 1), round(a_s, 1)]
+                        got_any = True
+                if got_any:
+                    hit_cnt += 1
+        if hit_cnt == 0:
             print(f"[竞彩选号原始] {str(rdata)[:220]}")
-    return rate_map, f"竞彩官方已拉取 {len(rate_map)} 场"
+    return rate_map, f"竞彩官方已拉取 {hit_cnt} 场(含让球)"
 
 
 def calc_jc_official_metrics(had: list | None, dist: list | None) -> dict | None:
@@ -587,13 +650,9 @@ def calc_jc_official_metrics(had: list | None, dist: list | None) -> dict | None
     return {"dist": dist, "probs": probs, "diffs": diffs, "pnls": pnls}
 
 
-def build_jc_dist_html(jc: dict) -> str:
-    m = jc.get("jc_official")
-    if not m:
-        return ""
-    d, df, pnls = m["dist"], m["diffs"], m["pnls"]
+def _render_jc_rate_rows(labels: tuple[str, str, str], m: dict) -> str:
     rows = []
-    for idx_i, (lbl, s, p, err, pnl) in enumerate(zip((f"主胜({jc['home']})", "平局", f"客胜({jc['away']})"), d, m["probs"], df, pnls)):
+    for idx_i, (lbl, s, p, err, pnl) in enumerate(zip(labels, m["dist"], m["probs"], m["diffs"], m["pnls"])):
         row_bg = "#ffffff" if idx_i % 2 == 0 else "#f8fafc"
         err_bg = "#fee2e2" if err >= 5 else ("#dcfce7" if err <= -5 else "transparent")
         err_c = "#b91c1c" if err >= 5 else ("#15803d" if err <= -5 else "#475569")
@@ -606,21 +665,75 @@ def build_jc_dist_html(jc: dict) -> str:
           <td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:center;"><span style="background:{err_bg};color:{err_c};font-weight:700;padding:1px 6px;border-radius:4px;">{err:+.1f}%</span></td>
           <td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;color:{pnl_c};font-weight:700;">{pnl:+.2f}%</td>
         </tr>""")
+    return "".join(rows)
+
+
+def build_jc_dist_html(jc: dict) -> str:
+    m_had = jc.get("jc_official")
+    m_hhad = jc.get("jc_official_hhad")
+    jqs_probs = jc.get("jc_jqs_probs") or []
+    bf_probs = jc.get("jc_bf_probs") or []
+    if not any([m_had, m_hhad, jqs_probs, bf_probs]):
+        return ""
+
+    blocks = []
+    if m_had:
+        rows_had = _render_jc_rate_rows((f"主胜({jc['home']})", "平局", f"客胜({jc['away']})"), m_had)
+        blocks.append(f"""
+        <table style="width:100%;border-collapse:collapse;font-size:13px;background:#ffffff;">
+          <tr style="background:#eff6ff;color:#1e40af;font-size:12px;">
+            <th style="padding:7px 10px;text-align:left;border-bottom:1px solid #bfdbfe;">胜平负方向</th>
+            <th style="padding:7px 10px;text-align:center;border-bottom:1px solid #bfdbfe;">隐含概率</th>
+            <th style="padding:7px 10px;text-align:center;border-bottom:1px solid #bfdbfe;">彩民支持率</th>
+            <th style="padding:7px 10px;text-align:center;border-bottom:1px solid #bfdbfe;">差异值</th>
+            <th style="padding:7px 10px;text-align:right;border-bottom:1px solid #bfdbfe;">庄家模拟盈亏</th>
+          </tr>
+          {rows_had}
+        </table>""")
+
+    if m_hhad:
+        gl = jc.get("goal_line") or "让"
+        rows_hhad = _render_jc_rate_rows((f"让({gl})胜", f"让({gl})平", f"让({gl})负"), m_hhad)
+        top_border = "border-top:2px solid #93c5fd;" if blocks else ""
+        blocks.append(f"""
+        <table style="width:100%;border-collapse:collapse;font-size:13px;background:#ffffff;{top_border}">
+          <tr style="background:#eef2ff;color:#3730a3;font-size:12px;">
+            <th style="padding:7px 10px;text-align:left;border-bottom:1px solid #c7d2fe;">让球胜平负 ({gl})</th>
+            <th style="padding:7px 10px;text-align:center;border-bottom:1px solid #c7d2fe;">隐含概率</th>
+            <th style="padding:7px 10px;text-align:center;border-bottom:1px solid #c7d2fe;">彩民支持率</th>
+            <th style="padding:7px 10px;text-align:center;border-bottom:1px solid #c7d2fe;">差异值</th>
+            <th style="padding:7px 10px;text-align:right;border-bottom:1px solid #c7d2fe;">庄家模拟盈亏</th>
+          </tr>
+          {rows_hhad}
+        </table>""")
+
+    if jqs_probs:
+        j_items = [
+            f"<span style='display:inline-block;margin:2px 8px 2px 0;'><span style='background:#dbeafe;color:#1e40af;font-weight:700;padding:1px 6px;border-radius:4px;'>{x['label']}</span> <strong>{x['prob']:.1f}%</strong><span style='color:#64748b;'>(@{x['odd']:.2f})</span></span>"
+            for x in jqs_probs
+        ]
+        blocks.append(
+            f"<div style='padding:7px 12px;background:#f8fafc;border-top:1px solid #bfdbfe;font-size:12.5px;color:#1e293b;line-height:1.8;'>"
+            f"<strong style='color:#1d4ed8;'>⚽ 竞彩总进球(隐含概率Top5)：</strong>{''.join(j_items)}</div>"
+        )
+
+    if bf_probs:
+        b_items = [
+            f"<span style='display:inline-block;margin:2px 8px 2px 0;'><span style='background:#e0e7ff;color:#3730a3;font-weight:700;padding:1px 6px;border-radius:4px;'>{x['label']}</span> <strong>{x['prob']:.1f}%</strong><span style='color:#64748b;'>(@{x['odd']:.2f})</span></span>"
+            for x in bf_probs
+        ]
+        blocks.append(
+            f"<div style='padding:7px 12px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12.5px;color:#1e293b;line-height:1.8;'>"
+            f"<strong style='color:#3730a3;'>🎯 竞彩比分(隐含概率Top5)：</strong>{''.join(b_items)}</div>"
+        )
+
     return f"""
     <div style="border:1px solid #93c5fd;border-radius:10px;overflow:hidden;margin:12px 0;font-size:13px;">
       <div style="background:#dbeafe;padding:8px 12px;font-weight:700;color:#1e3a8a;border-bottom:1px solid #93c5fd;">
-        👥 竞彩官方选号分布 × 模拟盈亏 <span style="font-weight:500;color:#2563eb;font-size:12px;margin-left:4px;">(盈亏为负 = 庄家赔付压力)</span>
+        👥 竞彩官方选号分布（胜平负 × 让球）&amp; 总进球/比分概率
+        <span style="font-weight:500;color:#2563eb;font-size:11.5px;margin-left:4px;">(盈亏为负=庄家赔付压力；总进球/比分官源仅公布赔率)</span>
       </div>
-      <table style="width:100%;border-collapse:collapse;font-size:13px;background:#ffffff;">
-        <tr style="background:#eff6ff;color:#1e40af;font-size:12px;">
-          <th style="padding:7px 10px;text-align:left;border-bottom:1px solid #bfdbfe;">方向</th>
-          <th style="padding:7px 10px;text-align:center;border-bottom:1px solid #bfdbfe;">隐含概率</th>
-          <th style="padding:7px 10px;text-align:center;border-bottom:1px solid #bfdbfe;">彩民支持率</th>
-          <th style="padding:7px 10px;text-align:center;border-bottom:1px solid #bfdbfe;">差异值</th>
-          <th style="padding:7px 10px;text-align:right;border-bottom:1px solid #bfdbfe;">庄家模拟盈亏</th>
-        </tr>
-        {''.join(rows)}
-      </table>
+      {''.join(blocks)}
     </div>"""
 
 
@@ -2123,6 +2236,9 @@ def _build_match_brief(it: dict) -> dict:
         "phase": jc.get("phase", "临场"), "hours_to_kickoff": jc.get("hours_left"),
         "had": jc["had"], "init_had": it["init"].get("had"), "hhad": f"({jc['goal_line']}){jc['hhad']}",
         "jc_official_dist_pnl": jc.get("jc_official"),
+        "jc_official_hhad_dist_pnl": jc.get("jc_official_hhad"),
+        "jc_jqs_top5_probs": jc.get("jc_jqs_probs") or None,
+        "jc_bf_top5_probs": jc.get("jc_bf_probs") or None,
         "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"], "kelly_variance": jc["kelly_var"],
         "pinnacle_price_discovery": jc.get("pin_factor") or None,
         "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": bf_arb_brief, "betfair_500_volume": bf500_brief,
@@ -2311,7 +2427,15 @@ def main():
             if not jc["bf_lay"] and all((s.get("ask_price") or 0) > 1.0 for s in bfi["sides"]):
                 jc["bf_lay"] = [round(s["ask_price"], 2) for s in bfi["sides"]]
 
-        jc["jc_official"] = calc_jc_official_metrics(jc["had"], jc_rate_map.get(jc["match_num"]))
+        rate_info = jc_rate_map.get(jc["match_num"]) if isinstance(jc_rate_map.get(jc["match_num"]), dict) else {}
+        if not jc["jqs"] and rate_info.get("ttg"):
+            jc["jqs"] = rate_info["ttg"]
+        if not jc["bf"] and rate_info.get("crs"):
+            jc["bf"] = rate_info["crs"]
+        jc["jc_official"] = calc_jc_official_metrics(jc["had"], rate_info.get("had"))
+        jc["jc_official_hhad"] = calc_jc_official_metrics(jc["hhad"], rate_info.get("hhad"))
+        jc["jc_jqs_probs"] = _calc_pool_implied_probs(jc["jqs"], top_n=5)
+        jc["jc_bf_probs"] = _calc_pool_implied_probs(jc["bf"], top_n=5)
 
         ns = match_nowscore_odds(jc["home"], jc["away"], nowscore_rows)
         jc["ns_euro"], jc["ns_asian"] = ns["euro_text"], ns["asian_text"]
@@ -2437,7 +2561,7 @@ def main():
     bfindex_cnt = sum(1 for x in items if x["jc"].get("bfindex"))
     bf500_cnt, arb_matched_cnt = sum(1 for x in items if x["bf500_html"] and not x["jc"].get("bfindex")), sum(1 for x in items if x["jc"].get("bf_arb"))
     bf_any_cnt = sum(1 for x in items if x["bf500_html"] or x["jc"].get("bf_arb"))
-    jc_off_cnt = sum(1 for x in items if x["jc"].get("jc_official"))
+    jc_off_cnt = sum(1 for x in items if x["jc"].get("jc_official") or x["jc"].get("jc_official_hhad"))
 
     def kv_row(label: str, val_html: str, idx: int = 0) -> str:
         bg = "#ffffff" if idx % 2 == 0 else "#f8fafc"
