@@ -289,7 +289,9 @@ TEAM_NAME_MAP = {
     "阿罗卡": "arouca", "博阿维斯": "boavista", "博阿维斯塔": "boavista",
     "马德拉": "nacional", "阿马多拉": "amadora", "阿尔维卡": "alverca",
     "莫尔德": "molde", "维京": "viking", "博德闪耀": "bodo/glimt", "布兰": "brann", "罗森博格": "rosenborg", "奥勒松": "aalesund",
-    "帕梅拉斯": "palmeiras", "格雷米奥": "gremio",
+    "帕梅拉斯": "palmeiras", "格雷米奥": "gremio", "托卢卡": "toluca",
+    "弗拉门戈": "flamengo", "博塔弗戈": "botafogo", "河床": "river plate", "博卡青年": "boca juniors",
+    "墨西哥美洲": "club america", "美洲队": "club america", "蓝十字": "cruz azul", "蒙特雷": "monterrey", "帕丘卡": "pachuca",
     # 欧冠 / 欧联 / 欧协联高频球队
     "萨巴赫": "sabah", "布鲁日": "club brugge", "斯拉维亚": "slavia prague", "布拉格斯拉维亚": "slavia prague",
     "雅典AEK": "aek athens", "加拉塔萨": "galatasaray", "加拉塔萨雷": "galatasaray",
@@ -864,6 +866,116 @@ def match_arbworld_event(jc: dict, arb_rows: list) -> dict | None:
         if _en_team_match(h_en, r["left"]) and _en_team_match(a_en, r["right"]):
             return r
     return None
+
+
+# ================= 高清官方队标 & 联赛/杯赛 Logo（ESPN 500px 原图） =================
+ESPN_SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard"
+_ESPN_LEAGUE_CDN = "https://a.espncdn.com/i/leaguelogos/soccer/500/{lid}.png"
+LEAGUE_LOGO_IDS = {
+    "英超": 23, "英冠": 24, "英甲": 25, "英乙": 26,
+    "英足总杯": 40, "足总杯": 40, "英联杯": 41, "联赛杯": 41,
+    "西甲": 15, "西乙": 107, "国王杯": 80, "西国王杯": 80,
+    "德甲": 10, "德乙": 97, "德国杯": 2061,
+    "意甲": 12, "意乙": 99, "意杯": 2192, "意大利杯": 2192,
+    "法甲": 9, "法乙": 96, "法国杯": 182,
+    "荷甲": 11, "荷乙": 105, "葡超": 14,
+    "欧冠": 2, "欧联": 2310, "欧罗巴": 2310, "欧协联": 20296, "欧会杯": 20296, "欧国联": 2317,
+    "解放者杯": 58, "南美解放者杯": 58, "南球杯": 1208, "南美杯": 1208,
+    "日职": 2199, "日职联": 2199, "J联赛": 2199, "J1联赛": 2199,
+    "澳超": 1308, "美职": 19, "美职联": 19,
+    "巴甲": 85, "墨超": 22, "阿甲": 1,
+    "苏超": 45, "土超": 18, "比甲": 6, "瑞超": 16,
+    "瑞士超": 17, "奥甲": 5, "希超": 98,
+    "亚冠": 2200, "亚冠精英": 2200, "中超": 2350,
+    "世界杯": 4, "欧洲杯": 74, "美洲杯": 83, "世俱杯": 1932,
+    "世预赛": 63, "世欧预": 63,
+}
+
+
+def get_league_logo_url(league_name: str) -> str:
+    lg = (league_name or "").strip()
+    if not lg:
+        return ""
+    if lg in LEAGUE_LOGO_IDS:
+        return _ESPN_LEAGUE_CDN.format(lid=LEAGUE_LOGO_IDS[lg])
+    for k, lid in sorted(LEAGUE_LOGO_IDS.items(), key=lambda x: -len(x[0])):
+        if k in lg:
+            return _ESPN_LEAGUE_CDN.format(lid=lid)
+    return ""
+
+
+def _clean_espn_logo(url: str) -> str:
+    u = (url or "").strip()
+    if not u or "default-team-logo" in u:
+        return ""
+    if u.startswith("http://"):
+        u = "https://" + u[7:]
+    return u
+
+
+def fetch_espn_scoreboard_events(jc_matches: list) -> list[dict]:
+    """按竞彩开赛日期拉取 ESPN 全量足球赛程，提取主客队 500x500 官方高清原图队标"""
+    if not jc_matches:
+        return []
+    dates = set()
+    now_utc = datetime.now(timezone.utc)
+    dates.add(now_utc.strftime("%Y%m%d"))
+    for m in jc_matches:
+        ts = m.get("kickoff_ts")
+        if ts:
+            dt_u = datetime.fromtimestamp(ts, tz=timezone.utc)
+            dates.add(dt_u.strftime("%Y%m%d"))
+            dates.add((dt_u - timedelta(hours=6)).strftime("%Y%m%d"))
+    query_dates = sorted(dates)[:3]
+    rows, seen_ids = [], set()
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    for d in query_dates:
+        try:
+            r = requests.get(f"{ESPN_SCOREBOARD_URL}?dates={d}", headers=headers, timeout=(5, 10))
+            if r.status_code != 200:
+                continue
+            for ev in (r.json().get("events") or []):
+                eid = str(ev.get("id") or "")
+                if eid and eid in seen_ids:
+                    continue
+                if eid:
+                    seen_ids.add(eid)
+                comp = (ev.get("competitions") or [{}])[0]
+                cs = comp.get("competitors") or []
+                h_c = next((c for c in cs if c.get("homeAway") == "home"), None)
+                a_c = next((c for c in cs if c.get("homeAway") == "away"), None)
+                if not h_c or not a_c:
+                    continue
+                ht, at = h_c.get("team") or {}, a_c.get("team") or {}
+                rows.append({
+                    "home": ht.get("displayName") or ht.get("name") or "",
+                    "home_short": ht.get("shortDisplayName") or "",
+                    "away": at.get("displayName") or at.get("name") or "",
+                    "away_short": at.get("shortDisplayName") or "",
+                    "home_logo": _clean_espn_logo(ht.get("logo") or ""),
+                    "away_logo": _clean_espn_logo(at.get("logo") or ""),
+                })
+        except Exception:
+            continue
+    return rows
+
+
+def match_espn_logos(jc: dict, espn_events: list[dict]) -> tuple[str, str]:
+    h_en, a_en = _get_en_pair(jc)
+    if not h_en or not a_en or not espn_events:
+        return "", ""
+    for ev in espn_events:
+        h_ok = _en_team_match(h_en, ev["home"]) or _en_team_match(h_en, ev["home_short"])
+        a_ok = _en_team_match(a_en, ev["away"]) or _en_team_match(a_en, ev["away_short"])
+        if h_ok and a_ok:
+            return ev["home_logo"], ev["away_logo"]
+    # 中立场杯赛主客顺序可能与国际源相反，做一次互换兜底
+    for ev in espn_events:
+        h_ok = _en_team_match(h_en, ev["away"]) or _en_team_match(h_en, ev["away_short"])
+        a_ok = _en_team_match(a_en, ev["home"]) or _en_team_match(a_en, ev["home_short"])
+        if h_ok and a_ok:
+            return ev["away_logo"], ev["home_logo"]
+    return "", ""
 
 
 def calc_arb_pnl(arb: dict | None) -> list[int] | None:
@@ -2393,6 +2505,8 @@ def main():
         except Exception as e:
             ns_note = f"捷报拉取异常({type(e).__name__})"
 
+    espn_events = fetch_espn_scoreboard_events(jc_matches) if jc_matches else []
+
     items, new_matches_snap, missing_teams, bf500_debug = [], dict(prev_matches), set(), []
     bf500_cb = {"tripped": False, "fails": 0, "reason": ""}
 
@@ -2418,6 +2532,8 @@ def main():
         ev_o = match_odds_api_event(jc, odds_events)
         if ev_o:
             jc["en_home"], jc["en_away"] = ev_o.get("home") or "", ev_o.get("away") or ""
+        jc["home_logo"], jc["away_logo"] = match_espn_logos(jc, espn_events)
+        jc["league_logo"] = get_league_logo_url(jc.get("league", ""))
         jc["euro"], jc["euro_pin"], jc["kelly_var"] = ev_o.get("euro"), ev_o.get("euro_pin"), ev_o.get("kelly_var")
         jc["bf_back"], jc["bf_lay"], jc["asian"] = ev_o.get("bf_back"), ev_o.get("bf_lay"), ev_o.get("asian", "")
         jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
@@ -2791,13 +2907,36 @@ def main():
             else "<span style='display:inline-block;background:linear-gradient(180deg,#fffbeb 0%,#fde68a 100%);color:#b45309;border:1px solid #fcd34d;border-bottom:2px solid #d97706;box-shadow:0 1px 3px rgba(15,23,42,0.1);font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;margin-left:6px;'>⏳ 早盘</span>"
         )
 
+        lg_logo = jc.get("league_logo") or ""
+        if lg_logo:
+            league_pill = (
+                f"<span style='display:inline-block;background:linear-gradient(180deg,#ffffff 0%,#f1f5f9 100%);color:#1e293b;"
+                f"border:1px solid #cbd5e1;border-bottom:2px solid #94a3b8;box-shadow:0 1px 2px rgba(15,23,42,0.08);"
+                f"font-size:12px;font-weight:700;padding:2px 8px 2px 5px;border-radius:6px;margin-right:8px;vertical-align:middle;'>"
+                f"<img src='{lg_logo}' alt='' width='18' height='18' style='width:18px;height:18px;object-fit:contain;vertical-align:-4px;margin-right:4px;'>{jc['league']}</span>"
+            )
+        else:
+            league_pill = (
+                f"<span style='display:inline-block;background:linear-gradient(180deg,#f8fafc 0%,#e2e8f0 100%);color:#334155;"
+                f"border:1px solid #cbd5e1;border-bottom:2px solid #94a3b8;font-size:12px;font-weight:700;"
+                f"padding:2px 8px;border-radius:6px;margin-right:8px;vertical-align:middle;'>{jc['league']}</span>"
+            )
+        h_logo_img = (
+            f"<img src='{jc['home_logo']}' alt='' width='24' height='24' style='width:24px;height:24px;object-fit:contain;vertical-align:-5px;margin-right:6px;'>"
+            if jc.get("home_logo") else ""
+        )
+        a_logo_img = (
+            f"<img src='{jc['away_logo']}' alt='' width='24' height='24' style='width:24px;height:24px;object-fit:contain;vertical-align:-5px;margin-left:6px;'>"
+            if jc.get("away_logo") else ""
+        )
+
         cards.append(f"""
         <div style="border:1.5px solid {border_color};border-radius:12px;overflow:hidden;margin-bottom:22px;background:#ffffff;box-shadow:0 2px 8px rgba(15,23,42,0.06);">
           <div style="background:{header_bg};padding:12px 16px;border-bottom:1px solid #e2e8f0;">
-            <div style="line-height:1.5;">
-              <span style="display:inline-block;background:linear-gradient(180deg,#2563eb 0%,#1e3a8a 100%);color:#ffffff;border-bottom:2.5px solid #172554;box-shadow:0 2px 4px rgba(30,58,138,0.28);font-size:12.5px;font-weight:700;padding:3px 9px;border-radius:6px;margin-right:6px;">{jc['match_num']}</span>
-              <span style="background:#e2e8f0;color:#334155;font-size:12px;font-weight:700;padding:3px 8px;border-radius:5px;margin-right:8px;">{jc['league']}</span>
-              <span style="font-size:17px;font-weight:800;color:#0f172a;">{jc['home']} <span style="color:#94a3b8;font-weight:400;font-size:14px;">vs</span> {jc['away']}</span>
+            <div style="line-height:1.6;">
+              <span style="display:inline-block;background:linear-gradient(180deg,#2563eb 0%,#1e3a8a 100%);color:#ffffff;border-bottom:2.5px solid #172554;box-shadow:0 2px 4px rgba(30,58,138,0.28);font-size:12.5px;font-weight:700;padding:3px 9px;border-radius:6px;margin-right:6px;vertical-align:middle;">{jc['match_num']}</span>
+              {league_pill}
+              <span style="font-size:17px;font-weight:800;color:#0f172a;vertical-align:middle;">{h_logo_img}{jc['home']} <span style="color:#94a3b8;font-weight:400;font-size:14px;margin:0 3px;">vs</span> {jc['away']}{a_logo_img}</span>
               <span style="font-size:12.5px;color:#64748b;margin-left:8px;">({jc['kickoff_str']})</span>{phase_pill}
             </div>
             <div style="margin-top:8px;line-height:2.0;">{''.join(badges)}{quick_links}</div>
