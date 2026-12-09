@@ -2675,24 +2675,36 @@ def main():
           </tr>
         </table>"""
 
-        badges = [
-            f'<span style="background:{"#fef2f2" if tg.startswith("[冷") else "#ecfdf5"};color:{"#dc2626" if tg.startswith("[冷") else "#059669"};border:1px solid {"#fca5a5" if tg.startswith("[冷") else "#6ee7b7"};font-weight:700;font-size:11.5px;padding:2px 8px;border-radius:12px;margin-right:5px;">{"🚨" if tg.startswith("[冷") else "✅"} {tg}</span>'
-            for tg in it["signal_tags"]
-        ]
+        def _badge_3d(txt: str, bg_top: str, bg_bot: str, fg: str, bd: str, bevel: str) -> str:
+            return (
+                f'<span style="display:inline-block;background:linear-gradient(180deg,{bg_top} 0%,{bg_bot} 100%);'
+                f'color:{fg};border:1px solid {bd};border-bottom:2.5px solid {bevel};'
+                f'box-shadow:0 2px 4px rgba(15,23,42,0.12),inset 0 1px 0 rgba(255,255,255,0.75);'
+                f'font-weight:700;font-size:11.5px;padding:3px 9px;border-radius:7px;margin:2px 6px 2px 0;line-height:1.25;">{txt}</span>'
+            )
+
+        badges = []
+        for tg in it["signal_tags"]:
+            if tg.startswith("[冷"):
+                badges.append(_badge_3d(f"🚨 {tg}", "#fff1f2", "#fecdd3", "#be123c", "#fda4af", "#e11d48"))
+            else:
+                badges.append(_badge_3d(f"✅ {tg}", "#ecfdf5", "#a7f3d0", "#047857", "#6ee7b7", "#059669"))
         if jc.get("pin_factor") and jc["pin_factor"].get("tags"):
             for ptg in jc["pin_factor"]["tags"]:
                 if "★" in ptg:
-                    badges.append(f'<span style="background:#dcfce7;color:#15803d;border:1px solid #86efac;font-weight:700;font-size:11.5px;padding:2px 8px;border-radius:12px;margin-right:5px;">{ptg}</span>')
+                    badges.append(_badge_3d(ptg, "#f0fdf4", "#bbf7d0", "#15803d", "#86efac", "#16a34a"))
                 elif "⚡" in ptg:
-                    badges.append(f'<span style="background:#f3e8ff;color:#7e22ce;border:1px solid #d8b4fe;font-weight:700;font-size:11.5px;padding:2px 8px;border-radius:12px;margin-right:5px;">{ptg}</span>')
+                    badges.append(_badge_3d(ptg, "#faf5ff", "#e9d5ff", "#7e22ce", "#d8b4fe", "#9333ea"))
+        if jc.get("jc_official") or jc.get("jc_official_hhad") or jc.get("had") or jc.get("hhad"):
+            badges.append(_badge_3d("⚽ 竞彩", "#eff6ff", "#bfdbfe", "#1e40af", "#60a5fa", "#2563eb"))
         if jc["ns_euro"] or jc["ns_asian"]:
-            badges.append('<span style="background:#ccfbf1;color:#0f766e;font-weight:700;font-size:11.5px;padding:2px 8px;border-radius:12px;margin-right:5px;">捷报</span>')
+            badges.append(_badge_3d("📈 捷报", "#f0fdfa", "#99f6e4", "#0f766e", "#2dd4bf", "#0d9488"))
         if jc.get("bfindex"):
-            badges.append('<span style="background:#ffedd5;color:#c2410c;font-weight:700;font-size:11.5px;padding:2px 8px;border-radius:12px;margin-right:5px;">BFindex必发</span>')
+            badges.append(_badge_3d("🏦 BFindex必发", "#fff7ed", "#fed7aa", "#c2410c", "#fb923c", "#ea580c"))
         elif it["bf500_html"] or jc.get("bf_arb"):
-            badges.append('<span style="background:#ffedd5;color:#c2410c;font-weight:600;font-size:11.5px;padding:2px 8px;border-radius:12px;margin-right:5px;">必发</span>')
+            badges.append(_badge_3d("🏦 必发", "#fff7ed", "#fed7aa", "#c2410c", "#fb923c", "#ea580c"))
         if pm:
-            badges.append('<span style="background:#dbeafe;color:#1d4ed8;font-weight:700;font-size:11.5px;padding:2px 8px;border-radius:12px;margin-right:5px;">PM</span>')
+            badges.append(_badge_3d("💎 PM", "#eef2ff", "#c7d2fe", "#3730a3", "#818cf8", "#4f46e5"))
 
         quick_links = ""
 
@@ -2774,16 +2786,16 @@ def main():
         border_color = "#f87171" if is_hot else "#cbd5e1"
         header_bg = "#fef2f2" if is_hot else "#f8fafc"
         phase_pill = (
-            "<span style='background:#dcfce7;color:#15803d;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:4px;margin-left:6px;'>🔥 临场</span>"
+            "<span style='display:inline-block;background:linear-gradient(180deg,#f0fdf4 0%,#bbf7d0 100%);color:#15803d;border:1px solid #86efac;border-bottom:2px solid #16a34a;box-shadow:0 1px 3px rgba(15,23,42,0.1);font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;margin-left:6px;'>🔥 临场</span>"
             if jc.get("phase") == "临场"
-            else "<span style='background:#fef3c7;color:#b45309;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:4px;margin-left:6px;'>⏳ 早盘</span>"
+            else "<span style='display:inline-block;background:linear-gradient(180deg,#fffbeb 0%,#fde68a 100%);color:#b45309;border:1px solid #fcd34d;border-bottom:2px solid #d97706;box-shadow:0 1px 3px rgba(15,23,42,0.1);font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;margin-left:6px;'>⏳ 早盘</span>"
         )
 
         cards.append(f"""
         <div style="border:1.5px solid {border_color};border-radius:12px;overflow:hidden;margin-bottom:22px;background:#ffffff;box-shadow:0 2px 8px rgba(15,23,42,0.06);">
           <div style="background:{header_bg};padding:12px 16px;border-bottom:1px solid #e2e8f0;">
             <div style="line-height:1.5;">
-              <span style="background:#1e3a8a;color:#ffffff;font-size:12.5px;font-weight:700;padding:3px 9px;border-radius:5px;margin-right:6px;">{jc['match_num']}</span>
+              <span style="display:inline-block;background:linear-gradient(180deg,#2563eb 0%,#1e3a8a 100%);color:#ffffff;border-bottom:2.5px solid #172554;box-shadow:0 2px 4px rgba(30,58,138,0.28);font-size:12.5px;font-weight:700;padding:3px 9px;border-radius:6px;margin-right:6px;">{jc['match_num']}</span>
               <span style="background:#e2e8f0;color:#334155;font-size:12px;font-weight:700;padding:3px 8px;border-radius:5px;margin-right:8px;">{jc['league']}</span>
               <span style="font-size:17px;font-weight:800;color:#0f172a;">{jc['home']} <span style="color:#94a3b8;font-weight:400;font-size:14px;">vs</span> {jc['away']}</span>
               <span style="font-size:12.5px;color:#64748b;margin-left:8px;">({jc['kickoff_str']})</span>{phase_pill}
