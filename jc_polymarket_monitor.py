@@ -1903,6 +1903,52 @@ def discover_best_gemini_models() -> list[str]:
         return ([GEMINI_PREFERRED_MODEL] + fallback) if GEMINI_PREFERRED_MODEL else fallback
 
 
+def _parse_ai_json_dict(raw_txt: str) -> dict | None:
+    """兼容 AI 返回纯对象、嵌套对象或 JSON 数组（如 [{key, analysis}] / [{match_key: text}]），统一归一化为 dict"""
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw_txt or "").strip())
+    if not text:
+        return None
+    parsed = None
+    try:
+        parsed = json.loads(text)
+    except Exception:
+        m = re.search(r"(\{.*\}|\[.*\])", text, re.S)
+        if m:
+            try:
+                parsed = json.loads(m.group(1))
+            except Exception:
+                return None
+    if isinstance(parsed, dict):
+        # 若模型把结果包了一层 {"matches": {...}} / {"results": {...}}，自动展开
+        for wrap_k in ("matches", "results", "data", "analyses"):
+            inner = parsed.get(wrap_k)
+            if isinstance(inner, dict) and len(parsed) <= 2:
+                out = {k: v for k, v in inner.items()}
+                if "_strategies" in parsed:
+                    out["_strategies"] = parsed["_strategies"]
+                return out
+        return parsed
+    if isinstance(parsed, list):
+        out: dict = {}
+        for item in parsed:
+            if not isinstance(item, dict):
+                continue
+            if "key" in item:
+                k = str(item["key"]).strip()
+                val = next(
+                    (item[fk] for fk in ("analysis", "verdict", "content", "text", "分析", "研判", "分析内容") if fk in item and item[fk]),
+                    None,
+                )
+                if k and val:
+                    out[k] = val
+            else:
+                for k, v in item.items():
+                    if k and v is not None:
+                        out[str(k).strip()] = v
+        return out or None
+    return None
+
+
 def _call_openai_compat_json(prompt: str) -> tuple[dict | None, str, str]:
     """可选外部高阶推理模型接口（兼容 OpenAI/DeepSeek/OpenRouter，配置 LLM_API_KEY + LLM_MODEL 时自动启用）"""
     if not LLM_API_KEY or not LLM_MODEL:
@@ -1924,8 +1970,7 @@ def _call_openai_compat_json(prompt: str) -> tuple[dict | None, str, str]:
         if resp.status_code == 200:
             data = resp.json()
             raw_txt = ((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
-            text = re.sub(r"^```json\s*|\s*```$", "", raw_txt)
-            parsed = json.loads(text)
+            parsed = _parse_ai_json_dict(raw_txt)
             if isinstance(parsed, dict):
                 return parsed, f"{LLM_MODEL} 高阶推理研判", ""
             return None, "", f"{LLM_MODEL} 返回非dict JSON"
@@ -1975,13 +2020,12 @@ def _call_gemini_json(prompt: str, models: list[str], deadline: float) -> tuple[
                         last_err = f"{model_name} 空响应"
                         print(f"[Gemini] 跳过: {last_err}")
                         break
-                    text = re.sub(r"^```json\s*|\s*```$", "", raw_txt)
-                    parsed = json.loads(text)
+                    parsed = _parse_ai_json_dict(raw_txt)
                     if isinstance(parsed, dict):
                         mode_tag = f"{model_name}(深度思考) 智能体研判" if use_thinking else f"{model_name} 智能体深度研判"
                         return parsed, mode_tag, ""
                     last_err = f"{model_name} 返回非dict JSON"
-                    print(f"[Gemini] 跳过: {last_err}")
+                    print(f"[Gemini] 跳过: {last_err} | 片段={raw_txt[:120]!r}")
                     break
                 if resp.status_code == 400 and use_thinking:
                     # 若个别模型不支持 thinkingConfig，自动降级去掉该参数立即重试
@@ -2166,14 +2210,19 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
     merged: dict = {}
     used_mode = ""
     last_err = ""
-    batch_prompt_tail = "严格返回纯 JSON 对象 {\"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
+    batch_prompt_tail = "严格返回单个纯 JSON 对象（不要返回 JSON 数组），键为每场比赛的 key 字段，值为分析内容，例如 {\"主队_客队\": \"分析内容\"}，不要包含 markdown 代码块。\n"
+    cur_models = list(models)
     for i in range(0, len(brief_list), 6):
         chunk = brief_list[i:i + 6]
         p_chunk = base_rules + batch_prompt_tail + f"数据：{json.dumps(chunk, ensure_ascii=False)}"
-        res, mode, err = _run_llm(p_chunk, models, deadline)
+        res, mode, err = _run_llm(p_chunk, cur_models, deadline)
         if res:
             merged.update({k: v for k, v in res.items() if k != "_strategies"})
             used_mode = used_mode or mode
+            # 复用已成功的模型置顶，避免下一批重复撞限流模型
+            hit_m = mode.split("(")[0].split(" ")[0]
+            if hit_m in cur_models:
+                cur_models = [hit_m] + [x for x in cur_models if x != hit_m]
         else:
             last_err = err
 
