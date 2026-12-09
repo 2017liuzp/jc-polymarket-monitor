@@ -270,25 +270,28 @@ def build_bfindex_html(bfi: dict | None) -> str:
     if not bfi or not bfi.get("sides"):
         return ""
     rows = []
-    for s in bfi["sides"]:
+    for idx_i, s in enumerate(bfi["sides"]):
+        row_bg = "#ffffff" if idx_i % 2 == 0 else "#fffbf5"
         idx_v = s.get("index")
-        idx_c = "#dc2626" if (idx_v is not None and idx_v >= 60) else ("#0369a1" if (idx_v is not None and idx_v >= 45) else "#334155")
+        idx_bg = "#fee2e2" if (idx_v is not None and idx_v >= 60) else ("#e0f2fe" if (idx_v is not None and idx_v >= 45) else "transparent")
+        idx_c = "#b91c1c" if (idx_v is not None and idx_v >= 60) else ("#0369a1" if (idx_v is not None and idx_v >= 45) else "#334155")
         pnl_v = s.get("pnl")
-        pnl_c = "#dc2626" if (pnl_v is not None and pnl_v < 0) else "#16a34a"
+        pnl_c = "#dc2626" if (pnl_v is not None and pnl_v < 0) else "#15803d"
         pnl_txt = f"{pnl_v:+.2f}" if pnl_v is not None else "-"
         kelly_txt = f"{s['kelly']:.2f}" if s.get("kelly") is not None else "-"
-        bid_txt = f"${s['bid_vol']:,}@{_fmt_price(s['bid_price'])}" if s["bid_vol"] or s["bid_price"] else "-"
-        ask_txt = f"${s['ask_vol']:,}@{_fmt_price(s['ask_price'])}" if s["ask_vol"] or s["ask_price"] else "-"
+        bid_txt = f"${s['bid_vol']:,} <span style='color:#64748b;'>@{_fmt_price(s['bid_price'])}</span>" if s["bid_vol"] or s["bid_price"] else "-"
+        ask_txt = f"${s['ask_vol']:,} <span style='color:#64748b;'>@{_fmt_price(s['ask_price'])}</span>" if s["ask_vol"] or s["ask_price"] else "-"
+        idx_badge = f"<span style='display:inline-block;background:{idx_bg};color:{idx_c};font-weight:700;padding:1px 6px;border-radius:4px;'>{idx_v if idx_v is not None else '-'}</span>"
         rows.append(f"""
-        <tr>
-          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;font-weight:600;">{s['key']}({s['name']})</td>
-          <td style="padding:4px 5px;border-bottom:1px solid #e2e8f0;text-align:right;color:#15803d;font-size:11px;">{bid_txt}</td>
-          <td style="padding:4px 5px;border-bottom:1px solid #e2e8f0;text-align:right;color:#b91c1c;font-size:11px;">{ask_txt}</td>
-          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:600;">${s['vol']:,} <span style="color:#64748b;font-weight:400;">({s['prop']})</span></td>
-          <td style="padding:4px 5px;border-bottom:1px solid #e2e8f0;text-align:center;">{_fmt_price(s['price'])}</td>
-          <td style="padding:4px 5px;border-bottom:1px solid #e2e8f0;text-align:center;color:{idx_c};font-weight:700;">{idx_v if idx_v is not None else '-'}</td>
-          <td style="padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:right;color:{pnl_c};font-weight:700;">{pnl_txt}</td>
-          <td style="padding:4px 5px;border-bottom:1px solid #e2e8f0;text-align:center;color:#475569;">{kelly_txt}</td>
+        <tr style="background:{row_bg};">
+          <td style="padding:7px 8px;border-bottom:1px solid #f1f5f9;font-weight:700;color:#0f172a;white-space:nowrap;">{s['key']}({s['name']})</td>
+          <td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;text-align:right;color:#15803d;font-size:12px;white-space:nowrap;">{bid_txt}</td>
+          <td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;text-align:right;color:#b91c1c;font-size:12px;white-space:nowrap;">{ask_txt}</td>
+          <td style="padding:7px 8px;border-bottom:1px solid #f1f5f9;text-align:right;font-weight:700;color:#0f172a;white-space:nowrap;">${s['vol']:,} <span style="color:#64748b;font-weight:500;">({s['prop']})</span></td>
+          <td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;text-align:center;font-weight:600;color:#334155;">{_fmt_price(s['price'])}</td>
+          <td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;text-align:center;">{idx_badge}</td>
+          <td style="padding:7px 8px;border-bottom:1px solid #f1f5f9;text-align:right;color:{pnl_c};font-weight:700;white-space:nowrap;">{pnl_txt}</td>
+          <td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;text-align:center;color:#475569;">{kelly_txt}</td>
         </tr>""")
 
     extra_blocks = []
@@ -298,44 +301,64 @@ def build_bfindex_html(bfi: dict | None) -> str:
         ov_pnl = f"{ov['pnl']:+.1f}" if ov.get("pnl") is not None else "-"
         un_pnl = f"{un['pnl']:+.1f}" if un.get("pnl") is not None else "-"
         extra_blocks.append(
-            f"<div style='padding:5px 8px;background:#fffbeb;border-top:1px solid #fed7aa;font-size:11.5px;color:#78350f;line-height:1.65;'>"
-            f"<strong>⚽ 必发大小({ou['line']})</strong> (总${ou['total_vol']:,})："
-            f"<span style='color:#15803d;font-weight:700;'>大球 {ov['prop']}</span>(${ov['vol']:,}@{_fmt_price(ov['price'])} 指数{ov.get('index','-')} 盈亏{ov_pnl}) &nbsp;|&nbsp; "
-            f"<span style='color:#1d4ed8;font-weight:700;'>小球 {un['prop']}</span>(${un['vol']:,}@{_fmt_price(un['price'])} 指数{un.get('index','-')} 盈亏{un_pnl})"
+            f"<div style='padding:8px 12px;background:#fffbeb;border-top:1px solid #fed7aa;font-size:12.5px;color:#78350f;line-height:1.75;'>"
+            f"<strong style='color:#9a3412;'>⚽ 必发大小({ou['line']})</strong> <span style='color:#92400e;'>(总成交 ${ou['total_vol']:,})</span><br/>"
+            f"<span style='display:inline-block;background:#dcfce7;color:#15803d;font-weight:700;padding:1px 6px;border-radius:4px;margin-right:4px;'>大球 {ov['prop']}</span>"
+            f"<strong>${ov['vol']:,}</strong> @{_fmt_price(ov['price'])} · 指数 <strong>{ov.get('index','-')}</strong> · 盈亏 <strong>{ov_pnl}</strong>"
+            f"&nbsp;&nbsp;|&nbsp;&nbsp;"
+            f"<span style='display:inline-block;background:#dbeafe;color:#1d4ed8;font-weight:700;padding:1px 6px;border-radius:4px;margin-right:4px;'>小球 {un['prop']}</span>"
+            f"<strong>${un['vol']:,}</strong> @{_fmt_price(un['price'])} · 指数 <strong>{un.get('index','-')}</strong> · 盈亏 <strong>{un_pnl}</strong>"
             f"</div>"
         )
 
     ah_top = bfi.get("ah_top") or []
     if ah_top:
-        ah_lines = []
+        ah_rows = []
         for p in ah_top:
             h, a = p["home"], p["away"]
-            ah_lines.append(
-                f"<div>• <strong>{h['name']}</strong> ${h['vol']:,}({h['prop']}@{_fmt_price(h['price'])} 买${h['bid_vol']:,}/卖${h['ask_vol']:,}) &nbsp;vs&nbsp; "
-                f"<strong>{a['name']}</strong> ${a['vol']:,}({a['prop']}@{_fmt_price(a['price'])} 买${a['bid_vol']:,}/卖${a['ask_vol']:,})</div>"
+            h_hi = "background:#fef3c7;" if h["pct"] >= 65 else ""
+            a_hi = "background:#fef3c7;" if a["pct"] >= 65 else ""
+            ah_rows.append(
+                f"<tr>"
+                f"<td style='padding:6px 8px;border-bottom:1px solid #fde68a;{h_hi}'>"
+                f"<strong style='color:#0f172a;'>{h['name']}</strong> "
+                f"<span style='color:#c2410c;font-weight:700;'>{h['prop']}</span> "
+                f"<span style='color:#334155;'>${h['vol']:,} @{_fmt_price(h['price'])}</span> "
+                f"<span style='color:#64748b;font-size:11.5px;'>(买${h['bid_vol']:,}/卖${h['ask_vol']:,})</span>"
+                f"</td>"
+                f"<td style='padding:6px 8px;border-bottom:1px solid #fde68a;{a_hi}'>"
+                f"<strong style='color:#0f172a;'>{a['name']}</strong> "
+                f"<span style='color:#0369a1;font-weight:700;'>{a['prop']}</span> "
+                f"<span style='color:#334155;'>${a['vol']:,} @{_fmt_price(a['price'])}</span> "
+                f"<span style='color:#64748b;font-size:11.5px;'>(买${a['bid_vol']:,}/卖${a['ask_vol']:,})</span>"
+                f"</td>"
+                f"</tr>"
             )
         ratio_txt = f" · 亚指占标盘 {bfi['ah_ratio']}" if bfi.get("ah_ratio") else ""
         extra_blocks.append(
-            f"<div style='padding:5px 8px;background:#fff7ed;border-top:1px solid #fed7aa;font-size:11.5px;color:#7c2d12;line-height:1.65;'>"
-            f"<strong>⚖️ 必发核心亚盘 Top{len(ah_top)}{ratio_txt}：</strong>{''.join(ah_lines)}</div>"
+            f"<div style='padding:8px 12px;background:#fff7ed;border-top:1px solid #fed7aa;font-size:12.5px;color:#7c2d12;'>"
+            f"<div style='font-weight:700;color:#9a3412;margin-bottom:5px;'>⚖️ 必发核心亚盘 Top{len(ah_top)}{ratio_txt}</div>"
+            f"<table style='width:100%;border-collapse:collapse;font-size:12px;background:#ffffff;border:1px solid #fde68a;border-radius:6px;'>{''.join(ah_rows)}</table>"
+            f"</div>"
         )
 
     ranks_txt = f" · 排名 {bfi['ranks']}" if bfi.get("ranks") else ""
     return f"""
-    <div style="border:1px solid #fed7aa;border-radius:8px;overflow:hidden;margin:8px 0;font-size:12px;">
-      <div style="background:#fff7ed;padding:5px 10px;font-weight:700;color:#9a3412;border-bottom:1px solid #fed7aa;">
-        🏦 BFindex 必发深度指数（标盘 × 大小球 × 亚盘） <span style="font-weight:400;color:#c2410c;">(标盘总成交：${bfi['total_vol']:,}{ranks_txt})</span>
+    <div style="border:1px solid #fdba74;border-radius:10px;overflow:hidden;margin:12px 0;font-size:13px;">
+      <div style="background:#ffedd5;padding:8px 12px;font-weight:700;color:#9a3412;border-bottom:1px solid #fdba74;font-size:13px;">
+        🏦 BFindex 必发深度指数（标盘 × 大小球 × 亚盘）
+        <span style="font-weight:500;color:#c2410c;font-size:12px;margin-left:6px;">标盘总成交 ${bfi['total_vol']:,}{ranks_txt}</span>
       </div>
-      <table style="width:100%;border-collapse:collapse;font-size:11.5px;background:#ffffff;">
-        <tr style="background:#fffbeb;color:#78350f;font-size:11px;">
-          <th style="padding:4px 6px;text-align:left;border-bottom:1px solid #fde68a;">方向</th>
-          <th style="padding:4px 5px;text-align:right;border-bottom:1px solid #fde68a;">买挂@价</th>
-          <th style="padding:4px 5px;text-align:right;border-bottom:1px solid #fde68a;">卖挂@价</th>
-          <th style="padding:4px 6px;text-align:right;border-bottom:1px solid #fde68a;">成交量(占比)</th>
-          <th style="padding:4px 5px;text-align:center;border-bottom:1px solid #fde68a;">成交价</th>
-          <th style="padding:4px 5px;text-align:center;border-bottom:1px solid #fde68a;">必发指数</th>
-          <th style="padding:4px 6px;text-align:right;border-bottom:1px solid #fde68a;">庄家盈亏</th>
-          <th style="padding:4px 5px;text-align:center;border-bottom:1px solid #fde68a;">凯利</th>
+      <table style="width:100%;border-collapse:collapse;font-size:12.5px;background:#ffffff;">
+        <tr style="background:#fffbeb;color:#92400e;font-size:12px;">
+          <th style="padding:7px 8px;text-align:left;border-bottom:1px solid #fde68a;">方向</th>
+          <th style="padding:7px 6px;text-align:right;border-bottom:1px solid #fde68a;">买挂@价</th>
+          <th style="padding:7px 6px;text-align:right;border-bottom:1px solid #fde68a;">卖挂@价</th>
+          <th style="padding:7px 8px;text-align:right;border-bottom:1px solid #fde68a;">成交量(占比)</th>
+          <th style="padding:7px 6px;text-align:center;border-bottom:1px solid #fde68a;">成交价</th>
+          <th style="padding:7px 6px;text-align:center;border-bottom:1px solid #fde68a;">指数</th>
+          <th style="padding:7px 8px;text-align:right;border-bottom:1px solid #fde68a;">庄家盈亏</th>
+          <th style="padding:7px 6px;text-align:center;border-bottom:1px solid #fde68a;">凯利</th>
         </tr>
         {''.join(rows)}
       </table>
