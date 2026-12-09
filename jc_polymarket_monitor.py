@@ -1433,10 +1433,7 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
     if not html:
         return [], target_wk, biz_date, f"500彩票网主页面请求失败：{err}", session
 
-    time.sleep(1.0)
-    jqs_map = fetch_500_jqs(session)
-    time.sleep(1.0)
-    bf_map = fetch_500_bf(session)
+    jqs_map, bf_map = {}, {}
 
     today_matches = []
     for m in re.finditer(r'<tr[^>]*data-homesxname="([^"]+)"[^>]*>(.*?)</tr>', html, re.S):
@@ -2376,6 +2373,17 @@ def main():
     if bfindex_note:
         print(f"[BFindex] {bfindex_note}")
     jc_rate_map, jc_rate_note = fetch_sporttery_support_rates() if jc_matches else ({}, "未拉取")
+    # 优先使用体彩官方总进球/比分赔率，仅当官方缺失时才兜底抓取 500 网子页面，减少请求耗时
+    if jc_matches:
+        missing_jqs = any(not (jc_rate_map.get(m["match_num"]) or {}).get("ttg") for m in jc_matches)
+        missing_bf = any(not (jc_rate_map.get(m["match_num"]) or {}).get("crs") for m in jc_matches)
+        jqs_fb = fetch_500_jqs(session_500) if missing_jqs else {}
+        bf_fb = fetch_500_bf(session_500) if missing_bf else {}
+        for m in jc_matches:
+            if not m["jqs"] and jqs_fb.get(m["key"]):
+                m["jqs"] = jqs_fb[m["key"]]
+            if not m["bf"] and bf_fb.get(m["key"]):
+                m["bf"] = bf_fb[m["key"]]
 
     nowscore_rows, ns_note = [], "未拉取"
     if jc_matches:
@@ -2687,10 +2695,6 @@ def main():
             badges.append('<span style="background:#dbeafe;color:#1d4ed8;font-weight:700;font-size:11.5px;padding:2px 8px;border-radius:12px;margin-right:5px;">PM</span>')
 
         quick_links = ""
-        if jc.get("fid"):
-            fid = jc["fid"]
-            btn_s = "display:inline-block;text-decoration:none;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:5px;margin-right:5px;"
-            quick_links = f"<span style='margin-left:4px;'><a href='https://odds.500.com/fenxi/touzhu-{fid}.shtml' target='_blank' style='{btn_s}background:#ffedd5;color:#c2410c;border:1px solid #fdba74;'>📊 500必发</a><a href='https://odds.500.com/fenxi/ouzhi-{fid}.shtml' target='_blank' style='{btn_s}background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;'>📈 500欧赔</a><a href='https://odds.500.com/fenxi/yazhi-{fid}.shtml' target='_blank' style='{btn_s}background:#f3e8ff;color:#7e22ce;border:1px solid #d8b4fe;'>⚖️ 500亚指</a></span>"
 
         pm_html = ""
         if pm:
