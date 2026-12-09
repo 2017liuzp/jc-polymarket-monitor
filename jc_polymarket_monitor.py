@@ -2463,10 +2463,19 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             + f"单场研判：{json.dumps(verdict_map, ensure_ascii=False)}\n"
             + f"原始数据：{json.dumps(elig_brief, ensure_ascii=False)}"
         )
-        res_s, mode_s, _ = _run_llm(p_strat, models, deadline)
-        if res_s and isinstance(res_s.get("_strategies"), dict):
-            merged["_strategies"] = res_s["_strategies"]
-            used_mode = mode_s or used_mode
+        strat_deadline = max(deadline, time.monotonic() + 90.0)
+        res_s, mode_s, err_s = _run_llm(p_strat, cur_models, strat_deadline)
+        if isinstance(res_s, dict):
+            if isinstance(res_s.get("_strategies"), dict):
+                merged["_strategies"] = res_s["_strategies"]
+                used_mode = mode_s or used_mode
+            elif any(k in res_s for k in ("稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0", "风险避坑")):
+                merged["_strategies"] = res_s
+                used_mode = mode_s or used_mode
+            else:
+                print(f"[策略终审异常] 未识别到 _strategies 键，实际键={list(res_s.keys())[:8]}")
+        elif err_s:
+            print(f"[策略终审失败] {err_s}")
     return merged, used_mode or "智能体分批深度研判"
 
 
