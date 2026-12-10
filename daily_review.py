@@ -23,6 +23,9 @@ SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.deepseek.com/v1").strip().rstrip("/")
+LLM_MODEL = os.getenv("LLM_MODEL", "").strip()
 PROXY_500_URL = os.getenv("PROXY_500_URL", "").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
@@ -553,8 +556,8 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
             lines.append(f"• 当前回报率最高标签为 <strong>{top[0]}</strong>（ROI {top[2]:+.1f}%），表现最弱为 <strong>{bot[0]}</strong>（ROI {bot[2]:+.1f}%）。")
         return "<br/>".join(lines) or "样本积累中，待更多完赛数据后生成深度诊断。"
 
-    if not GEMINI_API_KEY:
-        return fallback_text(), "内置量化规则（未配置 GEMINI_API_KEY）"
+    if not GEMINI_API_KEY and not (LLM_API_KEY and LLM_MODEL):
+        return fallback_text(), "内置量化规则（未配置 AI 密钥）"
 
     recent = newly_settled if newly_settled else all_settled[-6:]
     recent_brief = [
@@ -588,7 +591,27 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
         f"数据：{json.dumps({'overall': overall, 'recent': recent_brief, 'tags': tag_brief, 'odds_buckets': odds_stats}, ensure_ascii=False)}"
     )
 
-    for model_name in discover_best_gemini_models():
+    if LLM_API_KEY and LLM_MODEL:
+        try:
+            body: dict = {"model": LLM_MODEL, "messages": [{"role": "user", "content": prompt}]}
+            if "reasoner" not in LLM_MODEL.lower():
+                body["temperature"] = 0.25
+            resp = requests.post(
+                f"{LLM_BASE_URL}/chat/completions",
+                headers={"Authorization": f"Bearer {LLM_API_KEY}", "Content-Type": "application/json"},
+                json=body,
+                timeout=(10, 90),
+            )
+            if resp.status_code == 200:
+                raw_txt = ((((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
+                if raw_txt:
+                    text = raw_txt.replace("\n", "<br/>")
+                    text = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", text)
+                    return text, f"{LLM_MODEL} 深度复盘"
+        except Exception as e:
+            print(f"[LLM复盘] {LLM_MODEL} 异常: {type(e).__name__}: {e}")
+
+    for model_name in (discover_best_gemini_models() if GEMINI_API_KEY else []):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
         try:
             resp = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=(10, 45))

@@ -2198,30 +2198,39 @@ def _call_openai_compat_json(prompt: str) -> tuple[dict | None, str, str]:
     """可选外部高阶推理模型接口（兼容 OpenAI/DeepSeek/OpenRouter，配置 LLM_API_KEY + LLM_MODEL 时自动启用）"""
     if not LLM_API_KEY or not LLM_MODEL:
         return None, "", ""
-    url = f"{LLM_BASE_URL}/chat/completions"
+    base = LLM_BASE_URL.rstrip("/")
+    url = f"{base}/chat/completions"
     headers = {"Authorization": f"Bearer {LLM_API_KEY}", "Content-Type": "application/json"}
-    try:
-        resp = requests.post(
-            url,
-            headers=headers,
-            json={
-                "model": LLM_MODEL,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.25,
-                "response_format": {"type": "json_object"},
-            },
-            timeout=(10, 150),
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            raw_txt = ((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
-            parsed = _parse_ai_json_dict(raw_txt)
-            if isinstance(parsed, dict):
-                return parsed, f"{LLM_MODEL} 高阶推理研判", ""
-            return None, "", f"{LLM_MODEL} 返回非dict JSON"
-        return None, "", f"{LLM_MODEL} HTTP {resp.status_code}"
-    except Exception as e:
-        return None, "", f"{LLM_MODEL} {type(e).__name__}"
+    is_reasoner = "reasoner" in LLM_MODEL.lower() or "r1" in LLM_MODEL.lower()
+
+    payload_variants = []
+    p1: dict = {"model": LLM_MODEL, "messages": [{"role": "user", "content": prompt}]}
+    if not is_reasoner:
+        p1["temperature"] = 0.25
+        p1["response_format"] = {"type": "json_object"}
+    payload_variants.append(p1)
+    if "response_format" in p1:
+        payload_variants.append({"model": LLM_MODEL, "messages": [{"role": "user", "content": prompt}], "temperature": 0.25})
+
+    last_err = ""
+    for body in payload_variants:
+        try:
+            resp = requests.post(url, headers=headers, json=body, timeout=(10, 180))
+            if resp.status_code == 200:
+                data = resp.json()
+                raw_txt = ((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
+                parsed = _parse_ai_json_dict(raw_txt)
+                if isinstance(parsed, dict):
+                    return parsed, f"{LLM_MODEL} 高阶推理研判", ""
+                last_err = f"{LLM_MODEL} 返回非dict JSON"
+                continue
+            last_err = f"{LLM_MODEL} HTTP {resp.status_code}"
+            if resp.status_code == 400 and len(payload_variants) > 1:
+                continue
+            return None, "", last_err
+        except Exception as e:
+            last_err = f"{LLM_MODEL} {type(e).__name__}"
+    return None, "", last_err
 
 
 def _call_gemini_json(prompt: str, models: list[str], deadline: float) -> tuple[dict | None, str, str]:
