@@ -12,6 +12,11 @@ from email.mime.text import MIMEText
 import requests
 from gsheets_manager import settle_sheet_strategies
 from urllib.parse import quote
+try:
+    from modeling.evaluator import evaluate_settled_records, build_evaluation_html
+except Exception:
+    evaluate_settled_records = lambda *a, **kw: {}
+    build_evaluation_html = lambda *a, **kw: ""
 
 # ================= 基础配置 =================
 SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
@@ -761,6 +766,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
           <div style="font-weight:700;color:#92400e;margin-bottom:4px;">🤖 量化复盘诊断</div>
           {ai_html}
         </div>
+        {build_evaluation_html(evaluate_settled_records(all_settled))}
 
         <h3 style="margin:14px 0 6px;color:#1e3a8a;font-size:14px;">{sec1_title}</h3>
         {detail_html}

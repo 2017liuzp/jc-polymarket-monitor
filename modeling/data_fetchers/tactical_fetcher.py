@@ -1,0 +1,456 @@
+"""Free high-information-density tactical data fetchers (Understat + FotMob) with SQLite caching."""
+
+from __future__ import annotations
+
+import codecs
+import json
+import re
+from datetime import datetime, timezone
+from typing import Any
+
+import requests
+
+from modeling.cache import ModelingCache
+from modeling.entity_mapper import (
+    LeagueInfo,
+    match_team_in_candidates,
+    normalize_en_key,
+    resolve_league,
+)
+
+HEADERS_BROWSER = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/126.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+
+def infer_european_season(now: datetime | None = None) -> int:
+    """Return the starting year of the current European football season (e.g. 2025 for 2025/26)."""
+    dt = now or datetime.now(timezone.utc)
+    return dt.year if dt.month >= 8 else dt.year - 1
+
+
+def _extract_understat_json(html_text: str, var_name: str) -> Any | None:
+    pattern = rf"var\s+{re.escape(var_name)}\s*=\s*JSON\.parse\('([^']+)'\)"
+    m = re.search(pattern, html_text)
+    if not m:
+        return None
+    raw_escaped = m.group(1)
+    decoded = codecs.decode(raw_escaped, "unicode_escape")
+    return json.loads(decoded)
+
+
+def _safe_float(v: Any, default: float | None = None) -> float | None:
+    try:
+        if v is None or v == "":
+            return default
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _calc_ppda(ppda_obj: dict[str, Any] | None) -> float | None:
+    if not isinstance(ppda_obj, dict):
+        return None
+    att = _safe_float(ppda_obj.get("att"))
+    dfn = _safe_float(ppda_obj.get("def"))
+    if att is None or dfn is None or dfn <= 0:
+        return None
+    return att / dfn
+
+
+def _aggregate_understat_team_history(
+    team_name: str,
+    history: list[dict[str, Any]],
+    league_code: str,
+    season: int,
+    recent_n: int = 10,
+) -> dict[str, Any]:
+    """Compute per-match tactical metrics (full season + recent form) from Understat team history."""
+    n = len(history)
+    if n == 0:
+        return {
+            "source": "understat",
+            "league_code": league_code,
+            "season": str(season),
+            "team_key": normalize_en_key(team_name),
+            "team_name": team_name,
+            "matches_played": 0,
+        }
+
+    def _agg(slice_rows: list[dict[str, Any]]) -> dict[str, float | None]:
+        k = len(slice_rows)
+        if k == 0:
+            return {}
+        npxg_f = sum(_safe_float(x.get("npxG"), 0.0) or 0.0 for x in slice_rows) / k
+        npxg_a = sum(_safe_float(x.get("npxGA"), 0.0) or 0.0 for x in slice_rows) / k
+        xg_f = sum(_safe_float(x.get("xG"), 0.0) or 0.0 for x in slice_rows) / k
+        xg_a = sum(_safe_float(x.get("xGA"), 0.0) or 0.0 for x in slice_rows) / k
+        g_f = sum(_safe_float(x.get("scored"), 0.0) or 0.0 for x in slice_rows) / k
+        g_a = sum(_safe_float(x.get("missed"), 0.0) or 0.0 for x in slice_rows) / k
+
+        ppda_vals = [v for v in (_calc_ppda(x.get("ppda")) for x in slice_rows) if v is not None]
+        ppda_alw_vals = [
+            v for v in (_calc_ppda(x.get("ppda_allowed")) for x in slice_rows) if v is not None
+        ]
+        deep_f = sum(_safe_float(x.get("deep"), 0.0) or 0.0 for x in slice_rows)
+        deep_a = sum(_safe_float(x.get("deep_allowed"), 0.0) or 0.0 for x in slice_rows)
+        field_tilt = (deep_f / (deep_f + deep_a)) if (deep_f + deep_a) > 0 else None
+
+        return {
+            "npxg_for": round(npxg_f, 4),
+            "npxg_against": round(npxg_a, 4),
+            "xg_for": round(xg_f, 4),
+            "xg_against": round(xg_a, 4),
+            "goals_for": round(g_f, 4),
+            "goals_against": round(g_a, 4),
+            "ppda": round(sum(ppda_vals) / len(ppda_vals), 3) if ppda_vals else None,
+            "ppda_allowed": (
+                round(sum(ppda_alw_vals) / len(ppda_alw_vals), 3) if ppda_alw_vals else None
+            ),
+            "field_tilt": round(field_tilt, 4) if field_tilt is not None else None,
+            "finishing_luck": round(g_f - npxg_f, 4),
+            "gk_luck": round(npxg_a - g_a, 4),
+        }
+
+    season_agg = _agg(history)
+    recent_agg = _agg(history[-recent_n:])
+
+    return {
+        "source": "understat",
+        "league_code": league_code,
+        "season": str(season),
+        "team_key": normalize_en_key(team_name),
+        "team_name": team_name,
+        "matches_played": n,
+        "npxg_for": season_agg.get("npxg_for"),
+        "npxg_against": season_agg.get("npxg_against"),
+        "xg_for": season_agg.get("xg_for"),
+        "xg_against": season_agg.get("xg_against"),
+        "goals_for": season_agg.get("goals_for"),
+        "goals_against": season_agg.get("goals_against"),
+        "psxg_against": None,
+        "ppda": season_agg.get("ppda"),
+        "ppda_allowed": season_agg.get("ppda_allowed"),
+        "field_tilt": season_agg.get("field_tilt"),
+        "finishing_luck": season_agg.get("finishing_luck"),
+        "gk_luck": season_agg.get("gk_luck"),
+        "raw": {
+            "recent_n": min(n, recent_n),
+            "recent": recent_agg,
+        },
+    }
+
+
+def fetch_understat_league(
+    league_info: LeagueInfo,
+    season: int | None = None,
+    cache: ModelingCache | None = None,
+    timeout: int = 15,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """
+    Fetch team tactical metrics and match-level xG history from Understat for a Top-5 league.
+    Returns (team_stats_rows, match_history_rows).
+    """
+    if not league_info.understat_slug:
+        return [], []
+
+    target_season = season or infer_european_season()
+    # Try target_season first, then fallback to target_season - 1 (e.g. during summer or system clock offset)
+    html_text = None
+    used_season = target_season
+    for cand_season in (target_season, target_season - 1):
+        url = f"https://understat.com/league/{league_info.understat_slug}/{cand_season}"
+        try:
+            resp = requests.get(url, headers=HEADERS_BROWSER, timeout=timeout)
+            if resp.status_code == 200 and "teamsData" in resp.text:
+                html_text = resp.text
+                used_season = cand_season
+                break
+        except requests.RequestException:
+            continue
+
+    if not html_text:
+        return [], []
+
+    teams_data = _extract_understat_json(html_text, "teamsData") or {}
+    dates_data = _extract_understat_json(html_text, "datesData") or []
+
+    team_rows: list[dict[str, Any]] = []
+    for _tid, t_obj in teams_data.items():
+        title = t_obj.get("title") or ""
+        history = t_obj.get("history") or []
+        if not title:
+            continue
+        team_rows.append(
+            _aggregate_understat_team_history(
+                team_name=title,
+                history=history,
+                league_code=league_info.code,
+                season=used_season,
+            )
+        )
+
+    match_rows: list[dict[str, Any]] = []
+    for m in dates_data:
+        if not m.get("isResult"):
+            continue
+        h_name = (m.get("h") or {}).get("title") or ""
+        a_name = (m.get("a") or {}).get("title") or ""
+        if not h_name or not a_name:
+            continue
+        goals = m.get("goals") or {}
+        xg = m.get("xG") or {}
+        match_rows.append(
+            {
+                "source": "understat",
+                "league_code": league_info.code,
+                "season": str(used_season),
+                "match_id": str(m.get("id") or f"{m.get('datetime')}_{h_name}_{a_name}"),
+                "match_date": str(m.get("datetime") or "")[:10],
+                "home_team": h_name,
+                "away_team": a_name,
+                "home_key": normalize_en_key(h_name),
+                "away_key": normalize_en_key(a_name),
+                "home_goals": int(goals["h"]) if goals.get("h") is not None else None,
+                "away_goals": int(goals["a"]) if goals.get("a") is not None else None,
+                "home_xg": _safe_float(xg.get("h")),
+                "away_xg": _safe_float(xg.get("a")),
+                "home_npxg": None,
+                "away_npxg": None,
+                "home_ppda": None,
+                "away_ppda": None,
+            }
+        )
+
+    if cache is not None:
+        if team_rows:
+            cache.upsert_team_stats(team_rows)
+        if match_rows:
+            cache.upsert_match_history(match_rows)
+
+    return team_rows, match_rows
+
+
+def fetch_fotmob_league(
+    league_info: LeagueInfo,
+    cache: ModelingCache | None = None,
+    timeout: int = 15,
+) -> list[dict[str, Any]]:
+    """
+    Fetch team standings and xG table (when available) from FotMob public JSON API.
+    Acts as primary source for secondary leagues (Championship, Eredivisie, J1, etc.)
+    and fallback for Top-5 leagues.
+    """
+    if not league_info.fotmob_id:
+        return []
+
+    url = f"https://www.fotmob.com/api/leagues?id={league_info.fotmob_id}"
+    try:
+        resp = requests.get(url, headers=HEADERS_BROWSER, timeout=timeout)
+        if resp.status_code != 200:
+            return []
+        data = resp.json()
+    except (requests.RequestException, ValueError):
+        return []
+
+    season_str = str((data.get("details") or {}).get("selectedSeason") or infer_european_season())
+    table_blocks = data.get("table") or []
+    all_rows = []
+    xg_map: dict[str, dict[str, float | None]] = {}
+
+    for block in table_blocks:
+        t_data = (block.get("data") or {}).get("table") or {}
+        if isinstance(t_data.get("all"), list) and not all_rows:
+            all_rows = t_data["all"]
+        if isinstance(t_data.get("xg"), list):
+            for x in t_data["xg"]:
+                t_name = x.get("name") or x.get("shortName") or ""
+                if t_name:
+                    xg_map[normalize_en_key(t_name)] = {
+                        "xg_for_tot": _safe_float(x.get("xg")),
+                        "xg_against_tot": _safe_float(x.get("xgConceded")),
+                    }
+
+    team_rows: list[dict[str, Any]] = []
+    for row in all_rows:
+        t_name = row.get("name") or row.get("shortName") or ""
+        played = int(row.get("played") or 0)
+        if not t_name or played <= 0:
+            continue
+        t_key = normalize_en_key(t_name)
+        scores_str = str(row.get("scoresStr") or "")
+        gf = ga = None
+        if "-" in scores_str:
+            parts = scores_str.split("-", 1)
+            gf_tot = _safe_float(parts[0])
+            ga_tot = _safe_float(parts[1])
+            if gf_tot is not None and ga_tot is not None:
+                gf = round(gf_tot / played, 4)
+                ga = round(ga_tot / played, 4)
+
+        xg_info = xg_map.get(t_key, {})
+        xg_f = round(xg_info["xg_for_tot"] / played, 4) if xg_info.get("xg_for_tot") is not None else None
+        xg_a = round(xg_info["xg_against_tot"] / played, 4) if xg_info.get("xg_against_tot") is not None else None
+
+        team_rows.append(
+            {
+                "source": "fotmob",
+                "league_code": league_info.code,
+                "season": season_str,
+                "team_key": t_key,
+                "team_name": t_name,
+                "matches_played": played,
+                "npxg_for": xg_f,  # Proxy when npxG isn't separated in FotMob summary
+                "npxg_against": xg_a,
+                "xg_for": xg_f,
+                "xg_against": xg_a,
+                "goals_for": gf,
+                "goals_against": ga,
+                "psxg_against": None,
+                "ppda": None,
+                "ppda_allowed": None,
+                "field_tilt": None,
+                "finishing_luck": round(gf - xg_f, 4) if (gf is not None and xg_f is not None) else None,
+                "gk_luck": round(xg_a - ga, 4) if (ga is not None and xg_a is not None) else None,
+                "raw": {"pts": row.get("pts"), "idx": row.get("idx")},
+            }
+        )
+
+    if cache is not None and team_rows:
+        cache.upsert_team_stats(team_rows)
+    return team_rows
+
+
+def get_league_tactical_stats(
+    league_name: str,
+    cache: ModelingCache | None = None,
+    max_age_seconds: float = 43200.0,
+    force_refresh: bool = False,
+) -> list[dict[str, Any]]:
+    """Load cached tactical team stats for a league, refreshing from Understat/FotMob if needed."""
+    info = resolve_league(league_name)
+    if not info:
+        return []
+
+    store = cache or ModelingCache()
+    if not force_refresh:
+        cached = store.get_league_team_stats(info.code, max_age_seconds=max_age_seconds)
+        if cached:
+            return cached
+
+    if info.understat_slug:
+        teams, _ = fetch_understat_league(info, cache=store)
+        if teams:
+            return teams
+
+    teams = fetch_fotmob_league(info, cache=store)
+    if teams:
+        return teams
+
+    # Stale cache fallback if network is unavailable
+    return store.get_league_team_stats(info.code, max_age_seconds=0.0)
+
+
+def get_match_tactical_profile(
+    league_name: str,
+    home_name: str,
+    away_name: str,
+    cache: ModelingCache | None = None,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """
+    Build a high-information-density tactical matchup profile for a single fixture.
+    Gracefully degrades if the league or one of the teams is unavailable.
+    """
+    info = resolve_league(league_name)
+    if not info:
+        return {"available": False, "reason": f"Unsupported league: {league_name}"}
+
+    rows = get_league_tactical_stats(league_name, cache=cache, force_refresh=force_refresh)
+    if not rows:
+        return {"available": False, "league_code": info.code, "reason": "No tactical stats available"}
+
+    by_name = {r["team_name"]: r for r in rows}
+    h_match = match_team_in_candidates(home_name, by_name.keys())
+    a_match = match_team_in_candidates(away_name, by_name.keys())
+    if not h_match or not a_match:
+        return {
+            "available": False,
+            "league_code": info.code,
+            "home_matched": h_match,
+            "away_matched": a_match,
+            "reason": "Team entity match incomplete",
+        }
+
+    h = by_name[h_match]
+    a = by_name[a_match]
+
+    h_npxg_net = (
+        round((h["npxg_for"] or 0.0) - (h["npxg_against"] or 0.0), 4)
+        if h.get("npxg_for") is not None and h.get("npxg_against") is not None
+        else None
+    )
+    a_npxg_net = (
+        round((a["npxg_for"] or 0.0) - (a["npxg_against"] or 0.0), 4)
+        if a.get("npxg_for") is not None and a.get("npxg_against") is not None
+        else None
+    )
+    npxg_net_diff = (
+        round(h_npxg_net - a_npxg_net, 4)
+        if h_npxg_net is not None and a_npxg_net is not None
+        else None
+    )
+
+    # Regression flags: positive luck > +0.35 goals/match indicates unsustainably hot finishing or GK
+    h_overperf = (h.get("finishing_luck") or 0.0) + (h.get("gk_luck") or 0.0)
+    a_overperf = (a.get("finishing_luck") or 0.0) + (a.get("gk_luck") or 0.0)
+
+    return {
+        "available": True,
+        "source": h.get("source"),
+        "league_code": info.code,
+        "tier": info.tier,
+        "home": {
+            "matched_name": h_match,
+            "matches_played": h.get("matches_played"),
+            "npxg_for": h.get("npxg_for"),
+            "npxg_against": h.get("npxg_against"),
+            "npxg_net": h_npxg_net,
+            "ppda": h.get("ppda"),
+            "field_tilt": h.get("field_tilt"),
+            "finishing_luck": h.get("finishing_luck"),
+            "gk_luck": h.get("gk_luck"),
+            "regression_risk": round(h_overperf, 4),
+        },
+        "away": {
+            "matched_name": a_match,
+            "matches_played": a.get("matches_played"),
+            "npxg_for": a.get("npxg_for"),
+            "npxg_against": a.get("npxg_against"),
+            "npxg_net": a_npxg_net,
+            "ppda": a.get("ppda"),
+            "field_tilt": a.get("field_tilt"),
+            "finishing_luck": a.get("finishing_luck"),
+            "gk_luck": a.get("gk_luck"),
+            "regression_risk": round(a_overperf, 4),
+        },
+        "matchup": {
+            "npxg_net_diff": npxg_net_diff,
+            "ppda_diff": (
+                round(h["ppda"] - a["ppda"], 3)
+                if h.get("ppda") is not None and a.get("ppda") is not None
+                else None
+            ),
+            "expected_tempo": (
+                "high"
+                if (h.get("ppda") is not None and a.get("ppda") is not None and (h["ppda"] + a["ppda"]) / 2 < 10.5)
+                else "normal"
+            ),
+        },
+    }

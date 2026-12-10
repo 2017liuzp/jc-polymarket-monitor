@@ -1,0 +1,176 @@
+"""Adapter connecting the modeling package to jc_polymarket_monitor.py with zero-crash isolation."""
+
+from __future__ import annotations
+
+import html as html_lib
+from typing import Any
+
+from modeling.cache import ModelingCache
+from modeling.signal_engine import MatchInput, analyze_match, format_brief_for_ai
+
+
+def _parse_odds_triple(raw: Any) -> tuple[float, float, float] | None:
+    if isinstance(raw, (list, tuple)) and len(raw) >= 3:
+        try:
+            vals = (float(raw[0]), float(raw[1]), float(raw[2]))
+            if all(v > 1.0 for v in vals):
+                return vals
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _extract_pm_signals(pm_data: dict[str, Any] | None, home_name: str, away_name: str) -> tuple[dict[str, float] | None, float | None, float]:
+    if not isinstance(pm_data, dict):
+        return None, None, 0.0
+    vol = float(pm_data.get("total_vol") or 0.0)
+    m1x2 = pm_data.get("1x2") or {}
+    if not m1x2:
+        return None, None, vol
+
+    # Identify top-probability PM outcome for OBI & favorite alignment
+    top_k = max(m1x2, key=lambda k: float((m1x2[k] or {}).get("prob") or 0.0))
+    top_obj = m1x2.get(top_k) or {}
+    pm_fav_obi = top_obj.get("obi")
+    try:
+        pm_fav_obi = float(pm_fav_obi) if pm_fav_obi is not None else None
+    except (TypeError, ValueError):
+        pm_fav_obi = None
+
+    pm_probs: dict[str, float] = {}
+    for k, obj in m1x2.items():
+        if not isinstance(obj, dict) or obj.get("prob") is None:
+            continue
+        p = float(obj["prob"]) / 100.0
+        kl = str(k).lower()
+        if "draw" in kl or "tie" in kl or "平" in kl:
+            pm_probs["draw"] = p
+        elif k == top_k and "home" not in pm_probs:
+            # Map non-draw entries conservatively only when clearly labeled
+            pass
+    return (pm_probs or None), pm_fav_obi, vol
+
+
+def _extract_bf_hot_index(jc: dict[str, Any]) -> float | None:
+    bf500 = jc.get("bf500") or {}
+    sides = bf500.get("sides") or []
+    hots = []
+    for s in sides:
+        try:
+            h = float(s.get("hot"))
+            hots.append(h)
+        except (TypeError, ValueError):
+            continue
+    return max(hots) if hots else None
+
+
+def run_prematch_quant(
+    jc: dict[str, Any],
+    pm_data: dict[str, Any] | None = None,
+    cache: ModelingCache | None = None,
+    enable_network: bool = True,
+) -> dict[str, Any] | None:
+    """Safely run pre-match quantitative modeling for a single monitor item."""
+    try:
+        euro_odds = _parse_odds_triple(jc.get("euro_pin")) or _parse_odds_triple(jc.get("euro"))
+        jc_odds = _parse_odds_triple(jc.get("had"))
+        asian_str = str(jc.get("asian") or jc.get("ns_asian") or "").strip() or None
+        pm_probs, pm_fav_obi, pm_vol = _extract_pm_signals(pm_data, jc.get("home", ""), jc.get("away", ""))
+        bf_hot = _extract_bf_hot_index(jc)
+
+        inp = MatchInput(
+            league=str(jc.get("league") or ""),
+            home=str(jc.get("home") or ""),
+            away=str(jc.get("away") or ""),
+            euro_odds=euro_odds,
+            jc_odds=jc_odds,
+            asian_str=asian_str,
+            pm_probs=pm_probs,
+            pm_fav_obi=pm_fav_obi,
+            pm_vol=pm_vol,
+            bf_fav_hot_index=bf_hot,
+        )
+        return analyze_match(inp, cache=cache, enable_network=enable_network)
+    except Exception:
+        return None
+
+
+def build_quant_ai_brief(quant: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Build a compact structured dict for Gemini AI prompt injection."""
+    if not isinstance(quant, dict):
+        return None
+    probs = quant.get("probs") or {}
+    if not probs.get("blended_1x2") and not probs.get("fundamental_1x2"):
+        return None
+    return {
+        "mode": quant.get("model_mode"),
+        "blended_1x2": probs.get("blended_1x2"),
+        "fundamental_1x2": probs.get("fundamental_1x2"),
+        "sharp_1x2": probs.get("sharp_1x2"),
+        "goals": quant.get("goals"),
+        "best_value_bet": quant.get("best_value_bet"),
+        "upset_alert": quant.get("upset_alert"),
+        "summary_text": format_brief_for_ai(quant),
+    }
+
+
+def build_quant_html(quant: dict[str, Any] | None) -> str:
+    """Render a compact HTML card for jc_polymarket_monitor.py email reports."""
+    if not isinstance(quant, dict):
+        return ""
+    probs = quant.get("probs") or {}
+    b = probs.get("blended_1x2")
+    if not b:
+        return ""
+
+    f = probs.get("fundamental_1x2")
+    g = quant.get("goals")
+    vb = quant.get("best_value_bet")
+    ua = quant.get("upset_alert") or {}
+
+    mode_str = html_lib.escape(str(quant.get("model_mode") or "sharp_only"))
+    lines = [
+        f"<span><strong>融合1X2</strong>：主 <b>{b['home']*100:.1f}%</b> / 平 <b>{b['draw']*100:.1f}%</b> / 客 <b>{b['away']*100:.1f}%</b></span>"
+    ]
+    if f:
+        lines.append(
+            f"<span style='color:#64748b;'>（底模：主 {f['home']*100:.1f}% / 平 {f['draw']*100:.1f}% / 客 {f['away']*100:.1f}%）</span>"
+        )
+
+    row2: list[str] = []
+    if g:
+        ou = g.get("over_under") or {}
+        row2.append(
+            f"预期进球 <b>{g['lambda_home']:.2f} - {g['lambda_away']:.2f}</b>（大{ou.get('total_line', 2.5)}球 {ou.get('over_prob', 0)*100:.1f}%）"
+        )
+        ah = g.get("asian_handicap")
+        if ah:
+            row2.append(
+                f"亚盘({ah['home_handicap']:+g}) 主赢 {ah['home_win_prob']*100:.1f}% / 客赢 {ah['away_win_prob']*100:.1f}%"
+            )
+
+    badges: list[str] = []
+    if vb:
+        badges.append(
+            f"<span style='display:inline-block;background:#dcfce7;color:#166534;padding:1px 6px;border-radius:4px;font-weight:700;margin-right:6px;'>"
+            f"💎 价值: {html_lib.escape(str(vb['market']))} {html_lib.escape(str(vb['selection']))} EV {vb['ev']*100:+.1f}% (Kelly {vb['kelly']*100:.1f}%)</span>"
+        )
+    if ua.get("score", 0) >= 30:
+        is_high = ua.get("level") == "HIGH"
+        bg, fg = ("#fee2e2", "#991b1b") if is_high else ("#fef3c7", "#92400e")
+        reasons = html_lib.escape("；".join(ua.get("reasons") or []))
+        badges.append(
+            f"<span style='display:inline-block;background:{bg};color:{fg};padding:1px 6px;border-radius:4px;font-weight:700;'>"
+            f"⚠ 冷门预警 {ua['score']}分({ua['level']}): {reasons}</span>"
+        )
+
+    row2_html = f"<div style='margin-top:3px;color:#334155;'>{' &nbsp;|&nbsp; '.join(row2)}</div>" if row2 else ""
+    badge_html = f"<div style='margin-top:4px;'>{''.join(badges)}</div>" if badges else ""
+
+    return (
+        "<div style='background:#f0f9ff;border:1px solid #bae6fd;border-left:3px solid #0284c7;"
+        "border-radius:6px;padding:7px 10px;margin-top:6px;font-size:12px;color:#0f172a;line-height:1.6;'>"
+        f"<div style='font-weight:700;color:#0369a1;margin-bottom:2px;'>📐 赛前量化底模 <span style='font-weight:400;color:#64748b;font-size:11px;'>[{mode_str}]</span></div>"
+        f"<div>{''.join(lines)}</div>"
+        f"{row2_html}{badge_html}</div>"
+    )

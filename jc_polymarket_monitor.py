@@ -14,6 +14,12 @@ import requests
 from nowscore_client import fetch_nowscore_odds_summary
 from gsheets_manager import validate_and_build_strategies, upsert_strategies_to_sheet
 from bfindex_csv_parser import load_latest_bfindex_data, build_bfindex_html, build_bfindex_ai_brief
+try:
+    from modeling.monitor_adapter import run_prematch_quant, build_quant_html, build_quant_ai_brief
+except Exception:
+    run_prematch_quant = lambda *a, **kw: None
+    build_quant_html = lambda *a, **kw: ""
+    build_quant_ai_brief = lambda *a, **kw: None
 
 
 CN_TEAM_ALIASES = {
@@ -2358,6 +2364,7 @@ def _build_match_brief(it: dict) -> dict:
         "prev_ai_verdict": it["prev"].get("ai_verdict") or None,
         "ai_history": hist_brief,
         "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_1x2": pm_1x2, "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
+        "quant_prematch_model": build_quant_ai_brief(it.get("quant")),
     }
 
 
@@ -2653,6 +2660,7 @@ def main():
         anomalies = detect_anomalies(jc, init_d, prev_d, pm_data, euro_flag)
         signal_tags = evaluate_signal_tags(jc, init_d, pm_data, euro_flag)
         bf_top = sorted(jc["bf"].items(), key=lambda x: x[1])[:5]
+        quant_data = run_prematch_quant(jc, pm_data)
 
         items.append({
             "jc": jc, "init": init_d, "prev": prev_d, "init_time": init_time, "history": hist_pts, "ai_history": ai_history,
@@ -2660,6 +2668,8 @@ def main():
             "jc_dist_html": build_jc_dist_html(jc),
             "charts_html": build_charts_html(jc, hist_pts, pm_data),
             "bf500_html": build_bfindex_html(jc.get("bfindex")) or build_betfair_500_html(jc["bf500"]),
+            "quant": quant_data,
+            "quant_html": build_quant_html(quant_data),
             "cross_data": cross_data, "anomalies": anomalies, "signal_tags": signal_tags, "bf_top": bf_top,
         })
         new_matches_snap[key] = {"init": init_d, "prev": cur_state, "init_time": init_time, "history": hist_pts, "ai_history": ai_history}
@@ -3002,6 +3012,7 @@ def main():
             {it['cross_html']}
             {it['charts_html']}
             {it['bf500_html']}
+            {it.get('quant_html', '')}
             {pm_html}
           </div>
         </div>""")

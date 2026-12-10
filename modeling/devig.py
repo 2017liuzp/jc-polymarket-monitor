@@ -1,0 +1,227 @@
+"""Exact odds devigging (Power, Shin, Multiplicative), EV, Kelly sizing, and cross-market edge calculation."""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+from typing import Sequence
+
+
+@dataclass(frozen=True)
+class DevigResult:
+    probs: tuple[float, ...]
+    overround: float
+    method: str
+
+
+def _validate_odds(odds: Sequence[float]) -> list[float]:
+    vals = [float(o) for o in odds]
+    if len(vals) < 2 or any(o <= 1.0 or not math.isfinite(o) for o in vals):
+        raise ValueError(f"Invalid decimal odds: {odds}")
+    return vals
+
+
+def devig_multiplicative(odds: Sequence[float]) -> DevigResult:
+    """Simple proportional normalization: p_i = (1/o_i) / sum(1/o_j)."""
+    vals = _validate_odds(odds)
+    raw = [1.0 / o for o in vals]
+    s = sum(raw)
+    return DevigResult(probs=tuple(p / s for p in raw), overround=s - 1.0, method="multiplicative")
+
+
+def devig_power(odds: Sequence[float], tol: float = 1e-10, max_iter: int = 100) -> DevigResult:
+    """Power devigging: find k > 0 such that sum((1/o_i)^k) = 1. Handles favorite-longshot bias well."""
+    vals = _validate_odds(odds)
+    raw = [1.0 / o for o in vals]
+    s = sum(raw)
+    if abs(s - 1.0) <= tol:
+        return DevigResult(probs=tuple(raw), overround=s - 1.0, method="power")
+
+    # If s > 1 (normal positive vig), k > 1 shrinks probabilities; if s < 1 (arb), 0 < k < 1.
+    lo, hi = (1.0, 2.0) if s > 1.0 else (0.01, 1.0)
+    if s > 1.0:
+        while sum(p ** hi for p in raw) > 1.0 and hi < 100.0:
+            hi *= 2.0
+    else:
+        while sum(p ** lo for p in raw) < 1.0 and lo > 1e-6:
+            lo /= 2.0
+
+    for _ in range(max_iter):
+        mid = 0.5 * (lo + hi)
+        val = sum(p ** mid for p in raw)
+        if abs(val - 1.0) <= tol:
+            lo = hi = mid
+            break
+        if val > 1.0:
+            lo = mid
+        else:
+            hi = mid
+
+    k = 0.5 * (lo + hi)
+    probs = [p ** k for p in raw]
+    norm = sum(probs)
+    return DevigResult(probs=tuple(p / norm for p in probs), overround=s - 1.0, method="power")
+
+
+def devig_shin(odds: Sequence[float], tol: float = 1e-10, max_iter: int = 100) -> DevigResult:
+    """Shin (1991/1993) devigging model accounting for insider trading fraction z."""
+    vals = _validate_odds(odds)
+    raw = [1.0 / o for o in vals]
+    s = sum(raw)
+    if s <= 1.0 + tol:
+        return devig_multiplicative(vals)
+
+    def _shin_probs(z: float) -> list[float]:
+        out = []
+        for q in raw:
+            disc = z * z + 4.0 * (1.0 - z) * (q * q) / s
+            p = (math.sqrt(max(disc, 0.0)) - z) / (2.0 * (1.0 - z))
+            out.append(max(p, 0.0))
+        return out
+
+    lo, hi = 0.0, 0.9999
+    for _ in range(max_iter):
+        mid = 0.5 * (lo + hi)
+        total = sum(_shin_probs(mid))
+        if abs(total - 1.0) <= tol:
+            lo = hi = mid
+            break
+        if total > 1.0:
+            lo = mid
+        else:
+            hi = mid
+
+    z = 0.5 * (lo + hi)
+    probs = _shin_probs(z)
+    norm = sum(probs)
+    return DevigResult(probs=tuple(p / norm for p in probs), overround=s - 1.0, method="shin")
+
+
+def devig_1x2(
+    home_odds: float,
+    draw_odds: float,
+    away_odds: float,
+    method: str = "shin",
+) -> dict[str, float]:
+    """Devig a 3-way 1X2 market into fair probabilities."""
+    fn = {
+        "shin": devig_shin,
+        "power": devig_power,
+        "multiplicative": devig_multiplicative,
+    }.get(method.lower(), devig_shin)
+    res = fn([home_odds, draw_odds, away_odds])
+    return {
+        "home": round(res.probs[0], 6),
+        "draw": round(res.probs[1], 6),
+        "away": round(res.probs[2], 6),
+        "overround": round(res.overround, 6),
+    }
+
+
+def devig_two_way(odds_a: float, odds_b: float, method: str = "power") -> dict[str, float]:
+    """Devig a 2-way market (Asian Handicap or Over/Under)."""
+    fn = devig_power if method.lower() == "power" else devig_multiplicative
+    res = fn([odds_a, odds_b])
+    return {
+        "side_a": round(res.probs[0], 6),
+        "side_b": round(res.probs[1], 6),
+        "overround": round(res.overround, 6),
+    }
+
+
+def parse_asian_line_str(asian_text: str) -> dict[str, float | str] | None:
+    """
+    Parse Nowscore/monitor Asian handicap summary string, e.g.:
+    '平博：主(+0.75) 1.93 | 客 2.00' or '皇冠：主(-0.5) 1.88 | 客 2.02'
+    Returns dict with company, handicap (home perspective), home_odds, away_odds, and devigged probs.
+    """
+    if not asian_text:
+        return None
+    m = re.search(
+        r"(?:(?P<company>[^：:\s]+)[：:])?\s*主\(\s*(?P<line>[+-]?\d+(?:\.\d+)?)\s*\)\s*(?P<ho>\d+(?:\.\d+)?)\s*\|\s*客\s*(?P<ao>\d+(?:\.\d+)?)",
+        str(asian_text),
+    )
+    if not m:
+        return None
+    ho = float(m.group("ho"))
+    ao = float(m.group("ao"))
+    if ho <= 1.0 or ao <= 1.0:
+        return None
+    dv = devig_two_way(ho, ao, method="power")
+    return {
+        "company": (m.group("company") or "").strip(),
+        "home_handicap": float(m.group("line")),
+        "home_odds": ho,
+        "away_odds": ao,
+        "home_fair_prob": dv["side_a"],
+        "away_fair_prob": dv["side_b"],
+        "overround": dv["overround"],
+    }
+
+
+def calc_ev(true_prob: float, decimal_odds: float) -> float:
+    """Expected value per 1 unit staked: p * odds - 1."""
+    if true_prob <= 0.0 or decimal_odds <= 1.0:
+        return -1.0
+    return true_prob * decimal_odds - 1.0
+
+
+def calc_kelly(
+    true_prob: float,
+    decimal_odds: float,
+    fraction: float = 0.25,
+    max_stake: float = 0.03,
+) -> float:
+    """Fractional Kelly stake capped at max_stake (returns 0.0 if EV <= 0)."""
+    b = decimal_odds - 1.0
+    if b <= 0.0 or true_prob <= 0.0 or true_prob >= 1.0:
+        return 0.0
+    q = 1.0 - true_prob
+    full_kelly = (b * true_prob - q) / b
+    if full_kelly <= 0.0:
+        return 0.0
+    return min(full_kelly * fraction, max_stake)
+
+
+def calc_clv(entry_odds: float, closing_fair_prob: float) -> float:
+    """Closing Line Value: (entry_odds * closing_fair_prob) - 1."""
+    if entry_odds <= 1.0 or closing_fair_prob <= 0.0:
+        return 0.0
+    return entry_odds * closing_fair_prob - 1.0
+
+
+def compare_cross_market_1x2(
+    reference_probs: dict[str, float],
+    jc_odds: tuple[float, float, float] | None = None,
+    pm_probs: dict[str, float] | None = None,
+) -> dict[str, dict[str, float]]:
+    """
+    Compare a fair reference probability distribution (model or sharp devigged)
+    against Jingcai (JC) odds and/or Polymarket implied probabilities.
+    """
+    report: dict[str, dict[str, float]] = {}
+
+    if jc_odds and all(o and o > 1.0 for o in jc_odds):
+        jc_map = {"home": jc_odds[0], "draw": jc_odds[1], "away": jc_odds[2]}
+        jc_ev = {}
+        for side, odds in jc_map.items():
+            p = reference_probs.get(side, 0.0)
+            jc_ev[f"{side}_ev"] = round(calc_ev(p, odds), 4)
+            jc_ev[f"{side}_kelly"] = round(calc_kelly(p, odds), 4)
+        report["jc"] = jc_ev
+
+    if pm_probs:
+        pm_edge = {}
+        for side in ("home", "draw", "away"):
+            p_pm = pm_probs.get(side)
+            p_ref = reference_probs.get(side)
+            if p_pm and 0.01 < p_pm < 0.99 and p_ref is not None:
+                pm_odds = 1.0 / p_pm
+                pm_edge[f"{side}_prob_gap"] = round(p_ref - p_pm, 4)
+                pm_edge[f"{side}_ev"] = round(calc_ev(p_ref, pm_odds), 4)
+                pm_edge[f"{side}_kelly"] = round(calc_kelly(p_ref, pm_odds), 4)
+        if pm_edge:
+            report["polymarket"] = pm_edge
+
+    return report
