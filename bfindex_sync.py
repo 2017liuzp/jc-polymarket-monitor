@@ -117,7 +117,8 @@ def _sync_big_trades_to_data_dir() -> list[str]:
             continue
         target = DATA_DIR / BIG_TARGET_NAMES[mkt]
         shutil.copyfile(latest_fp, target)
-        log(f"✔ 已同步大额交易 [{mkt}] {os.path.basename(latest_fp)} ({len(rows)} 笔) -> {target.relative_to(PROJECT_DIR)}")
+        mt_str = datetime.fromtimestamp(cands[0][0]).strftime("%m-%d %H:%M")
+        log(f"✔ 已同步最新大额交易 [{mkt}] {os.path.basename(latest_fp)} ({mt_str} · {len(rows)} 笔) -> {target.relative_to(PROJECT_DIR)}")
         synced_rels.append(f"bfindex_data/{BIG_TARGET_NAMES[mkt]}")
     return synced_rels
 
@@ -137,7 +138,7 @@ def wait_stable(fp: str, timeout: float = 15.0) -> bool:
     return last > 0
 
 
-def process_file(fp: str, mode: str) -> bool:
+def process_file(fp: str, mode: str, allow_big_only_push: bool = False) -> bool:
     name = os.path.basename(fp)
     if not wait_stable(fp):
         log(f"⚠ {name} 未写入完成，跳过")
@@ -147,7 +148,8 @@ def process_file(fp: str, mode: str) -> bool:
     rels_to_commit: list[str] = []
     summary_parts: list[str] = []
 
-    if name.startswith("足球_"):
+    is_main_football = name.startswith("足球_")
+    if is_main_football:
         raw = parse_bfindex_csv(fp)
         fresh = filter_fresh_matches(raw)
         if not raw:
@@ -170,7 +172,7 @@ def process_file(fp: str, mode: str) -> bool:
         rels_to_commit.append(f"bfindex_data/{TARGET_NAME}")
         summary_parts.append(f"{len(fresh)} matches")
 
-    # 无论触发的是 足球_* 还是 标盘/大小/亚盘_*，都顺带把最新大额交易 CSV 一并同步
+    # 自动抓取最新时间段的 标盘/大小/亚盘 大额交易 CSV
     big_rels = _sync_big_trades_to_data_dir()
     rels_to_commit.extend(big_rels)
     if big_rels:
@@ -179,6 +181,11 @@ def process_file(fp: str, mode: str) -> bool:
     if not rels_to_commit:
         log(f"⚠ {name} 未匹配到有效 BFindex 数据，跳过")
         return False
+
+    # 监听模式下：导出 标盘/大小/亚盘 时只静默本地暂存，等最后导出「足球」时一次性打包推送分析
+    if not is_main_football and not allow_big_only_push:
+        log("⏳ 大额交易已静默暂存本地，请继续导出其他大单或去「足球」页点「导出数据」一次性打包推送分析")
+        return True
 
     if mode == "local":
         log("开始本机运行 jc_polymarket_monitor.py ...")
@@ -226,14 +233,16 @@ def main():
     if args.once:
         files = list_exports()
         if not files:
-            log(f"下载目录 {DOWNLOADS} 中没有找到 足球_*赛事_*.csv")
+            log(f"下载目录 {DOWNLOADS} 中没有找到 BFindex 导出 CSV")
             sys.exit(1)
-        latest = max(files, key=files.get)
-        sys.exit(0 if process_file(latest, mode) else 1)
+        # --once 优先处理最新一份「足球_*」主文件（并顺带打包最新大单）；若没有主文件则推送大单
+        fb_files = {fp: mt for fp, mt in files.items() if os.path.basename(fp).startswith("足球_")}
+        latest = max(fb_files, key=fb_files.get) if fb_files else max(files, key=files.get)
+        sys.exit(0 if process_file(latest, mode, allow_big_only_push=True) else 1)
 
     seen = list_exports()
     log(f"👀 正在监听 {DOWNLOADS}（模式：{ {'push': '推送GitHub触发云端', 'local': '本机直接分析', 'no-push': '仅复制'}[mode] }）")
-    log("现在去 BFindex 点「导出数据」即可，按 Ctrl+C 退出")
+    log("建议顺序：先导出大额交易(标盘/大小/亚盘，自动静默暂存最新文件) → 最后导出「足球」触发一次性打包推送，按 Ctrl+C 退出")
     try:
         while True:
             time.sleep(POLL_SECONDS)
