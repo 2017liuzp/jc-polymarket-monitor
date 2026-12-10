@@ -174,7 +174,7 @@ def _format_value_bet_cn(vb: dict[str, Any]) -> str:
 
 
 def build_quant_html(quant: dict[str, Any] | None) -> str:
-    """Render a compact, small-font HTML card for jc_polymarket_monitor.py email reports."""
+    """Render a clean, balanced HTML card (readable on desktop + fits mobile portrait) with always-visible Upset Index."""
     if not isinstance(quant, dict):
         return ""
     probs = quant.get("probs") or {}
@@ -188,67 +188,79 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
     ua = quant.get("upset_alert") or {}
 
     mode_str = html_lib.escape(str(quant.get("model_mode") or "sharp_only"))
+    u_score = int(ua.get("score") or 0)
+    u_level = str(ua.get("level") or "NONE")
+
+    # Always-visible Upset Index status pill in header
+    if u_score >= 55:
+        u_pill = f"<span style='display:inline-block;background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;padding:1px 7px;border-radius:10px;font-size:11.5px;font-weight:700;margin-left:6px;'>🔴 高危冷门 {u_score}分</span>"
+    elif u_score >= 30:
+        u_pill = f"<span style='display:inline-block;background:#fef3c7;color:#b45309;border:1px solid #fcd34d;padding:1px 7px;border-radius:10px;font-size:11.5px;font-weight:700;margin-left:6px;'>🟡 中危防冷 {u_score}分</span>"
+    else:
+        u_label = "低危正路" if ua.get("favorite") else "均势格局"
+        u_pill = f"<span style='display:inline-block;background:#dcfce7;color:#15803d;border:1px solid #86efac;padding:1px 7px;border-radius:10px;font-size:11.5px;font-weight:700;margin-left:6px;'>🟢 冷门指数 {u_score}分 · {u_label}</span>"
 
     # Row 1: Blended 1X2 + Base Model 1X2
     row1 = (
-        f"<strong>融合1X2</strong> 主<b>{b['home']*100:.1f}%</b>/平<b>{b['draw']*100:.1f}%</b>/客<b>{b['away']*100:.1f}%</b>"
+        f"<strong>融合1X2：</strong>主 <b>{b['home']*100:.1f}%</b> / 平 <b>{b['draw']*100:.1f}%</b> / 客 <b>{b['away']*100:.1f}%</b>"
     )
     if f:
-        row1 += f" <span style='color:#64748b;'>(底模 {f['home']*100:.1f}/{f['draw']*100:.1f}/{f['away']*100:.1f}%)</span>"
+        row1 += f" <span style='color:#64748b;font-size:12px;'>（底模 {f['home']*100:.1f}% / {f['draw']*100:.1f}% / {f['away']*100:.1f}%）</span>"
 
     # Row 2: Expected Goals + O/U + Asian Handicap
     row2_parts: list[str] = []
     if g:
         ou = g.get("over_under") or {}
         row2_parts.append(
-            f"预期进球 <b>{g['lambda_home']:.2f}-{g['lambda_away']:.2f}</b> (大{ou.get('total_line', 2.5)}球 {ou.get('over_prob', 0)*100:.1f}%)"
+            f"预期进球 <b>{g['lambda_home']:.2f} - {g['lambda_away']:.2f}</b>（大{ou.get('total_line', 2.5)}球 {ou.get('over_prob', 0)*100:.1f}%）"
         )
         ah = g.get("asian_handicap")
         if ah:
             h_line = ah["home_handicap"]
             h_str = f"{h_line:+g}" if h_line != 0 else "0"
             row2_parts.append(
-                f"亚盘(主{h_str}) 主赢{ah['home_win_prob']*100:.1f}%/客赢{ah['away_win_prob']*100:.1f}%"
+                f"亚盘(主{h_str}) 主赢 <b>{ah['home_win_prob']*100:.1f}%</b> / 客赢 <b>{ah['away_win_prob']*100:.1f}%</b>"
             )
 
-    # Badges: Value Bet & Upset Alert
-    badges: list[str] = []
-    if vb:
-        vb_cn = html_lib.escape(_format_value_bet_cn(vb))
-        badges.append(
-            f"<span style='display:inline-block;background:#dcfce7;color:#166534;padding:0px 5px;border-radius:3px;font-weight:700;margin-right:4px;'>"
-            f"💎 {vb_cn} EV {vb['ev']*100:+.1f}% (建议仓位{vb['kelly']*100:.1f}%)</span>"
-        )
-    if ua.get("score", 0) >= 30:
-        is_high = ua.get("level") == "HIGH"
-        bg, fg = ("#fee2e2", "#991b1b") if is_high else ("#fef3c7", "#92400e")
-        reasons = html_lib.escape("；".join(ua.get("reasons") or []))
-        badges.append(
-            f"<span style='display:inline-block;background:{bg};color:{fg};padding:0px 5px;border-radius:3px;font-weight:700;'>"
-            f"⚠ 冷门预警{ua['score']}分: {reasons}</span>"
-        )
+    row2_html = f"<div style='margin-top:4px;color:#334155;'>{' &nbsp;|&nbsp; '.join(row2_parts)}</div>" if row2_parts else ""
 
-    row2_html = f"<div style='margin-top:2px;color:#334155;'>{' &nbsp;|&nbsp; '.join(row2_parts)}</div>" if row2_parts else ""
     micro = quant.get("microstructure") or {}
     micro_hl = micro.get("highlights") or []
     micro_html = (
-        "<div style='margin-top:2px;color:#0369a1;font-size:10.5px;'>"
+        "<div style='margin-top:4px;color:#0369a1;font-size:12px;'>"
         f"<strong>📊 微观因子：</strong>{html_lib.escape(' · '.join(micro_hl))}</div>"
         if micro_hl
         else ""
     )
-    badge_html = f"<div style='margin-top:3px;'>{''.join(badges)}</div>" if badges else ""
+
+    badges: list[str] = []
+    if vb:
+        vb_cn = html_lib.escape(_format_value_bet_cn(vb))
+        badges.append(
+            f"<span style='display:inline-block;background:#dcfce7;color:#166534;border:1px solid #86efac;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;margin:2px 6px 2px 0;'>"
+            f"💎 价值信号：{vb_cn} EV {vb['ev']*100:+.1f}%（建议仓位 {vb['kelly']*100:.1f}%）</span>"
+        )
+    if u_score >= 30 and ua.get("reasons"):
+        is_high = u_level == "HIGH"
+        bg, fg, bd = ("#fee2e2", "#991b1b", "#fca5a5") if is_high else ("#fef3c7", "#92400e", "#fcd34d")
+        reasons = html_lib.escape("；".join(ua.get("reasons") or []))
+        badges.append(
+            f"<span style='display:inline-block;background:{bg};color:{fg};border:1px solid {bd};padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;margin:2px 0;'>"
+            f"⚠ 冷门触发项：{reasons}</span>"
+        )
+
+    badge_html = f"<div style='margin-top:5px;'>{''.join(badges)}</div>" if badges else ""
     legend_html = (
-        "<div style='margin-top:3px;font-size:10px;color:#64748b;line-height:1.35;'>"
-        "注：底模基于攻防统计与Dixon-Coles推导；亚盘=亚洲让球盘（主-0.25即主让平半，对应客+0.25受让）；Kaunitz=跨市错价EV，Franck=必发vs欧赔领先差，LOB=必发挂牌与大单失衡度。"
+        "<div style='margin-top:6px;padding-top:5px;border-top:1px dashed #bae6fd;font-size:11.5px;color:#64748b;line-height:1.5;'>"
+        "注：底模基于攻防统计与 Dixon-Coles 推导；亚盘=亚洲让球盘（主-0.25即主让平半，对应客+0.25受让）；Kaunitz=跨市错价EV，Franck=必发vs欧赔领先差，LOB=必发挂牌与大单失衡度。"
         "</div>"
     )
 
     return (
-        "<div style='background:#f0f9ff;border:1px solid #bae6fd;border-left:3px solid #0284c7;"
-        "border-radius:5px;padding:5px 8px;margin-top:5px;font-size:11px;color:#0f172a;line-height:1.45;'>"
-        f"<div style='font-weight:700;color:#0369a1;font-size:11.5px;margin-bottom:1px;'>📐 赛前量化底模 "
-        f"<span style='font-weight:400;color:#64748b;font-size:10px;'>[{mode_str}]</span></div>"
+        "<div style='background:#f0f9ff;border:1px solid #bae6fd;border-left:4px solid #0284c7;"
+        "border-radius:8px;padding:9px 12px;margin:8px 0;font-size:12.5px;color:#0f172a;line-height:1.65;'>"
+        f"<div style='font-weight:700;color:#0369a1;font-size:13px;margin-bottom:4px;'>📐 赛前量化底模 "
+        f"<span style='font-weight:400;color:#64748b;font-size:11.5px;'>[{mode_str}]</span>{u_pill}</div>"
         f"<div>{row1}</div>"
         f"{row2_html}{micro_html}{badge_html}{legend_html}</div>"
     )

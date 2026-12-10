@@ -674,11 +674,11 @@ def _render_jc_rate_rows(labels: tuple[str, str, str], m: dict) -> str:
         pnl_c = "#dc2626" if pnl < 0 else "#15803d"
         rows.append(f"""
         <tr style="background:{row_bg};">
-          <td style="padding:3px 7px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">{lbl}</td>
-          <td style="padding:3px 6px;border-bottom:1px solid #e2e8f0;text-align:center;color:#475569;">{p:.1f}%</td>
-          <td style="padding:3px 6px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:700;color:#0f172a;">{s:.1f}%</td>
-          <td style="padding:3px 6px;border-bottom:1px solid #e2e8f0;text-align:center;"><span style="background:{err_bg};color:{err_c};font-weight:700;padding:0px 4px;border-radius:3px;">{err:+.1f}%</span></td>
-          <td style="padding:3px 7px;border-bottom:1px solid #e2e8f0;text-align:right;color:{pnl_c};font-weight:700;">{pnl:+.2f}%</td>
+          <td style="padding:5px 7px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">{lbl}</td>
+          <td style="padding:5px 5px;border-bottom:1px solid #e2e8f0;text-align:center;color:#475569;">{p:.1f}%</td>
+          <td style="padding:5px 5px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:700;color:#0f172a;">{s:.1f}%</td>
+          <td style="padding:5px 5px;border-bottom:1px solid #e2e8f0;text-align:center;"><span style="background:{err_bg};color:{err_c};font-weight:700;padding:1px 5px;border-radius:3px;">{err:+.1f}%</span></td>
+          <td style="padding:5px 7px;border-bottom:1px solid #e2e8f0;text-align:right;color:{pnl_c};font-weight:700;">{pnl:+.2f}%</td>
         </tr>""")
     return "".join(rows)
 
@@ -695,13 +695,13 @@ def build_jc_dist_html(jc: dict) -> str:
     if m_had:
         rows_had = _render_jc_rate_rows((f"主({jc['home'][:4]})", "平局", f"客({jc['away'][:4]})"), m_had)
         blocks.append(f"""
-        <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:11px;line-height:1.35;background:#ffffff;">
-          <tr style="background:#eff6ff;color:#1e40af;font-size:10.5px;">
-            <th style="width:26%;padding:3px 5px;text-align:left;border-bottom:1px solid #bfdbfe;">胜平负</th>
-            <th style="width:17%;padding:3px 3px;text-align:center;border-bottom:1px solid #bfdbfe;">概率</th>
-            <th style="width:17%;padding:3px 3px;text-align:center;border-bottom:1px solid #bfdbfe;">支持率</th>
-            <th style="width:18%;padding:3px 3px;text-align:center;border-bottom:1px solid #bfdbfe;">差异</th>
-            <th style="width:22%;padding:3px 5px;text-align:right;border-bottom:1px solid #bfdbfe;">模拟盈亏</th>
+        <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:12.5px;line-height:1.45;background:#ffffff;">
+          <tr style="background:#eff6ff;color:#1e40af;font-size:12px;">
+            <th style="width:26%;padding:5px 7px;text-align:left;border-bottom:1px solid #bfdbfe;">胜平负</th>
+            <th style="width:17%;padding:5px 4px;text-align:center;border-bottom:1px solid #bfdbfe;">概率</th>
+            <th style="width:17%;padding:5px 4px;text-align:center;border-bottom:1px solid #bfdbfe;">支持率</th>
+            <th style="width:18%;padding:5px 4px;text-align:center;border-bottom:1px solid #bfdbfe;">差异</th>
+            <th style="width:22%;padding:5px 7px;text-align:right;border-bottom:1px solid #bfdbfe;">模拟盈亏</th>
           </tr>
           {rows_had}
         </table>""")
@@ -711,42 +711,42 @@ def build_jc_dist_html(jc: dict) -> str:
         rows_hhad = _render_jc_rate_rows((f"让({gl})胜", f"让({gl})平", f"让({gl})负"), m_hhad)
         top_border = "border-top:1.5px solid #93c5fd;" if blocks else ""
         blocks.append(f"""
-        <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:11px;line-height:1.35;background:#ffffff;{top_border}">
-          <tr style="background:#eef2ff;color:#3730a3;font-size:10.5px;">
-            <th style="width:26%;padding:3px 5px;text-align:left;border-bottom:1px solid #c7d2fe;">让球({gl})</th>
-            <th style="width:17%;padding:3px 3px;text-align:center;border-bottom:1px solid #c7d2fe;">概率</th>
-            <th style="width:17%;padding:3px 3px;text-align:center;border-bottom:1px solid #c7d2fe;">支持率</th>
-            <th style="width:18%;padding:3px 3px;text-align:center;border-bottom:1px solid #c7d2fe;">差异</th>
-            <th style="width:22%;padding:3px 5px;text-align:right;border-bottom:1px solid #c7d2fe;">模拟盈亏</th>
+        <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:12.5px;line-height:1.45;background:#ffffff;{top_border}">
+          <tr style="background:#eef2ff;color:#3730a3;font-size:12px;">
+            <th style="width:26%;padding:5px 7px;text-align:left;border-bottom:1px solid #c7d2fe;">让球({gl})</th>
+            <th style="width:17%;padding:5px 4px;text-align:center;border-bottom:1px solid #c7d2fe;">概率</th>
+            <th style="width:17%;padding:5px 4px;text-align:center;border-bottom:1px solid #c7d2fe;">支持率</th>
+            <th style="width:18%;padding:5px 4px;text-align:center;border-bottom:1px solid #c7d2fe;">差异</th>
+            <th style="width:22%;padding:5px 7px;text-align:right;border-bottom:1px solid #c7d2fe;">模拟盈亏</th>
           </tr>
           {rows_hhad}
         </table>""")
 
     if jqs_probs:
         j_items = [
-            f"<span style='display:inline-block;margin:0 5px 0 0;'><span style='background:#dbeafe;color:#1e40af;font-weight:700;padding:0 4px;border-radius:3px;'>{x['label']}</span> <b>{x['prob']:.1f}%</b><span style='color:#64748b;font-size:10px;'>(@{x['odd']:.2f})</span></span>"
+            f"<span style='display:inline-block;margin:1px 6px 1px 0;'><span style='background:#dbeafe;color:#1e40af;font-weight:700;padding:1px 5px;border-radius:3px;'>{x['label']}</span> <b>{x['prob']:.1f}%</b><span style='color:#64748b;font-size:11.5px;'>(@{x['odd']:.2f})</span></span>"
             for x in jqs_probs
         ]
         blocks.append(
-            f"<div style='padding:4px 8px;background:#f8fafc;border-top:1px solid #bfdbfe;font-size:11px;color:#1e293b;line-height:1.5;'>"
+            f"<div style='padding:6px 10px;background:#f8fafc;border-top:1px solid #bfdbfe;font-size:12px;color:#1e293b;line-height:1.6;'>"
             f"<strong style='color:#1d4ed8;'>⚽ 总进球Top5：</strong>{''.join(j_items)}</div>"
         )
 
     if bf_probs:
         b_items = [
-            f"<span style='display:inline-block;margin:0 5px 0 0;'><span style='background:#e0e7ff;color:#3730a3;font-weight:700;padding:0 4px;border-radius:3px;'>{x['label']}</span> <b>{x['prob']:.1f}%</b><span style='color:#64748b;font-size:10px;'>(@{x['odd']:.2f})</span></span>"
+            f"<span style='display:inline-block;margin:1px 6px 1px 0;'><span style='background:#e0e7ff;color:#3730a3;font-weight:700;padding:1px 5px;border-radius:3px;'>{x['label']}</span> <b>{x['prob']:.1f}%</b><span style='color:#64748b;font-size:11.5px;'>(@{x['odd']:.2f})</span></span>"
             for x in bf_probs
         ]
         blocks.append(
-            f"<div style='padding:4px 8px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:11px;color:#1e293b;line-height:1.5;'>"
+            f"<div style='padding:6px 10px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#1e293b;line-height:1.6;'>"
             f"<strong style='color:#3730a3;'>🎯 比分Top5：</strong>{''.join(b_items)}</div>"
         )
 
     return f"""
-    <div style="border:1px solid #93c5fd;border-radius:7px;overflow:hidden;margin:6px 0;font-size:11.5px;">
-      <div style="background:#dbeafe;padding:4px 8px;font-weight:700;color:#1e3a8a;font-size:12px;border-bottom:1px solid #93c5fd;">
+    <div style="border:1px solid #93c5fd;border-radius:8px;overflow:hidden;margin:8px 0;font-size:12.5px;">
+      <div style="background:#dbeafe;padding:6px 10px;font-weight:700;color:#1e3a8a;font-size:13px;border-bottom:1px solid #93c5fd;">
         👥 竞彩官方选号分布（胜平负 × 让球）&amp; 总进球/比分概率
-        <span style="font-weight:400;color:#2563eb;font-size:10px;margin-left:4px;">(盈亏为负=庄家赔付压力；总进球/比分官源仅公布赔率)</span>
+        <span style="font-weight:400;color:#2563eb;font-size:11.5px;margin-left:4px;">(盈亏为负=庄家赔付压力)</span>
       </div>
       {''.join(blocks)}
     </div>"""
