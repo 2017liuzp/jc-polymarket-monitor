@@ -67,7 +67,7 @@ class TestPhase34Integration(unittest.TestCase):
         self.assertIn("赛前量化底模", html)
         brief = build_quant_ai_brief(q)
         self.assertIsNotNone(brief)
-        self.assertIn("summary_text", brief)
+        self.assertIn("博洛尼亚", brief)
 
     def test_main_scripts_compile_cleanly(self) -> None:
         py_compile.compile(str(ROOT / "jc_polymarket_monitor.py"), doraise=True)

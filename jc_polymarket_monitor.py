@@ -2263,7 +2263,7 @@ def _call_gemini_json(prompt: str, models: list[str], deadline: float) -> tuple[
                 last_err = f"{model_name} HTTP {resp.status_code}"
                 print(f"[Gemini] 跳过: {last_err}")
                 if resp.status_code in (429, 503) and attempt == 0:
-                    time.sleep(2)
+                    time.sleep(8 if resp.status_code == 429 else 3)
                     continue
                 break
             except Exception as e:
@@ -2667,7 +2667,7 @@ def main():
             "pm": pm_data, "euro_html": euro_html, "cross_html": cross_html,
             "jc_dist_html": build_jc_dist_html(jc),
             "charts_html": build_charts_html(jc, hist_pts, pm_data),
-            "bf500_html": build_bfindex_html(jc.get("bfindex")) or build_betfair_500_html(jc["bf500"]),
+            "bf500_html": build_bfindex_html(jc.get("bfindex"), bf500=jc.get("bf500")) or build_betfair_500_html(jc["bf500"]),
             "quant": quant_data,
             "quant_html": build_quant_html(quant_data),
             "cross_data": cross_data, "anomalies": anomalies, "signal_tags": signal_tags, "bf_top": bf_top,

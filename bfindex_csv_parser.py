@@ -266,7 +266,7 @@ def _fmt_price(p: float | None) -> str:
     return f"{p:.2f}" if (p is not None and p > 0) else "-"
 
 
-def build_bfindex_html(bfi: dict | None) -> str:
+def build_bfindex_html(bfi: dict | None, bf500: dict | None = None) -> str:
     if not bfi or not bfi.get("sides"):
         return ""
     rows = []
@@ -343,6 +343,25 @@ def build_bfindex_html(bfi: dict | None) -> str:
             f"<div style='padding:5px 6px;background:#fff7ed;border-top:1px solid #fed7aa;font-size:11px;color:#7c2d12;'>"
             f"<div style='font-weight:700;color:#9a3412;margin-bottom:3px;'>⚖️ 必发核心亚盘 Top{len(ah_top)}{ratio_txt}</div>"
             f"<table style='width:100%;table-layout:fixed;border-collapse:collapse;background:#ffffff;border:1px solid #fde68a;'>{''.join(ah_rows)}</table>"
+            f"</div>"
+        )
+
+    if bf500 and bf500.get("big_trades"):
+        bs = bf500.get("big_summary") or {}
+        sum_parts = [
+            f"{k}:买{bs[k][0]//1000}k/卖{bs[k][1]//1000}k"
+            for k in ("主", "平", "客")
+            if k in bs and (bs[k][0] or bs[k][1])
+        ]
+        top_trades = " | ".join(
+            f"{t['dir']}{t['side']} HK${t['vol']:,}({t['time']})"
+            for t in bf500["big_trades"][:3]
+        )
+        extra_blocks.append(
+            f"<div style='padding:4px 8px;background:#fef2f2;border-top:1px solid #fecaca;font-size:10.5px;color:#7f1d1d;line-height:1.45;'>"
+            f"<strong style='color:#b91c1c;'>🔥 必发大单买卖(500源)</strong>"
+            f"{(' · ' + ' / '.join(sum_parts)) if sum_parts else ''}<br/>"
+            f"<span>最大单笔：{top_trades}</span>"
             f"</div>"
         )
 

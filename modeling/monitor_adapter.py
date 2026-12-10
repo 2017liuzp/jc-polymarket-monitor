@@ -112,23 +112,14 @@ def run_prematch_quant(
         return None
 
 
-def build_quant_ai_brief(quant: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Build a compact structured dict for Gemini AI prompt injection."""
+def build_quant_ai_brief(quant: dict[str, Any] | None) -> str | None:
+    """Build a compact single-string summary for Gemini AI prompt injection (minimizes token usage)."""
     if not isinstance(quant, dict):
         return None
     probs = quant.get("probs") or {}
     if not probs.get("blended_1x2") and not probs.get("fundamental_1x2"):
         return None
-    return {
-        "mode": quant.get("model_mode"),
-        "blended_1x2": probs.get("blended_1x2"),
-        "fundamental_1x2": probs.get("fundamental_1x2"),
-        "sharp_1x2": probs.get("sharp_1x2"),
-        "goals": quant.get("goals"),
-        "best_value_bet": quant.get("best_value_bet"),
-        "upset_alert": quant.get("upset_alert"),
-        "summary_text": format_brief_for_ai(quant),
-    }
+    return format_brief_for_ai(quant)
 
 
 def _format_value_bet_cn(vb: dict[str, Any]) -> str:
