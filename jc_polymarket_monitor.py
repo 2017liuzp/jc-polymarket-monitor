@@ -26,6 +26,10 @@ except Exception:
     run_prematch_quant = lambda *a, **kw: None
     build_quant_html = lambda *a, **kw: ""
     build_quant_ai_brief = lambda *a, **kw: None
+try:
+    from web_dashboard import generate_dashboard_html
+except Exception:
+    generate_dashboard_html = None
 
 
 CN_TEAM_ALIASES = {
@@ -3116,6 +3120,33 @@ def main():
           {c_html}
         </div>"""
 
+    if generate_dashboard_html is not None:
+        try:
+            dash_path = generate_dashboard_html(
+                items,
+                ai_map,
+                meta={
+                    "now_str": now_str,
+                    "target_wk": target_wk,
+                    "ai_mode": ai_mode,
+                    "bf_status": bf_status,
+                    "odds_note": odds_note,
+                    "ns_note": ns_note,
+                },
+            )
+            print(f"[Dashboard] 金融终端网页已生成 -> {dash_path}")
+        except Exception as e:
+            print(f"[Dashboard] 生成异常(已忽略): {type(e).__name__}: {e}")
+
+    dash_url = os.getenv("DASHBOARD_URL", "").strip()
+    dash_btn_html = (
+        f"<div style='margin-top:10px;'><a href='{dash_url}' target='_blank' style='display:inline-block;"
+        "background:linear-gradient(90deg,#0284c7,#2563eb);color:#ffffff;text-decoration:none;"
+        "font-weight:700;font-size:12.5px;padding:6px 14px;border-radius:6px;'>🌐 打开金融终端交互看板（左侧悬浮目录 + 串关计算器）</a></div>"
+        if dash_url
+        else ""
+    )
+
     nav_html = (
         f"""
         <div style="background:#ffffff;border:1px solid #cbd5e1;border-left:4px solid #0f172a;border-radius:10px;padding:10px 12px;margin-bottom:14px;">
@@ -3142,6 +3173,7 @@ def main():
             欧亚状态：{odds_note} &nbsp;|&nbsp; 捷报：{ns_note}（命中 {ns_matched_cnt} 场）<br/>
             选号盈亏：{jc_rate_note}（命中 {jc_off_cnt} 场） &nbsp;|&nbsp; 必发：{bf_status} &nbsp;|&nbsp; 引擎：{ai_mode}
           </div>
+          {dash_btn_html}
           <table style="width:100%;border-collapse:separate;border-spacing:8px 0;margin:12px -8px 0 -8px;">
             <tr>
               <td style="background:#1e293b;border-radius:8px;padding:8px 10px;text-align:center;"><div style="font-size:11.5px;color:#94a3b8;">当期未开赛</div><div style="font-size:17px;font-weight:800;color:#ffffff;margin-top:2px;">{len(items)} 场</div></td>

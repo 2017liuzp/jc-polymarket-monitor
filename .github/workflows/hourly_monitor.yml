@@ -51,13 +51,14 @@ jobs:
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           PROXY_500_URL: ${{ secrets.PROXY_500_URL }}
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
         run: python jc_polymarket_monitor.py
 
       - name: Save snapshot & CSV records
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add history_snapshot.json records.csv 2>/dev/null || true
+          git add history_snapshot.json records.csv docs/index.html 2>/dev/null || true
           git diff --staged --quiet || git commit -m "chore: update odds snapshot & csv records"
           git pull --rebase --autostash origin main || true
           git push
