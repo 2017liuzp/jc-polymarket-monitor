@@ -36,16 +36,22 @@ HEADERS_WEB = {
 }
 
 LEAGUE_TO_ESPN = {
-    "英超": "eng.1", "英冠": "eng.2",
-    "西甲": "esp.1", "西乙": "esp.2",
-    "德甲": "ger.1", "德乙": "ger.2",
-    "意甲": "ita.1", "意乙": "ita.2",
-    "法甲": "fra.1", "法乙": "fra.2",
-    "荷甲": "ned.1", "荷乙": "ned.2",
-    "葡超": "por.1", "挪超": "nor.1", "瑞超": "swe.1",
-    "日职": "jpn.1", "J联赛": "jpn.1", "日乙": "jpn.2", "日职乙": "jpn.2",
-    "韩职": "kor.1", "澳超": "aus.1", "美职": "usa.1",
-    "欧冠": "uefa.champions", "欧联": "uefa.europa", "欧协联": "uefa.europa.conf",
+    "英超": "eng.1", "英冠": "eng.2", "英甲": "eng.3", "英乙": "eng.4",
+    "足总杯": "eng.fa", "英足总杯": "eng.fa", "英联杯": "eng.league_cup",
+    "西甲": "esp.1", "西乙": "esp.2", "国王杯": "esp.copa_del_rey", "西国王杯": "esp.copa_del_rey",
+    "德甲": "ger.1", "德乙": "ger.2", "德国杯": "ger.dfb_pokal",
+    "意甲": "ita.1", "意乙": "ita.2", "意杯": "ita.coppa_italia", "意大利杯": "ita.coppa_italia",
+    "法甲": "fra.1", "法乙": "fra.2", "法国杯": "fra.coupe_de_france",
+    "荷甲": "ned.1", "荷乙": "ned.2", "葡超": "por.1",
+    "苏超": "sco.1", "土超": "tur.1", "比甲": "bel.1",
+    "瑞士超": "sui.1", "奥甲": "aut.1", "希超": "gre.1",
+    "挪超": "nor.1", "瑞超": "swe.1",
+    "日职": "jpn.1", "日职联": "jpn.1", "J联赛": "jpn.1", "日乙": "jpn.2", "日职乙": "jpn.2",
+    "韩职": "kor.1", "澳超": "aus.1", "美职": "usa.1", "美职联": "usa.1",
+    "巴甲": "bra.1", "巴西杯": "bra.copa_do_brazil", "墨超": "mex.1",
+    "欧冠": "uefa.champions", "欧联": "uefa.europa", "欧罗巴": "uefa.europa",
+    "欧协联": "uefa.europa.conf", "欧会杯": "uefa.europa.conf", "欧国联": "uefa.nations",
+    "解放者杯": "conmebol.libertadores", "南球杯": "conmebol.sudamericana",
 }
 
 try:
@@ -261,6 +267,8 @@ def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
             query_dates.add((dt + timedelta(days=1)).strftime("%Y%m%d"))
 
     slugs = sorted({LEAGUE_TO_ESPN[r["league"]] for r in pending_rows if r.get("league") in LEAGUE_TO_ESPN})
+    if any(r.get("league") not in LEAGUE_TO_ESPN for r in pending_rows):
+        slugs.append("all")
     finished_matches, seen_ids = [], set()
     for slug in slugs:
         url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
@@ -290,9 +298,12 @@ def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
                     if not (hs.isdigit() and as_.isdigit()):
                         continue
                     seen_ids.add(ev_id)
+                    ht, at = home_c.get("team") or {}, away_c.get("team") or {}
                     finished_matches.append({
-                        "home": strip_accents((home_c.get("team") or {}).get("displayName", "")),
-                        "away": strip_accents((away_c.get("team") or {}).get("displayName", "")),
+                        "home": strip_accents(ht.get("displayName", "")),
+                        "home_short": strip_accents(ht.get("shortDisplayName", "")),
+                        "away": strip_accents(at.get("displayName", "")),
+                        "away_short": strip_accents(at.get("shortDisplayName", "")),
                         "score": f"{hs}:{as_}",
                     })
                     cnt += 1
@@ -302,21 +313,34 @@ def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
     return finished_matches
 
 
+def _team_match_any(en_name: str, full_n: str, short_n: str) -> bool:
+    for tgt in (full_n, short_n):
+        if not tgt:
+            continue
+        if _en_team_match:
+            if _en_team_match(en_name, tgt):
+                return True
+        else:
+            ne, nt = _norm_en_text(en_name), _norm_en_text(tgt)
+            if ne and nt and (ne in nt or (len(nt) >= 3 and nt in ne)):
+                return True
+    return False
+
+
 def lookup_espn_score(row: dict, finished_matches: list[dict]) -> str:
     h_en = strip_accents(TEAM_NAME_MAP.get((row.get("home") or "").strip(), ""))
     a_en = strip_accents(TEAM_NAME_MAP.get((row.get("away") or "").strip(), ""))
     if not h_en or not a_en:
         return ""
     for m in finished_matches:
-        mh, ma = m.get("home") or "", m.get("away") or ""
-        if _en_team_match:
-            if _en_team_match(h_en, mh) and _en_team_match(a_en, ma):
-                return m["score"]
-        else:
-            nh, na = _norm_en_text(h_en), _norm_en_text(a_en)
-            tmh, tma = _norm_en_text(mh), _norm_en_text(ma)
-            if (nh in tmh or (len(tmh) >= 3 and tmh in nh)) and (na in tma or (len(tma) >= 3 and tma in na)):
-                return m["score"]
+        if _team_match_any(h_en, m.get("home") or "", m.get("home_short") or "") and _team_match_any(a_en, m.get("away") or "", m.get("away_short") or ""):
+            return m["score"]
+    # 中立场杯赛主客队顺序可能与 ESPN 相反，命中互换时自动翻转比分
+    for m in finished_matches:
+        if _team_match_any(h_en, m.get("away") or "", m.get("away_short") or "") and _team_match_any(a_en, m.get("home") or "", m.get("home_short") or ""):
+            parts = (m.get("score") or "").split(":")
+            if len(parts) == 2:
+                return f"{parts[1]}:{parts[0]}"
     return ""
 
 
