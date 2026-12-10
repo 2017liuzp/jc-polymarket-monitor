@@ -9,6 +9,11 @@ from pathlib import Path
 BJ_TZ = timezone(timedelta(hours=8))
 # 优先竞彩赛事导出（带周X编号，匹配最准），其次兼容“今日赛事”等其它导出
 CSV_PATTERNS = ("足球_竞彩赛事_*.csv", "足球_*赛事_*.csv")
+BIG_TRADE_PATTERNS = {
+    "标盘": ("标盘_竞彩赛事_*.csv", "标盘_*赛事_*.csv"),
+    "大小": ("大小_竞彩赛事_*.csv", "大小_*赛事_*.csv"),
+    "亚盘": ("亚盘_竞彩赛事_*.csv", "亚盘_*赛事_*.csv"),
+}
 
 
 def _parse_float(val: str | None) -> float | None:
@@ -346,7 +351,11 @@ def build_bfindex_html(bfi: dict | None, bf500: dict | None = None) -> str:
             f"</div>"
         )
 
-    if bf500 and bf500.get("big_trades"):
+    # 优先展示 BFindex 自身大额交易（标盘/大小/亚盘），若无则兜底 500 源大单
+    bfi_big = bfi.get("big_trades") or []
+    if bfi_big:
+        extra_blocks.append(_render_bfi_big_trades_html(bfi_big))
+    elif bf500 and bf500.get("big_trades"):
         bs = bf500.get("big_summary") or {}
         sum_parts = [
             f"{k}:买{bs[k][0]//1000}k/卖{bs[k][1]//1000}k"
@@ -410,4 +419,218 @@ def build_bfindex_ai_brief(bfi: dict | None) -> dict | None:
             f"{p['home']['name']} ${p['home']['vol']:,}({p['home']['prop']}@{_fmt_price(p['home']['price'])}) vs {p['away']['name']} ${p['away']['vol']:,}({p['away']['prop']}@{_fmt_price(p['away']['price'])})"
             for p in bfi["ah_top"]
         ]
+    if bfi.get("big_trades"):
+        bt = bfi["big_trades"]
+        brief["必发大额交易"] = [
+            f"[{t['market']}]{t['option']} {t['side']} ${t['amount']:,}@{_fmt_price(t['price'])}({t['pct_str']} {t['record_time']})"
+            for t in bt[:5]
+        ]
     return brief
+
+
+# ================= BFindex 大额交易（标盘 / 大小 / 亚盘） =================
+
+def _parse_bt_datetime(raw: str) -> float | None:
+    s = re.sub(r"\s+", " ", str(raw or "").replace(",", " ").strip())
+    for fmt in ("%Y/%m/%d %H:%M", "%Y-%m-%d %H:%M"):
+        try:
+            dt = datetime.strptime(s, fmt).replace(tzinfo=BJ_TZ)
+            return dt.timestamp()
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_bt_pct(raw: str) -> tuple[float, str]:
+    """BFindex 大额交易 CSV 里的占总成交常为 '0.3288%'（实际是 32.9%），兼容真实百分数。"""
+    val = _parse_float(raw)
+    if val is None:
+        return 0.0, "-"
+    pct = val * 100.0 if val <= 1.0 else val
+    pct = min(100.0, max(0.0, pct))
+    return round(pct, 1), f"{pct:.0f}%"
+
+
+def parse_bfindex_big_trades_csv(csv_path: str) -> list[dict]:
+    """解析 BFindex 导出的 标盘/大小/亚盘 大额交易 CSV。"""
+    rows: list[dict] = []
+    with open(csv_path, "r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        for r in reader:
+            home = str(r.get("主队") or "").strip()
+            away = str(r.get("客队") or "").strip()
+            amount = _parse_int(r.get("大额"))
+            if not home or not away or amount <= 0:
+                continue
+            pct, pct_str = _parse_bt_pct(r.get("占总成交") or "")
+            rec_raw = str(r.get("纪录时间") or "").replace(",", " ").strip()
+            rec_short = rec_raw[-11:] if len(rec_raw) >= 11 else rec_raw
+            rows.append(
+                {
+                    "kickoff_ts": _parse_bt_datetime(r.get("开赛时间") or ""),
+                    "league": str(r.get("联赛") or "").strip(),
+                    "home": home,
+                    "away": away,
+                    "total_vol": _parse_int(r.get("总成交量")),
+                    "market": str(r.get("市场") or "").strip(),
+                    "option": str(r.get("选项") or "").strip(),
+                    "price": _parse_float(r.get("价位")),
+                    "amount": amount,
+                    "pct": pct,
+                    "pct_str": pct_str,
+                    "side": str(r.get("属性") or "").strip(),  # 买 / 卖 / 平 / 中
+                    "record_time": rec_short,
+                }
+            )
+    return rows
+
+
+def find_latest_big_trade_csvs(max_age_hours: float = 36.0) -> dict[str, str]:
+    """按市场（标盘/大小/亚盘）分别查找最新的大额交易 CSV（本机 Downloads 优先，其次 bfindex_data/）。"""
+    base_dir = Path(__file__).resolve().parent
+    search_dirs = [Path.home() / "Downloads", base_dir / "bfindex_data", base_dir]
+    now_ts = time.time()
+    result: dict[str, str] = {}
+
+    for mkt, patterns in BIG_TRADE_PATTERNS.items():
+        for d in search_dirs:
+            if not d.is_dir():
+                continue
+            is_dl = d == Path.home() / "Downloads"
+            cands = []
+            for pat in patterns:
+                for fp in glob.glob(str(d / pat)):
+                    try:
+                        mt = os.path.getmtime(fp)
+                    except OSError:
+                        continue
+                    if is_dl and (now_ts - mt) > max_age_hours * 3600:
+                        continue
+                    cands.append((mt, fp))
+            if cands:
+                cands.sort(key=lambda x: x[0], reverse=True)
+                result[mkt] = cands[0][1]
+                break
+    return result
+
+
+def load_latest_bfindex_big_trades(max_age_hours: float = 36.0) -> tuple[list[dict], str]:
+    """加载并合并最新的 标盘 + 大小 + 亚盘 大额交易记录，过滤已过期场次。"""
+    paths = find_latest_big_trade_csvs(max_age_hours=max_age_hours)
+    if not paths:
+        return [], ""
+    now_ts = time.time()
+    all_rows: list[dict] = []
+    loaded_mkts: list[str] = []
+    for mkt, fp in paths.items():
+        try:
+            parsed = parse_bfindex_big_trades_csv(fp)
+            fresh = [
+                r for r in parsed
+                if r["kickoff_ts"] is None or (now_ts - 3 * 3600) <= r["kickoff_ts"] <= (now_ts + 72 * 3600)
+            ]
+            if fresh:
+                all_rows.extend(fresh)
+                loaded_mkts.append(f"{mkt}{len(fresh)}笔")
+        except Exception as e:
+            print(f"[BFindex大单] 解析 {fp} 异常: {type(e).__name__}: {e}")
+    all_rows.sort(key=lambda x: x["amount"], reverse=True)
+    status = f"BF大单({'/'.join(loaded_mkts)})" if loaded_mkts else ""
+    return all_rows, status
+
+
+def _cn_fuzzy_eq(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    sa = re.sub(r"\s+", "", a)
+    sb = re.sub(r"\s+", "", b)
+    if sa in sb or sb in sa:
+        return True
+    short, long_s = (sa, sb) if len(sa) <= len(sb) else (sb, sa)
+    if len(short) >= 2:
+        it = iter(long_s)
+        if all(ch in it for ch in short):
+            return True
+    return False
+
+
+def match_big_trades_for_match(home: str, away: str, all_big_trades: list[dict]) -> list[dict]:
+    """按主客队中文模糊匹配某场比赛的全部大额交易（按金额降序）。"""
+    if not all_big_trades:
+        return []
+    matched = [
+        t for t in all_big_trades
+        if _cn_fuzzy_eq(home, t["home"]) and _cn_fuzzy_eq(away, t["away"])
+    ]
+    matched.sort(key=lambda x: x["amount"], reverse=True)
+    return matched
+
+
+def summarize_std_big_trades(trades: list[dict]) -> dict[str, dict[str, int]]:
+    """统计标盘大额交易中 主胜/平局/客胜 的 买/卖 总额，供冷门预警模型使用。"""
+    summary = {
+        "home": {"buy": 0, "sell": 0},
+        "draw": {"buy": 0, "sell": 0},
+        "away": {"buy": 0, "sell": 0},
+    }
+    for t in trades:
+        if t.get("market") != "标盘":
+            continue
+        opt = t.get("option") or ""
+        side_key = "home" if "主" in opt else ("away" if "客" in opt else ("draw" if "平" in opt else None))
+        if not side_key:
+            continue
+        attr = t.get("side") or ""
+        if attr == "买":
+            summary[side_key]["buy"] += int(t.get("amount") or 0)
+        elif attr == "卖":
+            summary[side_key]["sell"] += int(t.get("amount") or 0)
+    return summary
+
+
+def _render_bfi_big_trades_html(trades: list[dict]) -> str:
+    """紧凑手机竖屏友好的 BFindex 大额交易展示区块。"""
+    if not trades:
+        return ""
+    # 按市场+选项+属性聚合汇总
+    agg: dict[tuple[str, str, str], int] = {}
+    for t in trades:
+        k = (t["market"], t["option"], t["side"])
+        agg[k] = agg.get(k, 0) + t["amount"]
+
+    top_agg = sorted(agg.items(), key=lambda x: x[1], reverse=True)[:4]
+    chips = []
+    for (mkt, opt, side), amt in top_agg:
+        if side == "买":
+            bg, fg = "#dbeafe", "#1d4ed8"
+        elif side == "卖":
+            bg, fg = "#fee2e2", "#b91c1c"
+        else:
+            bg, fg = "#f1f5f9", "#475569"
+        amt_s = f"${amt/1000:.1f}k" if amt >= 1000 else f"${amt}"
+        chips.append(
+            f"<span style='display:inline-block;background:{bg};color:{fg};font-weight:700;"
+            f"padding:0 4px;border-radius:3px;margin:1px 3px 1px 0;font-size:10px;'>"
+            f"[{mkt}]{opt} {side}{amt_s}</span>"
+        )
+
+    lines = []
+    for t in trades[:4]:
+        side = t["side"]
+        sc = "#1d4ed8" if side == "买" else ("#dc2626" if side == "卖" else "#64748b")
+        lines.append(
+            f"<div style='font-size:10px;color:#334155;line-height:1.4;'>"
+            f"<span style='color:#64748b;'>[{t['market']}]</span> "
+            f"<b>{t['option']}</b> <span style='color:{sc};font-weight:700;'>{side}</span> "
+            f"<b>${t['amount']:,}</b>@{_fmt_price(t['price'])} "
+            f"<span style='color:#64748b;'>({t['pct_str']} · {t['record_time'][-5:]})</span>"
+            f"</div>"
+        )
+
+    return (
+        "<div style='padding:5px 7px;background:#fef2f2;border-top:1px solid #fecaca;'>"
+        f"<div style='font-weight:700;color:#991b1b;font-size:10.5px;margin-bottom:2px;'>🔥 BFindex 大额交易 ({len(trades)}笔)</div>"
+        f"<div style='margin-bottom:2px;'>{''.join(chips)}</div>"
+        f"{''.join(lines)}"
+        "</div>"
+    )

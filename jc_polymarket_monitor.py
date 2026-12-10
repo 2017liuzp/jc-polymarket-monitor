@@ -13,7 +13,13 @@ from urllib.parse import quote
 import requests
 from nowscore_client import fetch_nowscore_odds_summary
 from gsheets_manager import validate_and_build_strategies, upsert_strategies_to_sheet
-from bfindex_csv_parser import load_latest_bfindex_data, build_bfindex_html, build_bfindex_ai_brief
+from bfindex_csv_parser import (
+    load_latest_bfindex_data,
+    load_latest_bfindex_big_trades,
+    match_big_trades_for_match,
+    build_bfindex_html,
+    build_bfindex_ai_brief,
+)
 try:
     from modeling.monitor_adapter import run_prematch_quant, build_quant_html, build_quant_ai_brief
 except Exception:
@@ -2525,6 +2531,9 @@ def main():
     pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
     arb_rows, arb_note = fetch_arbworld_moneyway() if jc_matches else ([], "未拉取")
     bfindex_map, bfindex_note = load_latest_bfindex_data(biz_date) if jc_matches else ({}, "")
+    bf_big_trades, bf_big_note = load_latest_bfindex_big_trades() if jc_matches else ([], "")
+    if bf_big_note:
+        bfindex_note = f"{bfindex_note} + {bf_big_note}" if bfindex_note else bf_big_note
     if bfindex_note:
         print(f"[BFindex] {bfindex_note}")
     jc_rate_map, jc_rate_note = fetch_sporttery_support_rates() if jc_matches else ({}, "未拉取")
@@ -2593,6 +2602,11 @@ def main():
                 jc["bf_back"] = [round(s["bid_price"], 2) for s in bfi["sides"]]
             if not jc["bf_lay"] and all((s.get("ask_price") or 0) > 1.0 for s in bfi["sides"]):
                 jc["bf_lay"] = [round(s["ask_price"], 2) for s in bfi["sides"]]
+        matched_bt = match_big_trades_for_match(jc["home"], jc["away"], bf_big_trades)
+        if matched_bt:
+            jc["bf_big_trades"] = matched_bt
+            if isinstance(jc.get("bfindex"), dict):
+                jc["bfindex"] = dict(jc["bfindex"], big_trades=matched_bt)
 
         rate_info = jc_rate_map.get(jc["match_num"]) if isinstance(jc_rate_map.get(jc["match_num"]), dict) else {}
         if not jc["jqs"] and rate_info.get("ttg"):

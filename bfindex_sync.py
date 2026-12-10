@@ -21,11 +21,22 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from bfindex_csv_parser import CSV_PATTERNS, filter_fresh_matches, parse_bfindex_csv
+from bfindex_csv_parser import (
+    BIG_TRADE_PATTERNS,
+    CSV_PATTERNS,
+    filter_fresh_matches,
+    parse_bfindex_big_trades_csv,
+    parse_bfindex_csv,
+)
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DATA_DIR = PROJECT_DIR / "bfindex_data"
 TARGET_NAME = "足球_竞彩赛事_latest.csv"
+BIG_TARGET_NAMES = {
+    "标盘": "标盘_竞彩赛事_latest.csv",
+    "大小": "大小_竞彩赛事_latest.csv",
+    "亚盘": "亚盘_竞彩赛事_latest.csv",
+}
 DOWNLOADS = Path(os.getenv("BFINDEX_DOWNLOAD_DIR", str(Path.home() / "Downloads")))
 POLL_SECONDS = 3
 
@@ -68,13 +79,47 @@ def git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
 
 def list_exports() -> dict[str, float]:
     found = {}
-    for pat in CSV_PATTERNS:
+    all_pats = list(CSV_PATTERNS)
+    for pats in BIG_TRADE_PATTERNS.values():
+        all_pats.extend(pats)
+    for pat in all_pats:
         for fp in glob.glob(str(DOWNLOADS / pat)):
             try:
                 found[fp] = os.path.getmtime(fp)
             except OSError:
                 pass
     return found
+
+
+def _sync_big_trades_to_data_dir() -> list[str]:
+    """扫描 Downloads 中最近 24h 最新的 标盘/大小/亚盘 大额交易 CSV 并复制到 bfindex_data/。"""
+    now_ts = time.time()
+    synced_rels: list[str] = []
+    DATA_DIR.mkdir(exist_ok=True)
+    for mkt, pats in BIG_TRADE_PATTERNS.items():
+        cands = []
+        for pat in pats:
+            for fp in glob.glob(str(DOWNLOADS / pat)):
+                try:
+                    mt = os.path.getmtime(fp)
+                    if (now_ts - mt) <= 24 * 3600:
+                        cands.append((mt, fp))
+                except OSError:
+                    continue
+        if not cands:
+            continue
+        cands.sort(key=lambda x: x[0], reverse=True)
+        latest_fp = cands[0][1]
+        if not wait_stable(latest_fp, timeout=8.0):
+            continue
+        rows = parse_bfindex_big_trades_csv(latest_fp)
+        if not rows:
+            continue
+        target = DATA_DIR / BIG_TARGET_NAMES[mkt]
+        shutil.copyfile(latest_fp, target)
+        log(f"✔ 已同步大额交易 [{mkt}] {os.path.basename(latest_fp)} ({len(rows)} 笔) -> {target.relative_to(PROJECT_DIR)}")
+        synced_rels.append(f"bfindex_data/{BIG_TARGET_NAMES[mkt]}")
+    return synced_rels
 
 
 def wait_stable(fp: str, timeout: float = 15.0) -> bool:
@@ -97,42 +142,62 @@ def process_file(fp: str, mode: str) -> bool:
     if not wait_stable(fp):
         log(f"⚠ {name} 未写入完成，跳过")
         return False
-    raw = parse_bfindex_csv(fp)
-    fresh = filter_fresh_matches(raw)
-    if not raw:
-        log(f"⚠ {name} 无法解析出场次（是否导出了正确的页面？），跳过")
-        return False
-    with_num = sum(1 for v in fresh.values() if v.get("match_num"))
-    log(f"✔ 检测到新导出 {name}：共 {len(raw)} 场，未过期 {len(fresh)} 场（带竞彩编号 {with_num} 场）")
-    if not fresh:
-        log("⚠ 场次全部已开赛/过期，未同步")
-        return False
-    if with_num == 0:
-        log("提示：建议在 BFindex 左上角下拉框选「竞彩赛事」后再导出，按 周X00N 编号匹配最准确")
 
     DATA_DIR.mkdir(exist_ok=True)
-    for old in glob.glob(str(DATA_DIR / "足球_*.csv")):
-        if os.path.basename(old) != TARGET_NAME:
-            os.remove(old)
-    target = DATA_DIR / TARGET_NAME
-    shutil.copyfile(fp, target)
-    log(f"已保存到 {target.relative_to(PROJECT_DIR)}")
+    rels_to_commit: list[str] = []
+    summary_parts: list[str] = []
+
+    if name.startswith("足球_"):
+        raw = parse_bfindex_csv(fp)
+        fresh = filter_fresh_matches(raw)
+        if not raw:
+            log(f"⚠ {name} 无法解析出场次（是否导出了正确的页面？），跳过")
+            return False
+        with_num = sum(1 for v in fresh.values() if v.get("match_num"))
+        log(f"✔ 检测到新导出 {name}：共 {len(raw)} 场，未过期 {len(fresh)} 场（带竞彩编号 {with_num} 场）")
+        if not fresh:
+            log("⚠ 场次全部已开赛/过期，未同步")
+            return False
+        if with_num == 0:
+            log("提示：建议在 BFindex 左上角下拉框选「竞彩赛事」后再导出，按 周X00N 编号匹配最准确")
+
+        for old in glob.glob(str(DATA_DIR / "足球_*.csv")):
+            if os.path.basename(old) != TARGET_NAME:
+                os.remove(old)
+        target = DATA_DIR / TARGET_NAME
+        shutil.copyfile(fp, target)
+        log(f"已保存到 {target.relative_to(PROJECT_DIR)}")
+        rels_to_commit.append(f"bfindex_data/{TARGET_NAME}")
+        summary_parts.append(f"{len(fresh)} matches")
+
+    # 无论触发的是 足球_* 还是 标盘/大小/亚盘_*，都顺带把最新大额交易 CSV 一并同步
+    big_rels = _sync_big_trades_to_data_dir()
+    rels_to_commit.extend(big_rels)
+    if big_rels:
+        summary_parts.append(f"{len(big_rels)} big-trade feeds")
+
+    if not rels_to_commit:
+        log(f"⚠ {name} 未匹配到有效 BFindex 数据，跳过")
+        return False
 
     if mode == "local":
         log("开始本机运行 jc_polymarket_monitor.py ...")
-        env = dict(os.environ, BFINDEX_CSV_PATH=str(target))
+        env = dict(os.environ)
+        main_target = DATA_DIR / TARGET_NAME
+        if main_target.is_file():
+            env["BFINDEX_CSV_PATH"] = str(main_target)
         rc = subprocess.run([sys.executable, "jc_polymarket_monitor.py"], cwd=PROJECT_DIR, env=env).returncode
         log("✅ 本机分析完成，请查收邮件" if rc == 0 else f"❌ 本机运行失败（退出码 {rc}）")
         return rc == 0
     if mode == "no-push":
         return True
 
-    rel = f"bfindex_data/{TARGET_NAME}"
-    git("add", "-f", rel)
-    if git("diff", "--cached", "--quiet", "--", rel, check=False).returncode == 0:
+    for rel in rels_to_commit:
+        git("add", "-f", rel)
+    if git("diff", "--cached", "--quiet", "--", *rels_to_commit, check=False).returncode == 0:
         log("文件内容与上次一致，无需推送")
         return True
-    git("commit", "-m", f"data: BFindex export {datetime.now().strftime('%m-%d %H:%M')} ({len(fresh)} matches)", "--", rel)
+    git("commit", "-m", f"data: BFindex export {datetime.now().strftime('%m-%d %H:%M')} ({', '.join(summary_parts)})", "--", *rels_to_commit)
     for attempt in range(3):
         git("pull", "--rebase", "--autostash", "origin", "main", check=False)
         res = git("push", "origin", "HEAD:main", check=False)

@@ -94,6 +94,13 @@ def run_prematch_quant(
         asian_str = str(jc.get("asian") or jc.get("ns_asian") or "").strip() or None
         pm_probs, pm_fav_obi, pm_vol = _extract_pm_signals(pm_data, jc.get("home", ""), jc.get("away", ""))
         bf_hot = _extract_bf_hot_index(jc)
+        bf_bt_std = None
+        if jc.get("bf_big_trades"):
+            try:
+                from bfindex_csv_parser import summarize_std_big_trades
+                bf_bt_std = summarize_std_big_trades(jc["bf_big_trades"])
+            except Exception:
+                bf_bt_std = None
 
         inp = MatchInput(
             league=str(jc.get("league") or ""),
@@ -106,6 +113,7 @@ def run_prematch_quant(
             pm_fav_obi=pm_fav_obi,
             pm_vol=pm_vol,
             bf_fav_hot_index=bf_hot,
+            bf_big_trade_std=bf_bt_std,
         )
         return analyze_match(inp, cache=cache, enable_network=enable_network)
     except Exception:

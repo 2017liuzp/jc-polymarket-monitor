@@ -40,6 +40,7 @@ class MatchInput:
     pm_fav_obi: float | None = None  # Order book imbalance on favorite side (negative = sell pressure)
     pm_vol: float = 0.0
     bf_fav_hot_index: float | None = None
+    bf_big_trade_std: dict[str, dict[str, int]] | None = None
     extra_tags: list[str] = field(default_factory=list)
 
 
@@ -68,6 +69,7 @@ def compute_upset_score(
     pm_fav_obi: float | None = None,
     pm_probs: dict[str, float] | None = None,
     bf_fav_hot_index: float | None = None,
+    bf_big_trade_std: dict[str, dict[str, int]] | None = None,
 ) -> dict[str, Any]:
     """
     Compute 0-100 Upset Alert Score when there is a clear market favorite (sharp prob >= 55%).
@@ -126,6 +128,13 @@ def compute_upset_score(
     if bf_fav_hot_index is not None and bf_fav_hot_index >= 70.0:
         score += 10.0
         reasons.append(f"必发热门过热(指数{bf_fav_hot_index:.0f})")
+    if bf_big_trade_std and fav_side in bf_big_trade_std:
+        fav_bt = bf_big_trade_std[fav_side]
+        net_sell = int(fav_bt.get("sell") or 0) - int(fav_bt.get("buy") or 0)
+        if net_sell >= 15000:
+            pts = min(22.0, (net_sell / 60000.0) * 22.0)
+            score += pts
+            reasons.append(f"BF大单出货(净卖${net_sell/1000:.1f}k)")
 
     final_score = int(round(min(100.0, score)))
     level = "HIGH" if final_score >= 55 else ("MEDIUM" if final_score >= 30 else "LOW")
@@ -253,6 +262,7 @@ def analyze_match(
         pm_fav_obi=inp.pm_fav_obi,
         pm_probs=inp.pm_probs,
         bf_fav_hot_index=inp.bf_fav_hot_index,
+        bf_big_trade_std=inp.bf_big_trade_std,
     )
 
     return {
