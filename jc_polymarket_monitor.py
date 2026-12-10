@@ -2745,6 +2745,7 @@ def main():
         upsert_records_csv(items, biz_date, ai_map)
 
     cards, nav_items = [], []
+    dash_url = os.getenv("DASHBOARD_URL", "").strip().rstrip("/")
     matched_cnt = sum(1 for x in items if x["pm"])
     anomaly_cnt = sum(1 for x in items if x["anomalies"])
     euro_cnt = sum(1 for x in items if x["jc"]["euro"] or x["jc"]["asian"] or x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
@@ -3002,8 +3003,10 @@ def main():
         nav_mark = "🔴" if u_sc >= 55 else ("🟡" if u_sc >= 30 else ("🔥" if is_hot else ""))
         nav_bd = "#fca5a5" if is_hot else "#cbd5e1"
         nav_bg = "#fef2f2" if is_hot else "#f8fafc"
+        nav_href = f"{dash_url}/#{anchor_id}" if dash_url else f"#{anchor_id}"
+        nav_target = " target='_blank'" if dash_url else ""
         nav_items.append(
-            f"<a href='#{anchor_id}' style='display:inline-block;text-decoration:none;background:{nav_bg};"
+            f"<a href='{nav_href}'{nav_target} style='display:inline-block;text-decoration:none;background:{nav_bg};"
             f"border:1px solid {nav_bd};border-radius:6px;padding:4px 9px;margin:3px 5px 3px 0;"
             f"font-size:12.5px;color:#0f172a;line-height:1.4;'>"
             f"<span style='color:#1d4ed8;font-weight:700;margin-right:4px;'>{jc['match_num']}</span>"
@@ -3011,8 +3014,10 @@ def main():
             f"{(' ' + nav_mark) if nav_mark else ''}</a>"
         )
         back_top_link = (
-            "<a href='#top-nav' style='display:inline-block;text-decoration:none;background:#e2e8f0;color:#334155;"
-            "font-size:11px;font-weight:700;padding:2px 6px;border-radius:5px;margin-left:5px;vertical-align:middle;'>↑目录</a>"
+            f"<a href='{dash_url}/#{anchor_id}' target='_blank' style='display:inline-block;text-decoration:none;background:#e0f2fe;color:#0369a1;"
+            "font-size:11px;font-weight:700;padding:2px 6px;border-radius:5px;margin-left:5px;vertical-align:middle;'>🌐终端</a>"
+            if dash_url
+            else ""
         )
 
         cards.append(f"""
@@ -3138,7 +3143,6 @@ def main():
         except Exception as e:
             print(f"[Dashboard] 生成异常(已忽略): {type(e).__name__}: {e}")
 
-    dash_url = os.getenv("DASHBOARD_URL", "").strip()
     dash_btn_html = (
         f"<div style='margin-top:10px;'><a href='{dash_url}' target='_blank' style='display:inline-block;"
         "background:linear-gradient(90deg,#0284c7,#2563eb);color:#ffffff;text-decoration:none;"
@@ -3147,12 +3151,12 @@ def main():
         else ""
     )
 
+    nav_sub = "点击直达金融终端网页对应场次" if dash_url else "点击跳转"
     nav_html = (
         f"""
         <div style="background:#ffffff;border:1px solid #cbd5e1;border-left:4px solid #0f172a;border-radius:10px;padding:10px 12px;margin-bottom:14px;">
           <div style="font-weight:700;color:#0f172a;font-size:13px;margin-bottom:6px;">
-            🧭 今日未开赛快速导航（共 {len(nav_items)} 场 · 点击直达）
-            <span style="font-weight:400;color:#64748b;font-size:11.5px;margin-left:6px;">每场右上角可点「↑目录」一键返回</span>
+            🧭 今日未开赛快速导航（共 {len(nav_items)} 场 · {nav_sub}）
           </div>
           <div>{''.join(nav_items)}</div>
         </div>"""

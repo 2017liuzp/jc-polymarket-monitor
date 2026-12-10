@@ -790,6 +790,10 @@ renderMetaAndKPI();
 renderSidebar();
 renderMatches();
 renderReview();
+if (window.location.hash) {
+  const targetEl = document.querySelector(window.location.hash);
+  if (targetEl) setTimeout(() => targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+}
 </script>
 </body>
 </html>
