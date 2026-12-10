@@ -131,8 +131,41 @@ def build_quant_ai_brief(quant: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
+def _format_value_bet_cn(vb: dict[str, Any]) -> str:
+    """Translate raw market/selection keys (e.g. asian_handicap away(-0.25)) into intuitive Chinese."""
+    market_map = {
+        "asian_handicap": "亚盘",
+        "jc": "竞彩",
+        "polymarket": "PM",
+    }
+    side_map = {"home": "主胜", "draw": "平局", "away": "客胜"}
+    mkt = market_map.get(str(vb.get("market") or ""), str(vb.get("market") or ""))
+    sel = str(vb.get("selection") or "")
+
+    if vb.get("market") == "asian_handicap":
+        # selection format: "home(-0.25)" or "away(-0.25)" where number is home_handicap
+        if sel.startswith("home(") and sel.endswith(")"):
+            try:
+                val = float(sel[5:-1])
+                sel_cn = f"主({val:+g})" if val != 0 else "主(0)"
+            except ValueError:
+                sel_cn = sel
+        elif sel.startswith("away(") and sel.endswith(")"):
+            try:
+                # Flip sign to away perspective: home -0.25 => away +0.25 (客受让)
+                val = -float(sel[5:-1])
+                sel_cn = f"客({val:+g})" if val != 0 else "客(0)"
+            except ValueError:
+                sel_cn = sel
+        else:
+            sel_cn = sel
+    else:
+        sel_cn = side_map.get(sel, sel)
+    return f"{mkt} {sel_cn}"
+
+
 def build_quant_html(quant: dict[str, Any] | None) -> str:
-    """Render a compact HTML card for jc_polymarket_monitor.py email reports."""
+    """Render a compact, small-font HTML card for jc_polymarket_monitor.py email reports."""
     if not isinstance(quant, dict):
         return ""
     probs = quant.get("probs") or {}
@@ -146,48 +179,59 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
     ua = quant.get("upset_alert") or {}
 
     mode_str = html_lib.escape(str(quant.get("model_mode") or "sharp_only"))
-    lines = [
-        f"<span><strong>融合1X2</strong>：主 <b>{b['home']*100:.1f}%</b> / 平 <b>{b['draw']*100:.1f}%</b> / 客 <b>{b['away']*100:.1f}%</b></span>"
-    ]
-    if f:
-        lines.append(
-            f"<span style='color:#64748b;'>（底模：主 {f['home']*100:.1f}% / 平 {f['draw']*100:.1f}% / 客 {f['away']*100:.1f}%）</span>"
-        )
 
-    row2: list[str] = []
+    # Row 1: Blended 1X2 + Base Model 1X2
+    row1 = (
+        f"<strong>融合1X2</strong> 主<b>{b['home']*100:.1f}%</b>/平<b>{b['draw']*100:.1f}%</b>/客<b>{b['away']*100:.1f}%</b>"
+    )
+    if f:
+        row1 += f" <span style='color:#64748b;'>(底模 {f['home']*100:.1f}/{f['draw']*100:.1f}/{f['away']*100:.1f}%)</span>"
+
+    # Row 2: Expected Goals + O/U + Asian Handicap
+    row2_parts: list[str] = []
     if g:
         ou = g.get("over_under") or {}
-        row2.append(
-            f"预期进球 <b>{g['lambda_home']:.2f} - {g['lambda_away']:.2f}</b>（大{ou.get('total_line', 2.5)}球 {ou.get('over_prob', 0)*100:.1f}%）"
+        row2_parts.append(
+            f"预期进球 <b>{g['lambda_home']:.2f}-{g['lambda_away']:.2f}</b> (大{ou.get('total_line', 2.5)}球 {ou.get('over_prob', 0)*100:.1f}%)"
         )
         ah = g.get("asian_handicap")
         if ah:
-            row2.append(
-                f"亚盘({ah['home_handicap']:+g}) 主赢 {ah['home_win_prob']*100:.1f}% / 客赢 {ah['away_win_prob']*100:.1f}%"
+            h_line = ah["home_handicap"]
+            h_str = f"{h_line:+g}" if h_line != 0 else "0"
+            row2_parts.append(
+                f"亚盘(主{h_str}) 主赢{ah['home_win_prob']*100:.1f}%/客赢{ah['away_win_prob']*100:.1f}%"
             )
 
+    # Badges: Value Bet & Upset Alert
     badges: list[str] = []
     if vb:
+        vb_cn = html_lib.escape(_format_value_bet_cn(vb))
         badges.append(
-            f"<span style='display:inline-block;background:#dcfce7;color:#166534;padding:1px 6px;border-radius:4px;font-weight:700;margin-right:6px;'>"
-            f"💎 价值: {html_lib.escape(str(vb['market']))} {html_lib.escape(str(vb['selection']))} EV {vb['ev']*100:+.1f}% (Kelly {vb['kelly']*100:.1f}%)</span>"
+            f"<span style='display:inline-block;background:#dcfce7;color:#166534;padding:0px 5px;border-radius:3px;font-weight:700;margin-right:4px;'>"
+            f"💎 {vb_cn} EV {vb['ev']*100:+.1f}% (建议仓位{vb['kelly']*100:.1f}%)</span>"
         )
     if ua.get("score", 0) >= 30:
         is_high = ua.get("level") == "HIGH"
         bg, fg = ("#fee2e2", "#991b1b") if is_high else ("#fef3c7", "#92400e")
         reasons = html_lib.escape("；".join(ua.get("reasons") or []))
         badges.append(
-            f"<span style='display:inline-block;background:{bg};color:{fg};padding:1px 6px;border-radius:4px;font-weight:700;'>"
-            f"⚠ 冷门预警 {ua['score']}分({ua['level']}): {reasons}</span>"
+            f"<span style='display:inline-block;background:{bg};color:{fg};padding:0px 5px;border-radius:3px;font-weight:700;'>"
+            f"⚠ 冷门预警{ua['score']}分: {reasons}</span>"
         )
 
-    row2_html = f"<div style='margin-top:3px;color:#334155;'>{' &nbsp;|&nbsp; '.join(row2)}</div>" if row2 else ""
-    badge_html = f"<div style='margin-top:4px;'>{''.join(badges)}</div>" if badges else ""
+    row2_html = f"<div style='margin-top:2px;color:#334155;'>{' &nbsp;|&nbsp; '.join(row2_parts)}</div>" if row2_parts else ""
+    badge_html = f"<div style='margin-top:3px;'>{''.join(badges)}</div>" if badges else ""
+    legend_html = (
+        "<div style='margin-top:3px;font-size:10px;color:#64748b;line-height:1.35;'>"
+        "注：底模基于攻防统计与Dixon-Coles推导；亚盘=亚洲让球盘（主-0.25即主让平半，对应客+0.25受让）；EV=正期望收益率，仓位按1/4凯利计算。"
+        "</div>"
+    )
 
     return (
         "<div style='background:#f0f9ff;border:1px solid #bae6fd;border-left:3px solid #0284c7;"
-        "border-radius:6px;padding:7px 10px;margin-top:6px;font-size:12px;color:#0f172a;line-height:1.6;'>"
-        f"<div style='font-weight:700;color:#0369a1;margin-bottom:2px;'>📐 赛前量化底模 <span style='font-weight:400;color:#64748b;font-size:11px;'>[{mode_str}]</span></div>"
-        f"<div>{''.join(lines)}</div>"
-        f"{row2_html}{badge_html}</div>"
+        "border-radius:5px;padding:5px 8px;margin-top:5px;font-size:11px;color:#0f172a;line-height:1.45;'>"
+        f"<div style='font-weight:700;color:#0369a1;font-size:11.5px;margin-bottom:1px;'>📐 赛前量化底模 "
+        f"<span style='font-weight:400;color:#64748b;font-size:10px;'>[{mode_str}]</span></div>"
+        f"<div>{row1}</div>"
+        f"{row2_html}{badge_html}{legend_html}</div>"
     )
