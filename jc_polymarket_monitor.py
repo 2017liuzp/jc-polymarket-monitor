@@ -21,11 +21,17 @@ from bfindex_csv_parser import (
     build_bfindex_ai_brief,
 )
 try:
-    from modeling.monitor_adapter import run_prematch_quant, build_quant_html, build_quant_ai_brief
+    from modeling.monitor_adapter import (
+        run_prematch_quant,
+        build_quant_html,
+        build_quant_ai_brief,
+        build_quant_fallback_strategies,
+    )
 except Exception:
     run_prematch_quant = lambda *a, **kw: None
     build_quant_html = lambda *a, **kw: ""
     build_quant_ai_brief = lambda *a, **kw: None
+    build_quant_fallback_strategies = lambda *a, **kw: {}
 try:
     from web_dashboard import generate_dashboard_html
 except Exception:
@@ -3050,7 +3056,12 @@ def main():
 
     validated_strategies, st_html = ([], "")
     if eligible_items:
-        validated_strategies, st_html = validate_and_build_strategies(eligible_items, ai_map.get("_strategies"))
+        raw_strat = ai_map.get("_strategies") if isinstance(ai_map.get("_strategies"), dict) else None
+        if not raw_strat or not any(k in raw_strat for k in ("稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0")):
+            raw_strat = build_quant_fallback_strategies(eligible_items)
+            if raw_strat:
+                ai_map["_strategies"] = raw_strat
+        validated_strategies, st_html = validate_and_build_strategies(eligible_items, raw_strat)
         if validated_strategies:
             upsert_strategies_to_sheet(biz_date, validated_strategies)
 

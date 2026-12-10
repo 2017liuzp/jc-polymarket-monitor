@@ -20,9 +20,11 @@ from modeling.evaluator import (
 )
 from modeling.monitor_adapter import (
     build_quant_ai_brief,
+    build_quant_fallback_strategies,
     build_quant_html,
     run_prematch_quant,
 )
+from gsheets_manager import validate_and_build_strategies
 
 
 class TestPhase34Integration(unittest.TestCase):
@@ -68,6 +70,37 @@ class TestPhase34Integration(unittest.TestCase):
         brief = build_quant_ai_brief(q)
         self.assertIsNotNone(brief)
         self.assertIn("博洛尼亚", brief)
+
+    def test_quant_fallback_4tier_strategies(self) -> None:
+        items = [
+            {
+                "jc": {"match_num": "周四001", "home": "马赛", "away": "塞尔塔", "had": [1.92, 3.22, 3.35], "hhad": [3.85, 3.47, 1.69], "goal_line": "-1"},
+                "quant": {"probs": {"blended_1x2": {"home": 0.40, "draw": 0.27, "away": 0.33}}, "upset_alert": {"score": 45, "reasons": ["基本面背离"]}},
+            },
+            {
+                "jc": {"match_num": "周四002", "home": "比亚韦", "away": "水晶宫", "had": [4.70, 3.98, 1.48], "hhad": [2.20, 3.40, 2.56], "goal_line": "+1"},
+                "quant": {"probs": {"blended_1x2": {"home": 0.21, "draw": 0.22, "away": 0.57}}, "upset_alert": {"score": 0, "reasons": []}},
+            },
+            {
+                "jc": {"match_num": "周四004", "home": "阿尔克马", "away": "格风暴", "had": [1.28, 4.90, 7.20], "hhad": [1.85, 3.60, 3.10], "goal_line": "-1"},
+                "quant": {"probs": {"blended_1x2": {"home": 0.72, "draw": 0.17, "away": 0.11}}, "upset_alert": {"score": 5, "reasons": []}},
+            },
+            {
+                "jc": {"match_num": "周四005", "home": "弗赖堡", "away": "帕纳辛纳", "had": [1.75, 3.40, 3.80], "hhad": [3.10, 3.35, 1.95], "goal_line": "-1"},
+                "quant": {"probs": {"blended_1x2": {"home": 0.45, "draw": 0.27, "away": 0.28}}, "upset_alert": {"score": 38, "reasons": ["PM卖压"]}},
+            },
+        ]
+        raw = build_quant_fallback_strategies(items)
+        self.assertIn("稳胆", raw)
+        self.assertIn("二串≥2.0", raw)
+        self.assertIn("二串≥3.0", raw)
+        self.assertIn("博单≥10.0", raw)
+        self.assertIn("风险避坑", raw)
+        validated, html = validate_and_build_strategies(items, raw)
+        self.assertEqual(len(validated), 4)
+        self.assertIn("二串≥2.0", html)
+        self.assertIn("二串≥3.0", html)
+        self.assertIn("博单≥10.0", html)
 
     def test_main_scripts_compile_cleanly(self) -> None:
         py_compile.compile(str(ROOT / "jc_polymarket_monitor.py"), doraise=True)

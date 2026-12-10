@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html as html_lib
+from itertools import combinations
 from typing import Any
 
 from modeling.cache import ModelingCache
@@ -264,3 +265,200 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
         f"<div>{row1}</div>"
         f"{row2_html}{micro_html}{badge_html}{legend_html}</div>"
     )
+
+
+def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    Pure-quantitative 4-tier strategy builder (fallback when Gemini/LLM hits 429 or timeout).
+    Produces the exact `_strategies` schema expected by gsheets_manager.validate_and_build_strategies:
+    稳胆 / 二串≥2.0 / 二串≥3.0 / 博单≥10.0 / 风险避坑.
+    """
+    if not eligible_items:
+        return {}
+
+    all_legs: list[dict[str, Any]] = []
+    risk_candidates: list[tuple[float, str]] = []
+
+    for it in eligible_items:
+        jc = it.get("jc") or {}
+        mnum = str(jc.get("match_num") or "").strip()
+        if not mnum:
+            continue
+        quant = it.get("quant") or {}
+        probs_b = (quant.get("probs") or {}).get("blended_1x2") or {}
+        ua = quant.get("upset_alert") or {}
+        u_score = int(ua.get("score") or 0)
+        pin = jc.get("pin_factor") or {}
+        pin_probs = pin.get("pin_probs") or []
+
+        # Collect 风险避坑 candidates
+        if u_score >= 30:
+            reasons = "；".join((ua.get("reasons") or [])[:2])
+            risk_candidates.append((float(u_score), f"{mnum} {jc.get('home')}vs{jc.get('away')}（冷门指数{u_score}分：{reasons}）"))
+        elif pin.get("evs") and min(pin["evs"]) <= -18.0:
+            worst = min(pin["evs"])
+            risk_candidates.append((abs(worst), f"{mnum} {jc.get('home')}vs{jc.get('away')}（热门竞彩EV低至{worst:.1f}%，赔率严重透支）"))
+
+        # 1. HAD legs (胜 / 平 / 负)
+        had = jc.get("had")
+        if isinstance(had, (list, tuple)) and len(had) >= 3:
+            raw_inv = [1.0 / float(o) for o in had[:3] if o and float(o) > 1.0]
+            inv_sum = sum(raw_inv) if len(raw_inv) == 3 else 0.0
+            for idx, (pick, side_key) in enumerate((("胜", "home"), ("平", "draw"), ("负", "away"))):
+                try:
+                    odd = float(had[idx])
+                except (TypeError, ValueError):
+                    continue
+                if odd <= 1.0:
+                    continue
+                p = probs_b.get(side_key)
+                if p is None and len(pin_probs) >= 3:
+                    p = float(pin_probs[idx]) / 100.0
+                if p is None and inv_sum > 0:
+                    p = (1.0 / odd) / inv_sum
+                p = float(p or 0.0)
+                ev = p * odd - 1.0
+                is_fav = (odd == min(float(x) for x in had[:3]))
+                eff_risk = u_score if is_fav else max(0, 20 - u_score // 3)
+                all_legs.append(
+                    {
+                        "match_num": mnum,
+                        "home": jc.get("home", ""),
+                        "away": jc.get("away", ""),
+                        "pick": pick,
+                        "odd": odd,
+                        "prob": p,
+                        "ev": ev,
+                        "risk": eff_risk,
+                    }
+                )
+
+        # 2. HHAD legs (让胜 / 让平 / 让负)
+        hhad = jc.get("hhad")
+        if isinstance(hhad, (list, tuple)) and len(hhad) >= 3:
+            valid_hh = [float(o) for o in hhad[:3] if o and float(o) > 1.0]
+            if len(valid_hh) == 3:
+                inv_s = sum(1.0 / o for o in valid_hh)
+                for idx, pick in enumerate(("让胜", "让平", "让负")):
+                    odd = valid_hh[idx]
+                    p = (1.0 / odd) / inv_s
+                    ev = p * odd - 1.0
+                    all_legs.append(
+                        {
+                            "match_num": mnum,
+                            "home": jc.get("home", ""),
+                            "away": jc.get("away", ""),
+                            "pick": pick,
+                            "odd": odd,
+                            "prob": p,
+                            "ev": ev,
+                            "risk": max(15, u_score // 2),
+                        }
+                    )
+
+    if not all_legs:
+        return {}
+
+    # Best leg per match for steady / value combos
+    strategies: dict[str, Any] = {}
+
+    # Tier 1: 稳胆 (1 leg, low risk, high probability, odd >= 1.18)
+    steady_cands = [lg for lg in all_legs if lg["odd"] >= 1.18 and lg["prob"] >= 0.48 and lg["risk"] < 40]
+    if not steady_cands:
+        steady_cands = [lg for lg in all_legs if lg["odd"] >= 1.15]
+    if steady_cands:
+        best_s = max(steady_cands, key=lambda x: x["prob"] * (1.0 + max(x["ev"], -0.18)) - x["risk"] * 0.003)
+        strategies["稳胆"] = {
+            "legs": [{"match_num": best_s["match_num"], "pick": best_s["pick"]}],
+            "reason": f"量化兜底精选：融合概率{best_s['prob']*100:.1f}%，赔率{best_s['odd']:.2f}（EV {best_s['ev']*100:+.1f}%），冷门风险低",
+        }
+
+    # Helper to pick best 2-leg combo across distinct matches
+    def _best_two_leg(min_odd: float, max_odd: float, mode: str) -> tuple[list[dict[str, Any]], float, float] | None:
+        # Keep top 2 candidate legs per match to keep combinatorics fast
+        by_m: dict[str, list[dict[str, Any]]] = {}
+        for lg in all_legs:
+            by_m.setdefault(lg["match_num"], []).append(lg)
+        pruned: list[dict[str, Any]] = []
+        for m_legs in by_m.values():
+            m_legs.sort(key=lambda x: (x["prob"] if mode == "safe" else x["ev"]), reverse=True)
+            pruned.extend(m_legs[:2])
+
+        best_pair = None
+        best_score = -1e9
+        for a, b in combinations(pruned, 2):
+            if a["match_num"] == b["match_num"]:
+                continue
+            tot_o = a["odd"] * b["odd"]
+            if tot_o < min_odd or tot_o > max_odd:
+                continue
+            tot_p = a["prob"] * b["prob"]
+            tot_ev = tot_p * tot_o - 1.0
+            if mode == "safe":
+                if a["risk"] >= 55 or b["risk"] >= 55:
+                    continue
+                sc = tot_p * (1.0 + max(tot_ev, -0.25))
+            else:
+                sc = tot_ev + 0.35 * tot_p
+            if sc > best_score:
+                best_score = sc
+                best_pair = ([a, b], tot_o, tot_p)
+        return best_pair
+
+    # Tier 2: 二串≥2.0
+    c2 = _best_two_leg(2.0, 3.6, mode="safe") or _best_two_leg(2.0, 5.0, mode="value")
+    if c2:
+        legs2, o2, p2 = c2
+        strategies["二串≥2.0"] = {
+            "legs": [{"match_num": x["match_num"], "pick": x["pick"]} for x in legs2],
+            "reason": f"量化稳健二串：总赔{o2:.2f}，融合命中率{p2*100:.1f}%（EV {(p2*o2-1)*100:+.1f}%）",
+        }
+
+    # Tier 3: 二串≥3.0
+    c3 = _best_two_leg(3.0, 7.5, mode="value")
+    if c3:
+        legs3, o3, p3 = c3
+        strategies["二串≥3.0"] = {
+            "legs": [{"match_num": x["match_num"], "pick": x["pick"]} for x in legs3],
+            "reason": f"量化价值三倍串：总赔{o3:.2f}，融合命中率{p3*100:.1f}%（EV {(p3*o3-1)*100:+.1f}%）",
+        }
+
+    # Tier 4: 博单≥10.0 (2~4 legs, prioritize highest EV legs)
+    by_m_ev: dict[str, dict[str, Any]] = {}
+    for lg in all_legs:
+        if lg["odd"] < 1.55:
+            continue
+        cur = by_m_ev.get(lg["match_num"])
+        if cur is None or lg["ev"] > cur["ev"]:
+            by_m_ev[lg["match_num"]] = lg
+    ev_pool = sorted(by_m_ev.values(), key=lambda x: x["ev"], reverse=True)[:6]
+    best_bo = None
+    best_bo_sc = -1e9
+    for k in (3, 4, 2):
+        if len(ev_pool) < k:
+            continue
+        for comb in combinations(ev_pool, k):
+            tot_o = 1.0
+            tot_p = 1.0
+            for x in comb:
+                tot_o *= x["odd"]
+                tot_p *= x["prob"]
+            if 10.0 <= tot_o <= 45.0:
+                sc = (tot_p * tot_o - 1.0) + 0.5 * tot_p
+                if sc > best_bo_sc:
+                    best_bo_sc = sc
+                    best_bo = (list(comb), tot_o, tot_p)
+        if best_bo:
+            break
+    if best_bo:
+        legs_b, ob, pb = best_bo
+        strategies["博单≥10.0"] = {
+            "legs": [{"match_num": x["match_num"], "pick": x["pick"]} for x in legs_b],
+            "reason": f"量化高赔价值博单({len(legs_b)}串1)：总赔{ob:.2f}，融合命中率{pb*100:.1f}%（EV {(pb*ob-1)*100:+.1f}%）",
+        }
+
+    if risk_candidates:
+        risk_candidates.sort(key=lambda x: x[0], reverse=True)
+        strategies["风险避坑"] = "；".join(txt for _, txt in risk_candidates[:2])
+
+    return strategies
