@@ -1927,14 +1927,14 @@ def fmt_kelly_var_html(kv: list | None) -> str:
     if not kv:
         return ""
     parts = [f"{lbl} <span style='color:{'#16a34a' if v <= 0.04 else ('#dc2626' if v >= 0.15 else '#334155')};font-weight:700;'>{v:.2f}</span>" for lbl, v in zip(("胜", "平", "负"), kv)]
-    return " &nbsp;|&nbsp; ".join(parts) + " <span style='color:#94a3b8;font-size:11px;'>(≤0.04统一 / ≥0.15分歧)</span>"
+    return " &nbsp;|&nbsp; ".join(parts) + "<br/><span style='color:#94a3b8;font-size:11px;'>(≤0.04统一 / ≥0.15分歧)</span>"
 
 
 def fmt_betfair_html(bf_back: list | None, bf_lay: list | None) -> str:
     if not bf_back and not bf_lay:
         return ""
     parts = [f"{lbl} <strong style='color:#0369a1;'>{f'{bf_back[i]:.2f}' if bf_back else '-'}</strong>/<span style='color:#dc2626;'>{f'{bf_lay[i]:.2f}' if bf_lay else '-'}</span>" for i, lbl in enumerate(("主", "平", "客"))]
-    return " &nbsp;|&nbsp; ".join(parts) + " <span style='color:#94a3b8;font-size:11px;'>(买Back / 卖Lay)</span>"
+    return " &nbsp;|&nbsp; ".join(parts) + "<br/><span style='color:#94a3b8;font-size:11px;'>(买Back / 卖Lay)</span>"
 
 
 def calc_jc_euro_html(had: list | None, euro: list | None, euro_pin: list | None, prev_euro: list | None, init_euro: list | None) -> tuple[str, bool]:
@@ -1944,7 +1944,7 @@ def calc_jc_euro_html(had: list | None, euro: list | None, euro_pin: list | None
     ie = init_euro if (init_euro and len(init_euro) >= 3) else [None, None, None]
     euro_str = f"胜 {fmt_dual_odds(euro[0], pe[0], ie[0])} &nbsp;|&nbsp; 平 {fmt_dual_odds(euro[1], pe[1], ie[1])} &nbsp;|&nbsp; 负 {fmt_dual_odds(euro[2], pe[2], ie[2])}"
     if euro_pin and len(euro_pin) >= 3 and all(x is not None for x in euro_pin[:3]):
-        euro_str += f" <span style='color:#64748b;font-size:11.5px;'>(平博 {euro_pin[0]:.2f}/{euro_pin[1]:.2f}/{euro_pin[2]:.2f})</span>"
+        euro_str += f"<br/><span style='color:#64748b;font-size:11px;'>(平博 {euro_pin[0]:.2f}/{euro_pin[1]:.2f}/{euro_pin[2]:.2f})</span>"
     if not had:
         return euro_str, False
     jc_p, eu_p = norm_probs(had), norm_probs(euro)
@@ -2776,7 +2776,7 @@ def main():
         if jc.get("asian_lean") and jc["asian_lean"].get("label"):
             al = jc["asian_lean"]
             al_c = "#15803d" if al["lean"] == "上盘" else ("#b91c1c" if al["lean"] == "下盘" else "#475569")
-            raw_odds_pairs.append(("亚指倾向", f"<strong style='color:{al_c};'>{al['label']}</strong> <span style='color:#64748b;font-size:12px;'>({al['detail']})</span>"))
+            raw_odds_pairs.append(("亚指倾向", f"<strong style='color:{al_c};'>{al['label']}</strong><br/><span style='color:#64748b;font-size:11px;'>({al['detail']})</span>"))
         if kv_html := fmt_kelly_var_html(jc.get("kelly_var")):
             raw_odds_pairs.append(("凯利方差", kv_html))
         if bf_html := fmt_betfair_html(jc.get("bf_back"), jc.get("bf_lay")):
@@ -2992,21 +2992,21 @@ def main():
 
         cards.append(f"""
         <div style="border:1.5px solid {border_color};border-radius:12px;overflow:hidden;margin-bottom:22px;background:#ffffff;box-shadow:0 2px 8px rgba(15,23,42,0.06);">
-          <div style="background:{header_bg};padding:12px 16px;border-bottom:1px solid #e2e8f0;">
+          <div style="background:{header_bg};padding:10px 12px;border-bottom:1px solid #e2e8f0;">
             <table style="width:100%;border-collapse:collapse;">
               <tr>
-                <td style="width:26%;text-align:left;vertical-align:middle;white-space:nowrap;">
-                  <span style="display:inline-block;background:linear-gradient(180deg,#2563eb 0%,#1e3a8a 100%);color:#ffffff;border-bottom:2.5px solid #172554;box-shadow:0 2px 4px rgba(30,58,138,0.28);font-size:12.5px;font-weight:700;padding:3px 9px;border-radius:6px;margin-right:6px;vertical-align:middle;">{jc['match_num']}</span>{league_pill}
+                <td style="text-align:left;vertical-align:middle;white-space:nowrap;">
+                  <span style="display:inline-block;background:linear-gradient(180deg,#2563eb 0%,#1e3a8a 100%);color:#ffffff;border-bottom:2px solid #172554;box-shadow:0 1px 3px rgba(30,58,138,0.28);font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:5px;margin-right:5px;vertical-align:middle;">{jc['match_num']}</span>{league_pill}
                 </td>
-                <td style="width:48%;text-align:center;vertical-align:middle;">
-                  <span style="font-size:17.5px;font-weight:800;color:#0f172a;vertical-align:middle;">{h_logo_img}{jc['home']} <span style="color:#94a3b8;font-weight:400;font-size:14px;margin:0 4px;">vs</span> {jc['away']}{a_logo_img}</span>
-                </td>
-                <td style="width:26%;text-align:right;vertical-align:middle;white-space:nowrap;">
-                  <span style="font-size:12.5px;color:#64748b;vertical-align:middle;">({jc['kickoff_str']})</span>{phase_pill}
+                <td style="text-align:right;vertical-align:middle;white-space:nowrap;">
+                  <span style="font-size:11.5px;color:#64748b;vertical-align:middle;">({jc['kickoff_str']})</span>{phase_pill}
                 </td>
               </tr>
             </table>
-            <div style="margin-top:8px;line-height:2.0;text-align:center;">{''.join(badges)}{quick_links}</div>
+            <div style="margin-top:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              <span style="font-size:16.5px;font-weight:800;color:#0f172a;vertical-align:middle;">{h_logo_img}{jc['home']}<span style="color:#94a3b8;font-weight:400;font-size:13px;margin:0 6px;">vs</span>{jc['away']}{a_logo_img}</span>
+            </div>
+            <div style="margin-top:6px;line-height:1.9;text-align:center;">{''.join(badges)}{quick_links}</div>
           </div>
           <div style="padding:14px 16px;">
             {kpi_strip_html}
