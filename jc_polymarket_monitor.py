@@ -2740,7 +2740,7 @@ def main():
     if items:
         upsert_records_csv(items, biz_date, ai_map)
 
-    cards = []
+    cards, nav_items = [], []
     matched_cnt = sum(1 for x in items if x["pm"])
     anomaly_cnt = sum(1 for x in items if x["anomalies"])
     euro_cnt = sum(1 for x in items if x["jc"]["euro"] or x["jc"]["asian"] or x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
@@ -2993,7 +2993,26 @@ def main():
             if jc.get("away_logo") else ""
         )
 
+        anchor_id = f"match-{len(cards) + 1}"
+        u_sc = int(((it.get("quant") or {}).get("upset_alert") or {}).get("score") or 0)
+        nav_mark = "🔴" if u_sc >= 55 else ("🟡" if u_sc >= 30 else ("🔥" if is_hot else ""))
+        nav_bd = "#fca5a5" if is_hot else "#cbd5e1"
+        nav_bg = "#fef2f2" if is_hot else "#f8fafc"
+        nav_items.append(
+            f"<a href='#{anchor_id}' style='display:inline-block;text-decoration:none;background:{nav_bg};"
+            f"border:1px solid {nav_bd};border-radius:6px;padding:4px 9px;margin:3px 5px 3px 0;"
+            f"font-size:12.5px;color:#0f172a;line-height:1.4;'>"
+            f"<span style='color:#1d4ed8;font-weight:700;margin-right:4px;'>{jc['match_num']}</span>"
+            f"<strong>{jc['home']}</strong><span style='color:#94a3b8;margin:0 3px;'>vs</span><strong>{jc['away']}</strong>"
+            f"{(' ' + nav_mark) if nav_mark else ''}</a>"
+        )
+        back_top_link = (
+            "<a href='#top-nav' style='display:inline-block;text-decoration:none;background:#e2e8f0;color:#334155;"
+            "font-size:11px;font-weight:700;padding:2px 6px;border-radius:5px;margin-left:5px;vertical-align:middle;'>↑目录</a>"
+        )
+
         cards.append(f"""
+        <a id="{anchor_id}" name="{anchor_id}"></a>
         <div style="border:1.5px solid {border_color};border-radius:12px;overflow:hidden;margin-bottom:22px;background:#ffffff;box-shadow:0 2px 8px rgba(15,23,42,0.06);">
           <div style="background:{header_bg};padding:10px 12px;border-bottom:1px solid #e2e8f0;">
             <table style="width:100%;border-collapse:collapse;">
@@ -3002,7 +3021,7 @@ def main():
                   <span style="display:inline-block;background:linear-gradient(180deg,#2563eb 0%,#1e3a8a 100%);color:#ffffff;border-bottom:2px solid #172554;box-shadow:0 1px 3px rgba(30,58,138,0.28);font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:5px;margin-right:5px;vertical-align:middle;">{jc['match_num']}</span>{league_pill}
                 </td>
                 <td style="text-align:right;vertical-align:middle;white-space:nowrap;">
-                  <span style="font-size:11.5px;color:#64748b;vertical-align:middle;">({jc['kickoff_str']})</span>{phase_pill}
+                  <span style="font-size:11.5px;color:#64748b;vertical-align:middle;">({jc['kickoff_str']})</span>{phase_pill}{back_top_link}
                 </td>
               </tr>
             </table>
@@ -3097,13 +3116,26 @@ def main():
           {c_html}
         </div>"""
 
+    nav_html = (
+        f"""
+        <div style="background:#ffffff;border:1px solid #cbd5e1;border-left:4px solid #0f172a;border-radius:10px;padding:10px 12px;margin-bottom:14px;">
+          <div style="font-weight:700;color:#0f172a;font-size:13px;margin-bottom:6px;">
+            🧭 今日未开赛快速导航（共 {len(nav_items)} 场 · 点击直达）
+            <span style="font-weight:400;color:#64748b;font-size:11.5px;margin-left:6px;">每场右上角可点「↑目录」一键返回</span>
+          </div>
+          <div>{''.join(nav_items)}</div>
+        </div>"""
+        if nav_items
+        else ""
+    )
     err_banner = f"<div style='background:#fef2f2;color:#b91c1c;padding:8px 12px;border-radius:6px;font-size:12px;margin-bottom:12px;'>⚠ {jc_err}</div>" if jc_err else ""
     empty_msg = f"<div style='background:#fff;padding:20px;border-radius:8px;text-align:center;color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</div>"
 
     html = f"""
     <html><head><meta name="viewport" content="width=device-width,initial-scale=1.0"></head><body style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei','Segoe UI',Roboto,sans-serif;background:#e2e8f0;padding:10px 6px;margin:0;color:#0f172a;">
+      <a id="top-nav" name="top-nav"></a>
       <div style="max-width:840px;margin:0 auto;">
-        <div style="background:#0f172a;color:#ffffff;border-radius:12px;padding:18px 20px;margin-bottom:18px;box-shadow:0 4px 12px rgba(15,23,42,0.15);">
+        <div style="background:#0f172a;color:#ffffff;border-radius:12px;padding:18px 20px;margin-bottom:14px;box-shadow:0 4px 12px rgba(15,23,42,0.15);">
           <div style="font-size:20px;font-weight:800;margin-bottom:6px;letter-spacing:0.3px;">⚽ 今日【{target_wk}】竞彩 × 欧亚 × 必发 × Polymarket 监控</div>
           <div style="font-size:12.5px;color:#cbd5e1;line-height:1.75;">
             生成时间：{now_str} &nbsp;|&nbsp; 上次推送：{prev_time} &nbsp;|&nbsp; 已归档 records.csv<br/>
@@ -3120,6 +3152,7 @@ def main():
             </tr>
           </table>
         </div>
+        {nav_html}
         {err_banner}
         {combos_html}
         {''.join(cards) if cards else empty_msg}
