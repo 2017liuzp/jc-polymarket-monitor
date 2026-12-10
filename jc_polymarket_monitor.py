@@ -687,15 +687,15 @@ def build_jc_dist_html(jc: dict) -> str:
 
     blocks = []
     if m_had:
-        rows_had = _render_jc_rate_rows((f"主胜({jc['home']})", "平局", f"客胜({jc['away']})"), m_had)
+        rows_had = _render_jc_rate_rows((f"主({jc['home'][:4]})", "平局", f"客({jc['away'][:4]})"), m_had)
         blocks.append(f"""
-        <table style="width:100%;border-collapse:collapse;font-size:11.5px;line-height:1.35;background:#ffffff;">
-          <tr style="background:#eff6ff;color:#1e40af;font-size:11px;">
-            <th style="padding:3px 7px;text-align:left;border-bottom:1px solid #bfdbfe;">胜平负方向</th>
-            <th style="padding:3px 6px;text-align:center;border-bottom:1px solid #bfdbfe;">隐含概率</th>
-            <th style="padding:3px 6px;text-align:center;border-bottom:1px solid #bfdbfe;">彩民支持率</th>
-            <th style="padding:3px 6px;text-align:center;border-bottom:1px solid #bfdbfe;">差异值</th>
-            <th style="padding:3px 7px;text-align:right;border-bottom:1px solid #bfdbfe;">庄家模拟盈亏</th>
+        <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:11px;line-height:1.35;background:#ffffff;">
+          <tr style="background:#eff6ff;color:#1e40af;font-size:10.5px;">
+            <th style="width:26%;padding:3px 5px;text-align:left;border-bottom:1px solid #bfdbfe;">胜平负</th>
+            <th style="width:17%;padding:3px 3px;text-align:center;border-bottom:1px solid #bfdbfe;">概率</th>
+            <th style="width:17%;padding:3px 3px;text-align:center;border-bottom:1px solid #bfdbfe;">支持率</th>
+            <th style="width:18%;padding:3px 3px;text-align:center;border-bottom:1px solid #bfdbfe;">差异</th>
+            <th style="width:22%;padding:3px 5px;text-align:right;border-bottom:1px solid #bfdbfe;">模拟盈亏</th>
           </tr>
           {rows_had}
         </table>""")
@@ -705,13 +705,13 @@ def build_jc_dist_html(jc: dict) -> str:
         rows_hhad = _render_jc_rate_rows((f"让({gl})胜", f"让({gl})平", f"让({gl})负"), m_hhad)
         top_border = "border-top:1.5px solid #93c5fd;" if blocks else ""
         blocks.append(f"""
-        <table style="width:100%;border-collapse:collapse;font-size:11.5px;line-height:1.35;background:#ffffff;{top_border}">
-          <tr style="background:#eef2ff;color:#3730a3;font-size:11px;">
-            <th style="padding:3px 7px;text-align:left;border-bottom:1px solid #c7d2fe;">让球胜平负 ({gl})</th>
-            <th style="padding:3px 6px;text-align:center;border-bottom:1px solid #c7d2fe;">隐含概率</th>
-            <th style="padding:3px 6px;text-align:center;border-bottom:1px solid #c7d2fe;">彩民支持率</th>
-            <th style="padding:3px 6px;text-align:center;border-bottom:1px solid #c7d2fe;">差异值</th>
-            <th style="padding:3px 7px;text-align:right;border-bottom:1px solid #c7d2fe;">庄家模拟盈亏</th>
+        <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:11px;line-height:1.35;background:#ffffff;{top_border}">
+          <tr style="background:#eef2ff;color:#3730a3;font-size:10.5px;">
+            <th style="width:26%;padding:3px 5px;text-align:left;border-bottom:1px solid #c7d2fe;">让球({gl})</th>
+            <th style="width:17%;padding:3px 3px;text-align:center;border-bottom:1px solid #c7d2fe;">概率</th>
+            <th style="width:17%;padding:3px 3px;text-align:center;border-bottom:1px solid #c7d2fe;">支持率</th>
+            <th style="width:18%;padding:3px 3px;text-align:center;border-bottom:1px solid #c7d2fe;">差异</th>
+            <th style="width:22%;padding:3px 5px;text-align:right;border-bottom:1px solid #c7d2fe;">模拟盈亏</th>
           </tr>
           {rows_hhad}
         </table>""")
@@ -3084,7 +3084,7 @@ def main():
     empty_msg = f"<div style='background:#fff;padding:20px;border-radius:8px;text-align:center;color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</div>"
 
     html = f"""
-    <html><body style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei','Segoe UI',Roboto,sans-serif;background:#e2e8f0;padding:20px 12px;margin:0;color:#0f172a;">
+    <html><head><meta name="viewport" content="width=device-width,initial-scale=1.0"></head><body style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei','Segoe UI',Roboto,sans-serif;background:#e2e8f0;padding:10px 6px;margin:0;color:#0f172a;">
       <div style="max-width:840px;margin:0 auto;">
         <div style="background:#0f172a;color:#ffffff;border-radius:12px;padding:18px 20px;margin-bottom:18px;box-shadow:0 4px 12px rgba(15,23,42,0.15);">
           <div style="font-size:20px;font-weight:800;margin-bottom:6px;letter-spacing:0.3px;">⚽ 今日【{target_wk}】竞彩 × 欧亚 × 必发 × Polymarket 监控</div>

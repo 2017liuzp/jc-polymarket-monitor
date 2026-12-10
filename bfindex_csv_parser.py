@@ -273,25 +273,34 @@ def build_bfindex_html(bfi: dict | None) -> str:
     for idx_i, s in enumerate(bfi["sides"]):
         row_bg = "#ffffff" if idx_i % 2 == 0 else "#fffbf5"
         idx_v = s.get("index")
-        idx_bg = "#fee2e2" if (idx_v is not None and idx_v >= 60) else ("#e0f2fe" if (idx_v is not None and idx_v >= 45) else "transparent")
+        idx_bg = "#fee2e2" if (idx_v is not None and idx_v >= 60) else ("#e0f2fe" if (idx_v is not None and idx_v >= 45) else "#f1f5f9")
         idx_c = "#b91c1c" if (idx_v is not None and idx_v >= 60) else ("#0369a1" if (idx_v is not None and idx_v >= 45) else "#334155")
         pnl_v = s.get("pnl")
         pnl_c = "#dc2626" if (pnl_v is not None and pnl_v < 0) else "#15803d"
-        pnl_txt = f"{pnl_v:+.2f}" if pnl_v is not None else "-"
+        pnl_txt = f"{pnl_v:+.1f}" if pnl_v is not None else "-"
         kelly_txt = f"{s['kelly']:.2f}" if s.get("kelly") is not None else "-"
-        bid_txt = f"${s['bid_vol']:,} <span style='color:#64748b;'>@{_fmt_price(s['bid_price'])}</span>" if s["bid_vol"] or s["bid_price"] else "-"
-        ask_txt = f"${s['ask_vol']:,} <span style='color:#64748b;'>@{_fmt_price(s['ask_price'])}</span>" if s["ask_vol"] or s["ask_price"] else "-"
-        idx_badge = f"<span style='display:inline-block;background:{idx_bg};color:{idx_c};font-weight:700;padding:1px 6px;border-radius:4px;'>{idx_v if idx_v is not None else '-'}</span>"
+        bid_txt = f"买${s['bid_vol']:,}@{_fmt_price(s['bid_price'])}" if s["bid_vol"] or s["bid_price"] else "买-"
+        ask_txt = f"卖${s['ask_vol']:,}@{_fmt_price(s['ask_price'])}" if s["ask_vol"] or s["ask_price"] else "卖-"
+        idx_badge = f"<span style='display:inline-block;background:{idx_bg};color:{idx_c};font-weight:700;padding:0 4px;border-radius:3px;font-size:10px;'>指{idx_v if idx_v is not None else '-'}</span>"
+        short_name = str(s["name"] or "")[:5]
         rows.append(f"""
         <tr style="background:{row_bg};">
-          <td style="padding:7px 8px;border-bottom:1px solid #f1f5f9;font-weight:700;color:#0f172a;white-space:nowrap;">{s['key']}({s['name']})</td>
-          <td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;text-align:right;color:#15803d;font-size:12px;white-space:nowrap;">{bid_txt}</td>
-          <td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;text-align:right;color:#b91c1c;font-size:12px;white-space:nowrap;">{ask_txt}</td>
-          <td style="padding:7px 8px;border-bottom:1px solid #f1f5f9;text-align:right;font-weight:700;color:#0f172a;white-space:nowrap;">${s['vol']:,} <span style="color:#64748b;font-weight:500;">({s['prop']})</span></td>
-          <td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;text-align:center;font-weight:600;color:#334155;">{_fmt_price(s['price'])}</td>
-          <td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;text-align:center;">{idx_badge}</td>
-          <td style="padding:7px 8px;border-bottom:1px solid #f1f5f9;text-align:right;color:{pnl_c};font-weight:700;white-space:nowrap;">{pnl_txt}</td>
-          <td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;text-align:center;color:#475569;">{kelly_txt}</td>
+          <td style="padding:4px 5px;border-bottom:1px solid #f1f5f9;vertical-align:middle;">
+            <div style="font-weight:700;color:#0f172a;font-size:11.5px;">{s['key']}({short_name})</div>
+            <div style="color:#64748b;font-size:10px;">@{_fmt_price(s['price'])}</div>
+          </td>
+          <td style="padding:4px 4px;border-bottom:1px solid #f1f5f9;text-align:right;font-size:10.5px;line-height:1.35;vertical-align:middle;">
+            <div style="color:#15803d;">{bid_txt}</div>
+            <div style="color:#b91c1c;">{ask_txt}</div>
+          </td>
+          <td style="padding:4px 4px;border-bottom:1px solid #f1f5f9;text-align:right;line-height:1.35;vertical-align:middle;">
+            <div style="font-weight:700;color:#0f172a;font-size:11px;">${s['vol']:,}</div>
+            <div style="color:#64748b;font-size:10px;">{s['prop']} {idx_badge}</div>
+          </td>
+          <td style="padding:4px 5px;border-bottom:1px solid #f1f5f9;text-align:right;line-height:1.35;vertical-align:middle;">
+            <div style="color:{pnl_c};font-weight:700;font-size:11px;">{pnl_txt}</div>
+            <div style="color:#64748b;font-size:10px;">凯{kelly_txt}</div>
+          </td>
         </tr>""")
 
     extra_blocks = []
@@ -301,13 +310,12 @@ def build_bfindex_html(bfi: dict | None) -> str:
         ov_pnl = f"{ov['pnl']:+.1f}" if ov.get("pnl") is not None else "-"
         un_pnl = f"{un['pnl']:+.1f}" if un.get("pnl") is not None else "-"
         extra_blocks.append(
-            f"<div style='padding:8px 12px;background:#fffbeb;border-top:1px solid #fed7aa;font-size:12.5px;color:#78350f;line-height:1.75;'>"
-            f"<strong style='color:#9a3412;'>⚽ 必发大小({ou['line']})</strong> <span style='color:#92400e;'>(总成交 ${ou['total_vol']:,})</span><br/>"
-            f"<span style='display:inline-block;background:#dcfce7;color:#15803d;font-weight:700;padding:1px 6px;border-radius:4px;margin-right:4px;'>大球 {ov['prop']}</span>"
-            f"<strong>${ov['vol']:,}</strong> @{_fmt_price(ov['price'])} · 指数 <strong>{ov.get('index','-')}</strong> · 盈亏 <strong>{ov_pnl}</strong>"
-            f"&nbsp;&nbsp;|&nbsp;&nbsp;"
-            f"<span style='display:inline-block;background:#dbeafe;color:#1d4ed8;font-weight:700;padding:1px 6px;border-radius:4px;margin-right:4px;'>小球 {un['prop']}</span>"
-            f"<strong>${un['vol']:,}</strong> @{_fmt_price(un['price'])} · 指数 <strong>{un.get('index','-')}</strong> · 盈亏 <strong>{un_pnl}</strong>"
+            f"<div style='padding:5px 8px;background:#fffbeb;border-top:1px solid #fed7aa;font-size:11px;color:#78350f;line-height:1.55;'>"
+            f"<strong style='color:#9a3412;'>⚽ 必发大小({ou['line']})</strong> <span style='color:#92400e;font-size:10.5px;'>(总${ou['total_vol']:,})</span><br/>"
+            f"<span style='display:inline-block;background:#dcfce7;color:#15803d;font-weight:700;padding:0 4px;border-radius:3px;margin-right:3px;'>大{ov['prop']}</span>"
+            f"<b>${ov['vol']:,}</b>@{_fmt_price(ov['price'])}·指<b>{ov.get('index','-')}</b>·亏<b>{ov_pnl}</b><br/>"
+            f"<span style='display:inline-block;background:#dbeafe;color:#1d4ed8;font-weight:700;padding:0 4px;border-radius:3px;margin-right:3px;'>小{un['prop']}</span>"
+            f"<b>${un['vol']:,}</b>@{_fmt_price(un['price'])}·指<b>{un.get('index','-')}</b>·亏<b>{un_pnl}</b>"
             f"</div>"
         )
 
@@ -320,45 +328,37 @@ def build_bfindex_html(bfi: dict | None) -> str:
             a_hi = "background:#fef3c7;" if a["pct"] >= 65 else ""
             ah_rows.append(
                 f"<tr>"
-                f"<td style='padding:6px 8px;border-bottom:1px solid #fde68a;{h_hi}'>"
-                f"<strong style='color:#0f172a;'>{h['name']}</strong> "
-                f"<span style='color:#c2410c;font-weight:700;'>{h['prop']}</span> "
-                f"<span style='color:#334155;'>${h['vol']:,} @{_fmt_price(h['price'])}</span> "
-                f"<span style='color:#64748b;font-size:11.5px;'>(买${h['bid_vol']:,}/卖${h['ask_vol']:,})</span>"
+                f"<td style='width:50%;padding:4px 5px;border-bottom:1px solid #fde68a;vertical-align:top;line-height:1.35;{h_hi}'>"
+                f"<div style='font-size:11px;'><strong style='color:#0f172a;'>{h['name']}</strong> <span style='color:#c2410c;font-weight:700;'>{h['prop']}</span></div>"
+                f"<div style='font-size:10px;color:#334155;'>${h['vol']:,}@{_fmt_price(h['price'])} <span style='color:#64748b;'>(买${h['bid_vol']:,}/卖${h['ask_vol']:,})</span></div>"
                 f"</td>"
-                f"<td style='padding:6px 8px;border-bottom:1px solid #fde68a;{a_hi}'>"
-                f"<strong style='color:#0f172a;'>{a['name']}</strong> "
-                f"<span style='color:#0369a1;font-weight:700;'>{a['prop']}</span> "
-                f"<span style='color:#334155;'>${a['vol']:,} @{_fmt_price(a['price'])}</span> "
-                f"<span style='color:#64748b;font-size:11.5px;'>(买${a['bid_vol']:,}/卖${a['ask_vol']:,})</span>"
+                f"<td style='width:50%;padding:4px 5px;border-bottom:1px solid #fde68a;border-left:1px solid #fde68a;vertical-align:top;line-height:1.35;{a_hi}'>"
+                f"<div style='font-size:11px;'><strong style='color:#0f172a;'>{a['name']}</strong> <span style='color:#0369a1;font-weight:700;'>{a['prop']}</span></div>"
+                f"<div style='font-size:10px;color:#334155;'>${a['vol']:,}@{_fmt_price(a['price'])} <span style='color:#64748b;'>(买${a['bid_vol']:,}/卖${a['ask_vol']:,})</span></div>"
                 f"</td>"
                 f"</tr>"
             )
         ratio_txt = f" · 亚指占标盘 {bfi['ah_ratio']}" if bfi.get("ah_ratio") else ""
         extra_blocks.append(
-            f"<div style='padding:8px 12px;background:#fff7ed;border-top:1px solid #fed7aa;font-size:12.5px;color:#7c2d12;'>"
-            f"<div style='font-weight:700;color:#9a3412;margin-bottom:5px;'>⚖️ 必发核心亚盘 Top{len(ah_top)}{ratio_txt}</div>"
-            f"<table style='width:100%;border-collapse:collapse;font-size:12px;background:#ffffff;border:1px solid #fde68a;border-radius:6px;'>{''.join(ah_rows)}</table>"
+            f"<div style='padding:5px 6px;background:#fff7ed;border-top:1px solid #fed7aa;font-size:11px;color:#7c2d12;'>"
+            f"<div style='font-weight:700;color:#9a3412;margin-bottom:3px;'>⚖️ 必发核心亚盘 Top{len(ah_top)}{ratio_txt}</div>"
+            f"<table style='width:100%;table-layout:fixed;border-collapse:collapse;background:#ffffff;border:1px solid #fde68a;'>{''.join(ah_rows)}</table>"
             f"</div>"
         )
 
     ranks_txt = f" · 排名 {bfi['ranks']}" if bfi.get("ranks") else ""
     return f"""
-    <div style="border:1px solid #fdba74;border-radius:10px;overflow:hidden;margin:12px 0;font-size:13px;">
-      <div style="background:#ffedd5;padding:8px 12px;font-weight:700;color:#9a3412;border-bottom:1px solid #fdba74;font-size:13px;">
-        🏦 BFindex 必发深度指数（标盘 × 大小球 × 亚盘）
-        <span style="font-weight:500;color:#c2410c;font-size:12px;margin-left:6px;">标盘总成交 ${bfi['total_vol']:,}{ranks_txt}</span>
+    <div style="border:1px solid #fdba74;border-radius:7px;overflow:hidden;margin:6px 0;font-size:11.5px;">
+      <div style="background:#ffedd5;padding:5px 8px;font-weight:700;color:#9a3412;border-bottom:1px solid #fdba74;font-size:12px;">
+        🏦 BFindex 必发深度指数
+        <span style="font-weight:500;color:#c2410c;font-size:10.5px;margin-left:4px;">标盘总成交 ${bfi['total_vol']:,}{ranks_txt}</span>
       </div>
-      <table style="width:100%;border-collapse:collapse;font-size:12.5px;background:#ffffff;">
-        <tr style="background:#fffbeb;color:#92400e;font-size:12px;">
-          <th style="padding:7px 8px;text-align:left;border-bottom:1px solid #fde68a;">方向</th>
-          <th style="padding:7px 6px;text-align:right;border-bottom:1px solid #fde68a;">买挂@价</th>
-          <th style="padding:7px 6px;text-align:right;border-bottom:1px solid #fde68a;">卖挂@价</th>
-          <th style="padding:7px 8px;text-align:right;border-bottom:1px solid #fde68a;">成交量(占比)</th>
-          <th style="padding:7px 6px;text-align:center;border-bottom:1px solid #fde68a;">成交价</th>
-          <th style="padding:7px 6px;text-align:center;border-bottom:1px solid #fde68a;">指数</th>
-          <th style="padding:7px 8px;text-align:right;border-bottom:1px solid #fde68a;">庄家盈亏</th>
-          <th style="padding:7px 6px;text-align:center;border-bottom:1px solid #fde68a;">凯利</th>
+      <table style="width:100%;table-layout:fixed;border-collapse:collapse;background:#ffffff;">
+        <tr style="background:#fffbeb;color:#92400e;font-size:10.5px;">
+          <th style="width:24%;padding:4px 5px;text-align:left;border-bottom:1px solid #fde68a;">方向/@价</th>
+          <th style="width:30%;padding:4px 4px;text-align:right;border-bottom:1px solid #fde68a;">买/卖挂单</th>
+          <th style="width:26%;padding:4px 4px;text-align:right;border-bottom:1px solid #fde68a;">成交/占比/指数</th>
+          <th style="width:20%;padding:4px 5px;text-align:right;border-bottom:1px solid #fde68a;">盈亏/凯利</th>
         </tr>
         {''.join(rows)}
       </table>
