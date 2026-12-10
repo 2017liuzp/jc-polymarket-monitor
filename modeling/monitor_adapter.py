@@ -6,6 +6,7 @@ import html as html_lib
 from typing import Any
 
 from modeling.cache import ModelingCache
+from modeling.entity_mapper import cn_to_en_key, match_team_in_candidates
 from modeling.signal_engine import MatchInput, analyze_match, format_brief_for_ai
 
 
@@ -38,6 +39,7 @@ def _extract_pm_signals(pm_data: dict[str, Any] | None, home_name: str, away_nam
         pm_fav_obi = None
 
     pm_probs: dict[str, float] = {}
+    non_draw_keys: list[str] = []
     for k, obj in m1x2.items():
         if not isinstance(obj, dict) or obj.get("prob") is None:
             continue
@@ -45,9 +47,24 @@ def _extract_pm_signals(pm_data: dict[str, Any] | None, home_name: str, away_nam
         kl = str(k).lower()
         if "draw" in kl or "tie" in kl or "平" in kl:
             pm_probs["draw"] = p
-        elif k == top_k and "home" not in pm_probs:
-            # Map non-draw entries conservatively only when clearly labeled
-            pass
+        else:
+            non_draw_keys.append(k)
+
+    if non_draw_keys:
+        h_matched = match_team_in_candidates(home_name, non_draw_keys, min_ratio=0.55)
+        a_matched = match_team_in_candidates(away_name, non_draw_keys, min_ratio=0.55)
+        if h_matched and h_matched != a_matched:
+            pm_probs["home"] = float(m1x2[h_matched]["prob"]) / 100.0
+        if a_matched and a_matched != h_matched:
+            pm_probs["away"] = float(m1x2[a_matched]["prob"]) / 100.0
+        # If one side matched and exactly 2 non-draw keys exist, infer the other side
+        if len(non_draw_keys) == 2:
+            if "home" in pm_probs and "away" not in pm_probs:
+                other = next(k for k in non_draw_keys if k != h_matched)
+                pm_probs["away"] = float(m1x2[other]["prob"]) / 100.0
+            elif "away" in pm_probs and "home" not in pm_probs:
+                other = next(k for k in non_draw_keys if k != a_matched)
+                pm_probs["home"] = float(m1x2[other]["prob"]) / 100.0
     return (pm_probs or None), pm_fav_obi, vol
 
 

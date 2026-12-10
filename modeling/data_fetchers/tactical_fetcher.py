@@ -327,13 +327,103 @@ def fetch_fotmob_league(
     return team_rows
 
 
+def fetch_espn_league_stats(
+    league_info: LeagueInfo,
+    cache: ModelingCache | None = None,
+    timeout: int = 12,
+) -> list[dict[str, Any]]:
+    """
+    Fetch team attacking/defensive stats (goals for/against, PPG, Pythagorean luck)
+    from ESPN public standings API. Ultra-reliable, zero anti-bot, covers 30+ leagues including UCL/UEL.
+    """
+    if not league_info.espn_slug:
+        return []
+
+    url = f"https://site.api.espn.com/apis/v2/sports/soccer/{league_info.espn_slug}/standings"
+    try:
+        resp = requests.get(url, headers=HEADERS_BROWSER, timeout=timeout)
+        if resp.status_code != 200:
+            return []
+        data = resp.json()
+    except (requests.RequestException, ValueError):
+        return []
+
+    season_str = str(infer_european_season())
+    team_rows: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+
+    for child in data.get("children") or []:
+        entries = (child.get("standings") or {}).get("entries") or []
+        for entry in entries:
+            team_obj = entry.get("team") or {}
+            t_name = team_obj.get("displayName") or team_obj.get("name") or ""
+            if not t_name:
+                continue
+            t_key = normalize_en_key(t_name)
+            if t_key in seen_keys:
+                continue
+            seen_keys.add(t_key)
+
+            stats = {
+                s.get("name"): _safe_float(s.get("value"))
+                for s in (entry.get("stats") or [])
+                if s.get("name")
+            }
+            played = int(stats.get("gamesPlayed") or 0)
+            if played <= 0:
+                continue
+
+            gf_tot = stats.get("pointsFor")
+            ga_tot = stats.get("pointsAgainst")
+            pts = stats.get("points") or 0.0
+            gf = round(gf_tot / played, 4) if gf_tot is not None else None
+            ga = round(ga_tot / played, 4) if ga_tot is not None else None
+
+            # Pythagorean expected PPG vs actual PPG -> luck / regression indicator
+            fin_luck = None
+            if gf_tot is not None and ga_tot is not None:
+                exp_share = ((gf_tot + 1.0) ** 1.35) / (((gf_tot + 1.0) ** 1.35) + ((ga_tot + 1.0) ** 1.35))
+                exp_ppg = 3.0 * exp_share
+                act_ppg = pts / played
+                # Convert PPG overperformance to approximate goal-equivalent regression risk
+                fin_luck = round((act_ppg - exp_ppg) * 0.45, 4)
+
+            team_rows.append(
+                {
+                    "source": "espn",
+                    "league_code": league_info.code,
+                    "season": season_str,
+                    "team_key": t_key,
+                    "team_name": t_name,
+                    "matches_played": played,
+                    "npxg_for": gf,
+                    "npxg_against": ga,
+                    "xg_for": gf,
+                    "xg_against": ga,
+                    "goals_for": gf,
+                    "goals_against": ga,
+                    "psxg_against": None,
+                    "ppda": None,
+                    "ppda_allowed": None,
+                    "field_tilt": None,
+                    "finishing_luck": fin_luck,
+                    "gk_luck": 0.0,
+                    "raw": {"pts": pts, "rank": stats.get("rank")},
+                }
+            )
+
+    if cache is not None and team_rows:
+        cache.upsert_team_stats(team_rows)
+    return team_rows
+
+
 def get_league_tactical_stats(
     league_name: str,
     cache: ModelingCache | None = None,
     max_age_seconds: float = 43200.0,
     force_refresh: bool = False,
 ) -> list[dict[str, Any]]:
-    """Load cached tactical team stats for a league, refreshing from Understat/FotMob if needed."""
+    """Load cached tactical team stats for a league, refreshing from Understat/ESPN/FotMob if needed."""
     info = resolve_league(league_name)
     if not info:
         return []
@@ -346,6 +436,11 @@ def get_league_tactical_stats(
 
     if info.understat_slug:
         teams, _ = fetch_understat_league(info, cache=store)
+        if teams:
+            return teams
+
+    if info.espn_slug:
+        teams = fetch_espn_league_stats(info, cache=store)
         if teams:
             return teams
 
