@@ -102,6 +102,14 @@ def run_prematch_quant(
             except Exception:
                 bf_bt_std = None
 
+        bfi = jc.get("bfindex") if isinstance(jc.get("bfindex"), dict) else {}
+        bf_sides = bfi.get("sides") if isinstance(bfi.get("sides"), list) else None
+        bf_prices = None
+        if bf_sides and len(bf_sides) >= 3:
+            bf_prices = _parse_odds_triple([s.get("price") or s.get("bid_price") for s in bf_sides[:3]])
+        if bf_prices is None:
+            bf_prices = _parse_odds_triple(jc.get("bf_back"))
+
         inp = MatchInput(
             league=str(jc.get("league") or ""),
             home=str(jc.get("home") or ""),
@@ -114,6 +122,8 @@ def run_prematch_quant(
             pm_vol=pm_vol,
             bf_fav_hot_index=bf_hot,
             bf_big_trade_std=bf_bt_std,
+            bf_prices=bf_prices,
+            bf_sides=bf_sides,
         )
         return analyze_match(inp, cache=cache, enable_network=enable_network)
     except Exception:
@@ -219,10 +229,18 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
         )
 
     row2_html = f"<div style='margin-top:2px;color:#334155;'>{' &nbsp;|&nbsp; '.join(row2_parts)}</div>" if row2_parts else ""
+    micro = quant.get("microstructure") or {}
+    micro_hl = micro.get("highlights") or []
+    micro_html = (
+        "<div style='margin-top:2px;color:#0369a1;font-size:10.5px;'>"
+        f"<strong>📊 微观因子：</strong>{html_lib.escape(' · '.join(micro_hl))}</div>"
+        if micro_hl
+        else ""
+    )
     badge_html = f"<div style='margin-top:3px;'>{''.join(badges)}</div>" if badges else ""
     legend_html = (
         "<div style='margin-top:3px;font-size:10px;color:#64748b;line-height:1.35;'>"
-        "注：底模基于攻防统计与Dixon-Coles推导；亚盘=亚洲让球盘（主-0.25即主让平半，对应客+0.25受让）；EV=正期望收益率，仓位按1/4凯利计算。"
+        "注：底模基于攻防统计与Dixon-Coles推导；亚盘=亚洲让球盘（主-0.25即主让平半，对应客+0.25受让）；Kaunitz=跨市错价EV，Franck=必发vs欧赔领先差，LOB=必发挂牌与大单失衡度。"
         "</div>"
     )
 
@@ -232,5 +250,5 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
         f"<div style='font-weight:700;color:#0369a1;font-size:11.5px;margin-bottom:1px;'>📐 赛前量化底模 "
         f"<span style='font-weight:400;color:#64748b;font-size:10px;'>[{mode_str}]</span></div>"
         f"<div>{row1}</div>"
-        f"{row2_html}{badge_html}{legend_html}</div>"
+        f"{row2_html}{micro_html}{badge_html}{legend_html}</div>"
     )

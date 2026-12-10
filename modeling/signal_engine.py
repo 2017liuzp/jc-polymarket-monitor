@@ -23,6 +23,7 @@ from modeling.dixon_coles import (
     predict_from_summary_stats,
 )
 from modeling.entity_mapper import cn_to_en_key, resolve_league
+from modeling.microstructure_factors import evaluate_microstructure_factors
 
 
 @dataclass
@@ -41,6 +42,8 @@ class MatchInput:
     pm_vol: float = 0.0
     bf_fav_hot_index: float | None = None
     bf_big_trade_std: dict[str, dict[str, int]] | None = None
+    bf_prices: tuple[float, float, float] | None = None
+    bf_sides: list[dict[str, Any]] | None = None
     extra_tags: list[str] = field(default_factory=list)
 
 
@@ -70,6 +73,7 @@ def compute_upset_score(
     pm_probs: dict[str, float] | None = None,
     bf_fav_hot_index: float | None = None,
     bf_big_trade_std: dict[str, dict[str, int]] | None = None,
+    microstructure: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Compute 0-100 Upset Alert Score when there is a clear market favorite (sharp prob >= 55%).
@@ -135,6 +139,16 @@ def compute_upset_score(
             pts = min(22.0, (net_sell / 60000.0) * 22.0)
             score += pts
             reasons.append(f"BF大单出货(净卖${net_sell/1000:.1f}k)")
+    if microstructure:
+        fr = microstructure.get("franck_spread") or {}
+        if fr.get("fade_side") == fav_side and (fr.get("fade_diff") or 0.0) <= -0.025:
+            score += 10.0
+            reasons.append(f"Franck价差看淡({fr['fade_diff']*100:+.1f}%)")
+        lob = microstructure.get("betfair_lob") or {}
+        comp_fav = (lob.get("composite") or {}).get(fav_side)
+        if comp_fav is not None and comp_fav <= -0.35:
+            score += 10.0
+            reasons.append(f"必发LOB卖压({comp_fav:+.2f})")
 
     final_score = int(round(min(100.0, score)))
     level = "HIGH" if final_score >= 55 else ("MEDIUM" if final_score >= 30 else "LOW")
@@ -252,6 +266,16 @@ def analyze_match(
     # Identify best actionable value bet across 1X2 (JC/PM) and Asian Handicap
     best_bet = _pick_best_value_bet(cross_market, dc_pred, min_ev=0.03)
 
+    # 6.5 Academic Market-Microstructure Factors (Kaunitz 2017 / Franck 2010 / Betfair LOB)
+    microstructure = evaluate_microstructure_factors(
+        sharp_1x2=sharp_1x2,
+        jc_odds=inp.jc_odds,
+        pm_probs=inp.pm_probs,
+        bf_prices=inp.bf_prices,
+        bf_sides=inp.bf_sides,
+        bf_big_trade_std=inp.bf_big_trade_std,
+    )
+
     # 7. Upset Alert Score
     upset = compute_upset_score(
         sharp_1x2=sharp_1x2,
@@ -263,6 +287,7 @@ def analyze_match(
         pm_probs=inp.pm_probs,
         bf_fav_hot_index=inp.bf_fav_hot_index,
         bf_big_trade_std=inp.bf_big_trade_std,
+        microstructure=microstructure,
     )
 
     return {
@@ -286,6 +311,7 @@ def analyze_match(
         ),
         "cross_market_ev": cross_market,
         "best_value_bet": best_bet,
+        "microstructure": microstructure,
         "upset_alert": upset,
         "context": {
             "tactical_available": bool(tactical.get("available")),
@@ -405,6 +431,9 @@ def format_brief_for_ai(result: dict[str, Any]) -> str:
     if result.get("best_value_bet"):
         vb = result["best_value_bet"]
         lines.append(f"  价值信号: {vb['market']} {vb['selection']} (EV={vb['ev']*100:+.1f}%, 建议仓位={vb['kelly']*100:.1f}%)")
+    micro = result.get("microstructure") or {}
+    if micro.get("highlights"):
+        lines.append(f"  微观因子: {'；'.join(micro['highlights'])}")
     ua = result["upset_alert"]
     if ua["score"] >= 30:
         lines.append(f"  冷门预警[{ua['level']}/{ua['score']}分]: {'；'.join(ua['reasons'])}")

@@ -5,5 +5,6 @@ __all__ = [
     "entity_mapper",
     "devig",
     "dixon_coles",
+    "microstructure_factors",
     "signal_engine",
 ]
