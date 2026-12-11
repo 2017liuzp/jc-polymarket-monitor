@@ -2025,17 +2025,22 @@ def build_clear_rule_analysis(item: dict) -> str:
 
 
 def _extract_verdict_meta(verdict: str, home: str = "", away: str = "") -> tuple[str, str]:
-    """从 AI 研判文本中提取 (信心星级, 核心方向)，用于观点演变轨迹追踪"""
+    """从 AI 研判文本首行提取 (信心星级, 核心方向)，避免把正文数据描述（如“新增客胜卖$8万”）误判为推荐方向"""
     text = str(verdict or "").strip()
     if not text:
         return "", ""
-    head = text.split("【筹码")[0].split("【实战")[0]
+    # 只解析第一行结论（兼容 DeepSeek 省略【筹码与资金博弈】前缀的格式）
+    head = text.splitlines()[0].split("【筹码")[0].split("【实战")[0]
     star_m = re.search(r"(★{1,5})", head)
     stars = star_m.group(1) if star_m else ""
     direction = ""
-    if any(k in head for k in ("主不败", "胜/平", "胜平")):
+    if any(k in head for k in ("主不败", "胜/平", "胜平", "平/胜", "主/平", "平/主")):
         direction = "主不败"
-    elif any(k in head for k in ("客不败", "平/负", "平负")):
+    elif any(k in head for k in ("客不败", "平/负", "平负", "负/平", "客/平", "平/客")):
+        direction = "客不败"
+    elif home and (f"{home}+" in head or f"{home}受让" in head):
+        direction = "主不败"
+    elif away and (f"{away}+" in head or f"{away}受让" in head):
         direction = "客不败"
     elif any(k in head for k in ("主胜", f"{home}胜", f"{home}赢")) and home:
         direction = "主胜"
