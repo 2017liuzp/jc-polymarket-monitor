@@ -91,9 +91,30 @@ def list_exports() -> dict[str, float]:
     return found
 
 
+def _sync_single_big_trade_file(fp: str) -> str | None:
+    """只同步当前新导出的这一份大额交易 CSV 到 bfindex_data/。"""
+    name = os.path.basename(fp)
+    mkt = next((k for k in BIG_TARGET_NAMES if name.startswith(f"{k}_")), None)
+    if not mkt:
+        return None
+    rows = parse_bfindex_big_trades_csv(fp)
+    if not rows:
+        log(f"⚠ {name} 未解析出大额交易记录，跳过")
+        return None
+    DATA_DIR.mkdir(exist_ok=True)
+    target = DATA_DIR / BIG_TARGET_NAMES[mkt]
+    shutil.copyfile(fp, target)
+    try:
+        mt_str = datetime.fromtimestamp(os.path.getmtime(fp)).strftime("%m-%d %H:%M")
+    except OSError:
+        mt_str = datetime.now().strftime("%m-%d %H:%M")
+    log(f"✔ 已暂存大额交易 [{mkt}] {name} ({mt_str} · {len(rows)} 笔) -> {target.relative_to(PROJECT_DIR)}")
+    return f"bfindex_data/{BIG_TARGET_NAMES[mkt]}"
+
+
 def _sync_big_trades_to_data_dir() -> list[str]:
-    """扫描 Downloads 中最近 24h 最新的 标盘/大小/亚盘 大额交易 CSV 并复制到 bfindex_data/。"""
-    now_ts = time.time()
+    """扫描 Downloads 中【今天导出】的最新 标盘/大小/亚盘 大额交易 CSV 并复制到 bfindex_data/（不抓取昨天旧文件）。"""
+    today = datetime.now().date()
     synced_rels: list[str] = []
     DATA_DIR.mkdir(exist_ok=True)
     for mkt, pats in BIG_TRADE_PATTERNS.items():
@@ -102,7 +123,7 @@ def _sync_big_trades_to_data_dir() -> list[str]:
             for fp in glob.glob(str(DOWNLOADS / pat)):
                 try:
                     mt = os.path.getmtime(fp)
-                    if (now_ts - mt) <= 24 * 3600:
+                    if datetime.fromtimestamp(mt).date() == today:
                         cands.append((mt, fp))
                 except OSError:
                     continue
@@ -118,7 +139,7 @@ def _sync_big_trades_to_data_dir() -> list[str]:
         target = DATA_DIR / BIG_TARGET_NAMES[mkt]
         shutil.copyfile(latest_fp, target)
         mt_str = datetime.fromtimestamp(cands[0][0]).strftime("%m-%d %H:%M")
-        log(f"✔ 已同步最新大额交易 [{mkt}] {os.path.basename(latest_fp)} ({mt_str} · {len(rows)} 笔) -> {target.relative_to(PROJECT_DIR)}")
+        log(f"✔ 已打包今日大额交易 [{mkt}] {os.path.basename(latest_fp)} ({mt_str} · {len(rows)} 笔) -> {target.relative_to(PROJECT_DIR)}")
         synced_rels.append(f"bfindex_data/{BIG_TARGET_NAMES[mkt]}")
     return synced_rels
 
@@ -172,11 +193,18 @@ def process_file(fp: str, mode: str, allow_big_only_push: bool = False) -> bool:
         rels_to_commit.append(f"bfindex_data/{TARGET_NAME}")
         summary_parts.append(f"{len(fresh)} matches")
 
-    # 自动抓取最新时间段的 标盘/大小/亚盘 大额交易 CSV
-    big_rels = _sync_big_trades_to_data_dir()
-    rels_to_commit.extend(big_rels)
-    if big_rels:
-        summary_parts.append(f"{len(big_rels)} big-trade feeds")
+    # 导出 标盘/大小/亚盘 时：只同步当前刚导出的这一份（不扫昨天旧文件）
+    if not is_main_football:
+        rel_one = _sync_single_big_trade_file(fp)
+        if rel_one:
+            rels_to_commit.append(rel_one)
+            summary_parts.append("1 big-trade feed")
+    else:
+        # 导出「足球」主文件时：顺带打包【今天导出】的最新 标盘/大小/亚盘 大额交易 CSV
+        big_rels = _sync_big_trades_to_data_dir()
+        rels_to_commit.extend(big_rels)
+        if big_rels:
+            summary_parts.append(f"{len(big_rels)} big-trade feeds")
 
     if not rels_to_commit:
         log(f"⚠ {name} 未匹配到有效 BFindex 数据，跳过")
