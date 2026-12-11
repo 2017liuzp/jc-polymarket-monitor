@@ -354,7 +354,7 @@ def build_bfindex_html(bfi: dict | None, bf500: dict | None = None) -> str:
     # 优先展示 BFindex 自身大额交易（标盘/大小/亚盘），若无则兜底 500 源大单
     bfi_big = bfi.get("big_trades") or []
     if bfi_big:
-        extra_blocks.append(_render_bfi_big_trades_html(bfi_big))
+        extra_blocks.append(_render_bfi_big_trades_html(bfi_big, bfi.get("big_trades_delta")))
     elif bf500 and bf500.get("big_trades"):
         bs = bf500.get("big_summary") or {}
         sum_parts = [
@@ -422,9 +422,12 @@ def build_bfindex_ai_brief(bfi: dict | None) -> dict | None:
     if bfi.get("big_trades"):
         bt = bfi["big_trades"]
         brief["必发大额交易"] = [
-            f"[{t['market']}]{t['option']} {t['side']} ${t['amount']:,}@{_fmt_price(t['price'])}({t['pct_str']} {t['record_time']})"
+            f"{'[新增]' if t.get('is_new') else ''}[{t['market']}]{t['option']} {t['side']} ${t['amount']:,}@{_fmt_price(t['price'])}({t['pct_str']} {t['record_time']})"
             for t in bt[:5]
         ]
+        bt_delta = bfi.get("big_trades_delta") or {}
+        if bt_delta.get("delta_summary"):
+            brief["必发大单较上轮增量"] = bt_delta["delta_summary"]
     return brief
 
 
@@ -588,8 +591,67 @@ def summarize_std_big_trades(trades: list[dict]) -> dict[str, dict[str, int]]:
     return summary
 
 
-def _render_bfi_big_trades_html(trades: list[dict]) -> str:
-    """紧凑手机竖屏友好的 BFindex 大额交易展示区块。"""
+def big_trade_uid(t: dict) -> str:
+    """单笔大额交易唯一指纹，用于跨轮对比识别本轮新出现的大单。"""
+    return f"{t.get('market','')}|{t.get('option','')}|{t.get('side','')}|{t.get('amount',0)}|{t.get('record_time','')}"
+
+
+def annotate_big_trades_delta(
+    trades: list[dict],
+    prev_snap: dict | None = None,
+) -> tuple[list[dict], dict]:
+    """
+    对比上一轮快照，给本轮新冒出的大单打上 is_new=True 标记，
+    并计算标盘主/平/客净买卖额较上轮的增量变化。
+    """
+    prev_uids = set((prev_snap or {}).get("uids") or [])
+    prev_net = (prev_snap or {}).get("std_net") if isinstance((prev_snap or {}).get("std_net"), dict) else None
+    has_prev = bool(prev_uids) or (prev_net is not None)
+
+    annotated: list[dict] = []
+    cur_uids: list[str] = []
+    new_count = 0
+    for t in trades:
+        uid = big_trade_uid(t)
+        cur_uids.append(uid)
+        is_new = has_prev and (uid not in prev_uids)
+        if is_new:
+            new_count += 1
+        item = dict(t)
+        item["is_new"] = is_new
+        annotated.append(item)
+
+    std_sum = summarize_std_big_trades(annotated)
+    cur_net = {
+        k: int(std_sum[k]["buy"]) - int(std_sum[k]["sell"])
+        for k in ("home", "draw", "away")
+    }
+
+    delta_parts: list[str] = []
+    if prev_net is not None:
+        side_cn = {"home": "主胜", "draw": "平局", "away": "客胜"}
+        for k in ("home", "draw", "away"):
+            diff = cur_net[k] - int(prev_net.get(k) or 0)
+            if abs(diff) >= 1000:
+                if diff > 0:
+                    delta_parts.append(f"{side_cn[k]}净买+${diff/1000:.1f}k")
+                else:
+                    delta_parts.append(f"{side_cn[k]}净卖+${abs(diff)/1000:.1f}k")
+    elif new_count > 0:
+        delta_parts.append(f"新增{new_count}笔大单")
+
+    delta_summary = " / ".join(delta_parts)
+    snap_payload = {
+        "uids": cur_uids[:40],
+        "std_net": cur_net,
+        "new_count": new_count,
+        "delta_summary": delta_summary,
+    }
+    return annotated, snap_payload
+
+
+def _render_bfi_big_trades_html(trades: list[dict], delta_info: dict | None = None) -> str:
+    """紧凑手机竖屏友好的 BFindex 大额交易展示区块（支持标亮本轮🆕新增大单与净流向变化）。"""
     if not trades:
         return ""
     # 按市场+选项+属性聚合汇总
@@ -618,18 +680,29 @@ def _render_bfi_big_trades_html(trades: list[dict]) -> str:
     for t in trades[:4]:
         side = t["side"]
         sc = "#1d4ed8" if side == "买" else ("#dc2626" if side == "卖" else "#64748b")
+        new_badge = "<span style='background:#fef08a;color:#854d0e;font-weight:700;padding:0 4px;border-radius:3px;font-size:10.5px;margin-right:3px;'>🆕新增</span>" if t.get("is_new") else ""
         lines.append(
             f"<div style='font-size:12px;color:#334155;line-height:1.55;'>"
-            f"<span style='color:#64748b;'>[{t['market']}]</span> "
+            f"{new_badge}<span style='color:#64748b;'>[{t['market']}]</span> "
             f"<b>{t['option']}</b> <span style='color:{sc};font-weight:700;'>{side}</span> "
             f"<b>${t['amount']:,}</b> @{_fmt_price(t['price'])} "
             f"<span style='color:#64748b;font-size:11.5px;'>({t['pct_str']} · {t['record_time'][-5:]})</span>"
             f"</div>"
         )
 
+    di = delta_info or {}
+    new_cnt = int(di.get("new_count") or 0)
+    new_tag = f" <span style='background:#fef08a;color:#854d0e;padding:0 5px;border-radius:4px;font-size:11px;'>+{new_cnt}笔🆕</span>" if new_cnt > 0 else ""
+    delta_line = (
+        f"<div style='font-size:11.5px;color:#b45309;font-weight:700;margin-bottom:3px;'>⚡ 较上轮变化：{di['delta_summary']}</div>"
+        if di.get("delta_summary")
+        else ""
+    )
+
     return (
         "<div style='padding:7px 10px;background:#fef2f2;border-top:1px solid #fecaca;'>"
-        f"<div style='font-weight:700;color:#991b1b;font-size:12.5px;margin-bottom:3px;'>🔥 BFindex 大额交易 ({len(trades)}笔)</div>"
+        f"<div style='font-weight:700;color:#991b1b;font-size:12.5px;margin-bottom:3px;'>🔥 BFindex 大额交易 ({len(trades)}笔){new_tag}</div>"
+        f"{delta_line}"
         f"<div style='margin-bottom:3px;'>{''.join(chips)}</div>"
         f"{''.join(lines)}"
         "</div>"

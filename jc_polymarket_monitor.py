@@ -17,6 +17,7 @@ from bfindex_csv_parser import (
     load_latest_bfindex_data,
     load_latest_bfindex_big_trades,
     match_big_trades_for_match,
+    annotate_big_trades_delta,
     build_bfindex_html,
     build_bfindex_ai_brief,
 )
@@ -2625,10 +2626,14 @@ def main():
             if not jc["bf_lay"] and all((s.get("ask_price") or 0) > 1.0 for s in bfi["sides"]):
                 jc["bf_lay"] = [round(s["ask_price"], 2) for s in bfi["sides"]]
         matched_bt = match_big_trades_for_match(jc["home"], jc["away"], bf_big_trades)
+        bt_snap = None
         if matched_bt:
+            prev_bt_snap = prev_d.get("bf_big_trades") if isinstance(prev_d, dict) else None
+            matched_bt, bt_snap = annotate_big_trades_delta(matched_bt, prev_bt_snap)
             jc["bf_big_trades"] = matched_bt
+            jc["bf_big_trades_delta"] = bt_snap
             if isinstance(jc.get("bfindex"), dict):
-                jc["bfindex"] = dict(jc["bfindex"], big_trades=matched_bt)
+                jc["bfindex"] = dict(jc["bfindex"], big_trades=matched_bt, big_trades_delta=bt_snap)
 
         rate_info = jc_rate_map.get(jc["match_num"]) if isinstance(jc_rate_map.get(jc["match_num"]), dict) else {}
         if not jc["jqs"] and rate_info.get("ttg"):
@@ -2683,6 +2688,7 @@ def main():
         cur_state = {
             "had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"], "euro_pin": jc["euro_pin"], "asian": jc["asian"],
             "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"], "jqs": jc["jqs"], "bf": jc["bf"],
+            "bf_big_trades": bt_snap or (prev_d.get("bf_big_trades") if isinstance(prev_d, dict) else None),
             "pm": pm_data, "ai_verdict": prev_d.get("ai_verdict", ""),
         }
         if not init_d:
