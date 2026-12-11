@@ -1341,17 +1341,19 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
 def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict, str]:
     if not ODDS_API_KEY:
         return [], prev_cache, "未配置 ODDS_API_KEY"
-    now_ts, window_hours = time.time(), 24.0
+    now_ts, window_hours = time.time(), 7.5
     due_sports = {LEAGUE_TO_ODDS_API[m["league"]] for m in jc_matches if m["league"] in LEAGUE_TO_ODDS_API and m.get("kickoff_ts") and 0 < (m["kickoff_ts"] - now_ts) <= window_hours * 3600}
     league_cache = {sk: v for sk, v in dict(prev_cache.get("leagues", {})).items() if (now_ts - v.get("ts", 0)) < 18 * 3600}
     remaining = prev_cache.get("remaining", "未知")
+    cache_ttl_sec = max(ODDS_CACHE_HOURS, 4.5) * 3600
     fetched_now = []
     for sk in sorted(due_sports):
-        if sk in league_cache and (now_ts - league_cache[sk].get("ts", 0)) < ODDS_CACHE_HOURS * 3600:
+        if sk in league_cache and (now_ts - league_cache[sk].get("ts", 0)) < cache_ttl_sec:
             continue
         url = f"https://api.the-odds-api.com/v4/sports/{sk}/odds"
         resp = None
-        for mk_try in ("h2h,spreads,h2h_lay", "h2h,spreads", "h2h"):
+        # 省流优化：去掉冗余的 h2h_lay（已有 BFindex），单次只拉 h2h,spreads（省 33% 额度）
+        for mk_try in ("h2h,spreads", "h2h"):
             try:
                 resp = requests.get(url, params={"apiKey": ODDS_API_KEY, "regions": "eu", "markets": mk_try, "oddsFormat": "decimal"}, timeout=(6, 15))
                 if "x-requests-remaining" in resp.headers:
@@ -1448,7 +1450,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         league_cache[sk] = {"ts": now_ts, "events": ev_list}
         fetched_now.append(sk)
     all_events = [ev for v in league_cache.values() for ev in v.get("events", [])]
-    note = f"暂无24小时内开赛联赛（剩余额度：{remaining}）" if not due_sports else (f"本次点射 {len(fetched_now)} 个联赛（含欧亚+必发，剩余额度：{remaining}）" if fetched_now else f"命中缓存 0 消耗（剩余额度：{remaining}）")
+    note = f"早盘省流(仅临场7.5h内点射，剩余额度：{remaining})" if not due_sports else (f"本次点射 {len(fetched_now)} 个联赛（平博欧亚，剩余额度：{remaining}）" if fetched_now else f"命中缓存 0 消耗（剩余额度：{remaining}）")
     return all_events, {"leagues": league_cache, "remaining": remaining}, note
 
 
