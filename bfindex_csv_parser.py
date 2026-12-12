@@ -569,13 +569,17 @@ def match_big_trades_for_match(home: str, away: str, all_big_trades: list[dict])
     return matched
 
 
-def summarize_std_big_trades(trades: list[dict]) -> dict[str, dict[str, int]]:
-    """统计标盘大额交易中 主胜/平局/客胜 的 买/卖 总额，供冷门预警模型使用。"""
-    summary = {
-        "home": {"buy": 0, "sell": 0},
-        "draw": {"buy": 0, "sell": 0},
-        "away": {"buy": 0, "sell": 0},
+def summarize_std_big_trades(trades: list[dict]) -> dict[str, dict[str, int | float | list[float]]]:
+    """
+    统计标盘大额交易中 主胜/平局/客胜 的 买/卖/换手(平) 总额、单笔最大占总成交比例(pct)及主力单统计，
+    遵循必发主力资金定义（单笔占比 >=10% 或连续 >=5%）。
+    """
+    summary: dict[str, dict[str, int | float | list[float]]] = {
+        "home": {"buy": 0, "sell": 0, "turnover": 0, "max_pct": 0.0, "major_sell": 0, "major_buy": 0, "turnover_prices": []},
+        "draw": {"buy": 0, "sell": 0, "turnover": 0, "max_pct": 0.0, "major_sell": 0, "major_buy": 0, "turnover_prices": []},
+        "away": {"buy": 0, "sell": 0, "turnover": 0, "max_pct": 0.0, "major_sell": 0, "major_buy": 0, "turnover_prices": []},
     }
+    side_counts: dict[tuple[str, str], int] = {}
     for t in trades:
         if t.get("market") != "标盘":
             continue
@@ -584,10 +588,44 @@ def summarize_std_big_trades(trades: list[dict]) -> dict[str, dict[str, int]]:
         if not side_key:
             continue
         attr = t.get("side") or ""
+        amt = int(t.get("amount") or 0)
+        pct = float(t.get("pct") or 0.0)
+        price = t.get("price")
+        bucket = summary[side_key]
+        if pct > float(bucket["max_pct"]):
+            bucket["max_pct"] = round(pct, 1)
         if attr == "买":
-            summary[side_key]["buy"] += int(t.get("amount") or 0)
+            bucket["buy"] = int(bucket["buy"]) + amt
+            side_counts[(side_key, "买")] = side_counts.get((side_key, "买"), 0) + 1
+            if pct >= 10.0:
+                bucket["major_buy"] = int(bucket["major_buy"]) + amt
         elif attr == "卖":
-            summary[side_key]["sell"] += int(t.get("amount") or 0)
+            bucket["sell"] = int(bucket["sell"]) + amt
+            side_counts[(side_key, "卖")] = side_counts.get((side_key, "卖"), 0) + 1
+            if pct >= 10.0:
+                bucket["major_sell"] = int(bucket["major_sell"]) + amt
+        elif attr in ("平", "中"):
+            bucket["turnover"] = int(bucket["turnover"]) + amt
+            if price is not None and float(price) > 1.0:
+                bucket["turnover_prices"].append(float(price))  # type: ignore[union-attr]
+
+    # 连续多笔出手时，单笔 >=5% 亦计入主力资金（第2.1节定义）
+    for t in trades:
+        if t.get("market") != "标盘":
+            continue
+        opt = t.get("option") or ""
+        side_key = "home" if "主" in opt else ("away" if "客" in opt else ("draw" if "平" in opt else None))
+        if not side_key:
+            continue
+        attr = t.get("side") or ""
+        pct = float(t.get("pct") or 0.0)
+        amt = int(t.get("amount") or 0)
+        if 5.0 <= pct < 10.0 and side_counts.get((side_key, attr), 0) >= 2:
+            if attr == "买":
+                summary[side_key]["major_buy"] = int(summary[side_key]["major_buy"]) + amt
+            elif attr == "卖":
+                summary[side_key]["major_sell"] = int(summary[side_key]["major_sell"]) + amt
+
     return summary
 
 

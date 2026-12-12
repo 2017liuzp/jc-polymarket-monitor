@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html as html_lib
+import re
 from itertools import combinations
 from typing import Any
 
@@ -82,6 +83,53 @@ def _extract_bf_hot_index(jc: dict[str, Any]) -> float | None:
     return max(hots) if hots else None
 
 
+def _extract_total_line_and_odds(
+    jc: dict[str, Any],
+    pm_data: dict[str, Any] | None = None,
+) -> tuple[float, tuple[float, float] | None]:
+    """Extract real O/U line and (over_odds, under_odds) from BFindex OU or Polymarket totals."""
+    bfi = jc.get("bfindex") if isinstance(jc.get("bfindex"), dict) else {}
+    ou = bfi.get("ou") if isinstance(bfi.get("ou"), dict) else None
+    if ou:
+        m = re.search(r"(\d+(?:\.\d+)?)", str(ou.get("line") or ""))
+        line = float(m.group(1)) if m else 2.5
+        ov = ou.get("over") or {}
+        un = ou.get("under") or {}
+        op = ov.get("price") or ov.get("bid_price")
+        up = un.get("price") or un.get("bid_price")
+        try:
+            if op and up and float(op) > 1.0 and float(up) > 1.0:
+                return line, (float(op), float(up))
+        except (TypeError, ValueError):
+            pass
+
+    if isinstance(pm_data, dict) and isinstance(pm_data.get("totals"), dict):
+        # Pick the highest-volume full-time total line (skip half-time lines)
+        cands = [
+            (k, v)
+            for k, v in pm_data["totals"].items()
+            if isinstance(v, dict) and "半场" not in str(k) and "half" not in str(k).lower()
+        ]
+        cands.sort(key=lambda x: float(x[1].get("vol") or 0.0), reverse=True)
+        for k, v in cands:
+            m = re.search(r"(\d+(?:\.\d+)?)", str(k))
+            if not m:
+                continue
+            line = float(m.group(1))
+            op_pct = v.get("over_prob") if v.get("over_prob") is not None else v.get("prob")
+            up_pct = v.get("under_prob")
+            try:
+                if op_pct is not None:
+                    op_f = float(op_pct)
+                    up_f = float(up_pct) if up_pct is not None else (100.0 - op_f)
+                    if 5.0 <= op_f <= 95.0 and 5.0 <= up_f <= 95.0:
+                        return line, (round(100.0 / op_f, 4), round(100.0 / up_f, 4))
+            except (TypeError, ValueError):
+                continue
+
+    return 2.5, None
+
+
 def run_prematch_quant(
     jc: dict[str, Any],
     pm_data: dict[str, Any] | None = None,
@@ -106,10 +154,16 @@ def run_prematch_quant(
         bfi = jc.get("bfindex") if isinstance(jc.get("bfindex"), dict) else {}
         bf_sides = bfi.get("sides") if isinstance(bfi.get("sides"), list) else None
         bf_prices = None
+        bf_lay_prices = None
         if bf_sides and len(bf_sides) >= 3:
             bf_prices = _parse_odds_triple([s.get("price") or s.get("bid_price") for s in bf_sides[:3]])
+            bf_lay_prices = _parse_odds_triple([s.get("ask_price") for s in bf_sides[:3]])
         if bf_prices is None:
             bf_prices = _parse_odds_triple(jc.get("bf_back"))
+        if bf_lay_prices is None:
+            bf_lay_prices = _parse_odds_triple(jc.get("bf_lay"))
+
+        total_line, total_odds = _extract_total_line_and_odds(jc, pm_data)
 
         inp = MatchInput(
             league=str(jc.get("league") or ""),
@@ -118,12 +172,15 @@ def run_prematch_quant(
             euro_odds=euro_odds,
             jc_odds=jc_odds,
             asian_str=asian_str,
+            total_line=total_line,
+            total_odds=total_odds,
             pm_probs=pm_probs,
             pm_fav_obi=pm_fav_obi,
             pm_vol=pm_vol,
             bf_fav_hot_index=bf_hot,
             bf_big_trade_std=bf_bt_std,
             bf_prices=bf_prices,
+            bf_lay_prices=bf_lay_prices,
             bf_sides=bf_sides,
         )
         return analyze_match(inp, cache=cache, enable_network=enable_network)
@@ -225,6 +282,32 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
 
     row2_html = f"<div style='margin-top:4px;color:#334155;'>{' &nbsp;|&nbsp; '.join(row2_parts)}</div>" if row2_parts else ""
 
+    ev_info = quant.get("evidence") or {}
+    ev_grade = str(ev_info.get("grade") or "")
+    ev_pill = ""
+    if ev_grade:
+        ev_colors = {
+            "A": ("#e0f2fe", "#0369a1", "#7dd3fc"),
+            "B": ("#f1f5f9", "#334155", "#cbd5e1"),
+            "C": ("#fef3c7", "#92400e", "#fcd34d"),
+            "D": ("#fee2e2", "#991b1b", "#fca5a5"),
+        }
+        ebg, efg, ebd = ev_colors.get(ev_grade, ("#f1f5f9", "#334155", "#cbd5e1"))
+        ev_pill = (
+            f"<span style='display:inline-block;background:{ebg};color:{efg};border:1px solid {ebd};"
+            f"padding:1px 6px;border-radius:10px;font-size:11px;font-weight:700;margin-left:5px;'>"
+            f"证据{html_lib.escape(ev_grade)}级</span>"
+        )
+
+    coh = quant.get("coherence") or {}
+    coh_parts = [p for p in [coh.get("profile"), "；".join(coh.get("warnings") or [])] if p]
+    coh_html = (
+        "<div style='margin-top:4px;color:#475569;font-size:12px;'>"
+        f"<strong>🧩 盘口画像：</strong>{html_lib.escape(' · '.join(coh_parts))}</div>"
+        if coh_parts
+        else ""
+    )
+
     micro = quant.get("microstructure") or {}
     micro_hl = micro.get("highlights") or []
     micro_html = (
@@ -261,9 +344,9 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
         "<div style='background:#f0f9ff;border:1px solid #bae6fd;border-left:4px solid #0284c7;"
         "border-radius:8px;padding:9px 12px;margin:8px 0;font-size:12.5px;color:#0f172a;line-height:1.65;'>"
         f"<div style='font-weight:700;color:#0369a1;font-size:13px;margin-bottom:4px;'>📐 赛前量化底模 "
-        f"<span style='font-weight:400;color:#64748b;font-size:11.5px;'>[{mode_str}]</span>{u_pill}</div>"
+        f"<span style='font-weight:400;color:#64748b;font-size:11.5px;'>[{mode_str}]</span>{u_pill}{ev_pill}</div>"
         f"<div>{row1}</div>"
-        f"{row2_html}{micro_html}{badge_html}{legend_html}</div>"
+        f"{row2_html}{coh_html}{micro_html}{badge_html}{legend_html}</div>"
     )
 
 

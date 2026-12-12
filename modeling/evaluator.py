@@ -39,6 +39,35 @@ def log_loss_1x2(probs: dict[str, float], outcome: str, eps: float = 1e-6) -> fl
     return round(-math.log(p), 6)
 
 
+def compute_calibration_bins(
+    prob_outcome_pairs: Sequence[tuple[float, int]],
+    edges: Sequence[float] = (0.0, 0.30, 0.50, 0.70, 1.01),
+) -> list[dict[str, Any]]:
+    """
+    Group (predicted_prob, actual_outcome_0_or_1) into probability buckets and compare
+    mean predicted probability vs empirical hit rate (Calibration check).
+    """
+    bins: list[dict[str, Any]] = []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        bucket = [(p, y) for p, y in prob_outcome_pairs if lo <= p < hi]
+        if not bucket:
+            continue
+        n = len(bucket)
+        avg_p = sum(p for p, _ in bucket) / n
+        emp_r = sum(y for _, y in bucket) / n
+        hi_lbl = 100 if hi > 1.0 else int(round(hi * 100))
+        bins.append(
+            {
+                "range": f"{int(round(lo * 100))}-{hi_lbl}%",
+                "n": n,
+                "pred_avg": round(avg_p, 4),
+                "actual_rate": round(emp_r, 4),
+                "gap": round(emp_r - avg_p, 4),
+            }
+        )
+    return bins
+
+
 def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """
     Evaluate settled match records for:
@@ -52,6 +81,8 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
     model_briers: list[float] = []
     model_logs: list[float] = []
     clv_values: list[float] = []
+    sharp_cal_pairs: list[tuple[float, int]] = []
+    model_cal_pairs: list[tuple[float, int]] = []
     upset_high_total = 0
     upset_high_hits = 0
 
@@ -74,6 +105,9 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
                     sharp_briers.append(bs)
                 if ll is not None:
                     sharp_logs.append(ll)
+                actual_side = RESULT_TO_SIDE[res]
+                for side in ("home", "draw", "away"):
+                    sharp_cal_pairs.append((sharp_probs[side], 1 if side == actual_side else 0))
         except (TypeError, ValueError):
             pass
 
@@ -90,6 +124,9 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
                     model_briers.append(bs)
                 if ll is not None:
                     model_logs.append(ll)
+                actual_side = RESULT_TO_SIDE[res]
+                for side in ("home", "draw", "away"):
+                    model_cal_pairs.append((m_probs[side], 1 if side == actual_side else 0))
         except (TypeError, ValueError):
             pass
 
@@ -130,6 +167,7 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
         "upset_high_rate": (
             round(upset_high_hits / upset_high_total, 4) if upset_high_total > 0 else None
         ),
+        "calibration_bins": compute_calibration_bins(model_cal_pairs or sharp_cal_pairs),
     }
 
 
@@ -156,6 +194,13 @@ def build_evaluation_html(summary: dict[str, Any]) -> str:
         parts.append(
             f"高危冷门预警命中: <b>{summary['upset_high_hits']}/{summary['upset_high_total']} ({rate:.1f}%)</b>"
         )
+    cal_bins = summary.get("calibration_bins") or []
+    if cal_bins:
+        bin_txt = " | ".join(
+            f"{b['range']}: 预{b['pred_avg']*100:.0f}%/实{b['actual_rate']*100:.0f}%(n={b['n']})"
+            for b in cal_bins
+        )
+        parts.append(f"概率校准分箱: {bin_txt}")
 
     body = "<br/>".join(parts)
     return (

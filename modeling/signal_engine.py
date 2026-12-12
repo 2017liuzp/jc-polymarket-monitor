@@ -19,7 +19,9 @@ from modeling.devig import (
     parse_asian_line_str,
 )
 from modeling.dixon_coles import (
+    diagnose_market_coherence,
     fit_dixon_coles_from_history,
+    infer_lambdas_from_markets,
     predict_from_summary_stats,
 )
 from modeling.entity_mapper import cn_to_en_key, resolve_league
@@ -43,6 +45,7 @@ class MatchInput:
     bf_fav_hot_index: float | None = None
     bf_big_trade_std: dict[str, dict[str, int]] | None = None
     bf_prices: tuple[float, float, float] | None = None
+    bf_lay_prices: tuple[float, float, float] | None = None
     bf_sides: list[dict[str, Any]] | None = None
     extra_tags: list[str] = field(default_factory=list)
 
@@ -72,8 +75,9 @@ def compute_upset_score(
     pm_fav_obi: float | None = None,
     pm_probs: dict[str, float] | None = None,
     bf_fav_hot_index: float | None = None,
-    bf_big_trade_std: dict[str, dict[str, int]] | None = None,
+    bf_big_trade_std: dict[str, dict[str, Any]] | None = None,
     microstructure: dict[str, Any] | None = None,
+    tier: int = 2,
 ) -> dict[str, Any]:
     """
     Compute 0-100 Upset Alert Score when there is a clear market favorite (sharp prob >= 55%).
@@ -135,20 +139,37 @@ def compute_upset_score(
     if bf_big_trade_std and fav_side in bf_big_trade_std:
         fav_bt = bf_big_trade_std[fav_side]
         net_sell = int(fav_bt.get("sell") or 0) - int(fav_bt.get("buy") or 0)
-        if net_sell >= 15000:
-            pts = min(22.0, (net_sell / 60000.0) * 22.0)
+        major_sell = int(fav_bt.get("major_sell") or 0)
+        max_pct = float(fav_bt.get("max_pct") or 0.0)
+        # 按联赛分级设主力门槛（顶级联赛25k，普通12k；若单笔占总成交>=10%则8k即认定主力）
+        min_sell = 25000 if tier == 1 else 12000
+        if major_sell >= 8000 or net_sell >= min_sell:
+            scale = 80000.0 if tier == 1 else 50000.0
+            pts = min(22.0, (max(net_sell, major_sell) / scale) * 22.0)
+            if max_pct >= 10.0:
+                pts = min(24.0, pts + 3.0)
             score += pts
-            reasons.append(f"BF大单出货(净卖${net_sell/1000:.1f}k)")
+            pct_tag = f",单笔占比{max_pct:.0f}%" if max_pct >= 5.0 else ""
+            reasons.append(f"BF主力卖压(净卖${net_sell/1000:.1f}k{pct_tag})")
     if microstructure:
+        liq_guard = microstructure.get("liquidity_guard") or {}
+        bf_mult = 0.5 if liq_guard.get("is_thin_market") else 1.0
         fr = microstructure.get("franck_spread") or {}
         if fr.get("fade_side") == fav_side and (fr.get("fade_diff") or 0.0) <= -0.025:
-            score += 10.0
-            reasons.append(f"Franck价差看淡({fr['fade_diff']*100:+.1f}%)")
+            score += 10.0 * bf_mult
+            suffix = "(薄市降权)" if bf_mult < 1.0 else ""
+            reasons.append(f"Franck价差看淡({fr['fade_diff']*100:+.1f}%){suffix}")
+        parity = microstructure.get("commission_parity") or {}
+        if fav_side in (parity.get("lay_pressure_sides") or []):
+            score += 6.0 * bf_mult
+            suffix = "(薄市降权)" if bf_mult < 1.0 else ""
+            reasons.append(f"必发高水抛压{suffix}")
         lob = microstructure.get("betfair_lob") or {}
         comp_fav = (lob.get("composite") or {}).get(fav_side)
         if comp_fav is not None and comp_fav <= -0.35:
-            score += 10.0
-            reasons.append(f"必发LOB卖压({comp_fav:+.2f})")
+            score += 10.0 * bf_mult
+            suffix = "(薄市降权)" if bf_mult < 1.0 else ""
+            reasons.append(f"必发LOB卖压({comp_fav:+.2f}){suffix}")
 
     final_score = int(round(min(100.0, score)))
     level = "HIGH" if final_score >= 55 else ("MEDIUM" if final_score >= 30 else "LOW")
@@ -157,6 +178,65 @@ def compute_upset_score(
         "level": level,
         "favorite": fav_side,
         "reasons": reasons,
+    }
+
+
+def compute_evidence_grade(
+    sharp_1x2: dict[str, float] | None,
+    has_ah: bool,
+    has_ou: bool,
+    has_fund_model: bool,
+    has_pm: bool,
+    has_bf: bool,
+    is_thin_bf: bool,
+    coherence: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """
+    Grade pre-match evidence completeness (A / B / C / D) so weak/thin/conflicting
+    matches are explicitly flagged instead of over-confidently rated.
+    """
+    pts = 0
+    missing: list[str] = []
+    if sharp_1x2:
+        pts += 2
+    else:
+        missing.append("缺欧赔基准")
+    if has_ah:
+        pts += 1
+    else:
+        missing.append("缺亚盘")
+    if has_ou:
+        pts += 1
+    if has_fund_model:
+        pts += 2
+    else:
+        missing.append("缺基本面底模")
+    if has_pm or (has_bf and not is_thin_bf):
+        pts += 2
+    elif has_bf and is_thin_bf:
+        pts += 1
+        missing.append("必发低流动性")
+    else:
+        missing.append("缺交易所/PM深度")
+
+    has_div = bool(coherence and coherence.get("has_divergence"))
+    if not has_div:
+        pts += 1
+
+    if pts >= 7 and not has_div:
+        grade, label = "A", "证据完整"
+    elif pts >= 5:
+        grade, label = "B", "部分支持" if not has_div else "部分支持(存在市场分歧)"
+    elif pts >= 3:
+        grade, label = "C", "弱信号"
+    else:
+        grade, label = "D", "证据不足"
+
+    return {
+        "grade": grade,
+        "score": pts,
+        "label": label,
+        "missing": missing,
     }
 
 
@@ -244,6 +324,25 @@ def analyze_match(
         )
         dc_mode = f"summary_stats({tactical.get('source')})"
 
+    # 4.5 Market-Implied (AH + O/U + 1X2) Goal Distribution & Three-Market Coherence
+    market_implied = infer_lambdas_from_markets(
+        sharp_1x2=sharp_1x2,
+        handicap_line=h_line,
+        handicap_odds=h_odds,
+        total_line=inp.total_line,
+        total_odds=inp.total_odds,
+    )
+    has_fund_model = dc_pred is not None
+    if dc_pred is None and market_implied is not None:
+        dc_mode = f"market_implied({'+'.join(market_implied['sources'])})"
+
+    coherence = diagnose_market_coherence(
+        sharp_1x2=sharp_1x2,
+        market_implied=market_implied,
+        handicap_line=h_line,
+        fund_goals=dc_pred,
+    )
+
     # 5. Bayesian Log-Opinion Pool Blending (Fundamental + Sharp Market)
     fund_1x2 = dc_pred["probs_1x2"] if dc_pred else None
     if fund_1x2 and sharp_1x2:
@@ -266,7 +365,7 @@ def analyze_match(
     # Identify best actionable value bet across 1X2 (JC/PM) and Asian Handicap
     best_bet = _pick_best_value_bet(cross_market, dc_pred, min_ev=0.03)
 
-    # 6.5 Academic Market-Microstructure Factors (Kaunitz 2017 / Franck 2010 / Betfair LOB)
+    # 6.5 Academic Market-Microstructure Factors (Kaunitz 2017 / Franck 2010 / Betfair LOB + Liquidity Guard + Commission Parity)
     microstructure = evaluate_microstructure_factors(
         sharp_1x2=sharp_1x2,
         jc_odds=inp.jc_odds,
@@ -274,6 +373,19 @@ def analyze_match(
         bf_prices=inp.bf_prices,
         bf_sides=inp.bf_sides,
         bf_big_trade_std=inp.bf_big_trade_std,
+        bf_lay_prices=inp.bf_lay_prices,
+        euro_odds=inp.euro_odds,
+    )
+    liq_guard = microstructure.get("liquidity_guard") or {}
+    evidence = compute_evidence_grade(
+        sharp_1x2=sharp_1x2,
+        has_ah=asian_parsed is not None,
+        has_ou=bool(inp.total_odds and inp.total_odds[0] > 1.0 and inp.total_odds[1] > 1.0),
+        has_fund_model=has_fund_model,
+        has_pm=bool(inp.pm_probs),
+        has_bf=bool(inp.bf_prices or inp.bf_sides),
+        is_thin_bf=bool(liq_guard.get("is_thin_market")),
+        coherence=coherence,
     )
 
     # 7. Upset Alert Score
@@ -288,8 +400,10 @@ def analyze_match(
         bf_fav_hot_index=inp.bf_fav_hot_index,
         bf_big_trade_std=inp.bf_big_trade_std,
         microstructure=microstructure,
+        tier=tier,
     )
 
+    goals_src = dc_pred or market_implied
     return {
         "match": {"league": inp.league, "home": inp.home, "away": inp.away, "tier": tier},
         "model_mode": dc_mode,
@@ -300,15 +414,19 @@ def analyze_match(
         },
         "goals": (
             {
-                "lambda_home": dc_pred["lambda_home"],
-                "lambda_away": dc_pred["lambda_away"],
-                "expected_total": dc_pred["expected_total"],
-                "over_under": dc_pred["over_under"],
-                "asian_handicap": dc_pred.get("asian_handicap"),
+                "lambda_home": goals_src["lambda_home"],
+                "lambda_away": goals_src["lambda_away"],
+                "expected_total": goals_src["expected_total"],
+                "btts_prob": goals_src.get("btts_prob"),
+                "over_under": goals_src["over_under"],
+                "asian_handicap": goals_src.get("asian_handicap"),
             }
-            if dc_pred
+            if goals_src
             else None
         ),
+        "market_implied": market_implied,
+        "coherence": coherence,
+        "evidence": evidence,
         "cross_market_ev": cross_market,
         "best_value_bet": best_bet,
         "microstructure": microstructure,
@@ -420,14 +538,28 @@ def format_brief_for_ai(result: dict[str, Any]) -> str:
     if result.get("goals"):
         g = result["goals"]
         ou = g["over_under"]
+        btts_str = f" | 双方进球 {g['btts_prob']*100:.1f}%" if g.get("btts_prob") is not None else ""
         lines.append(
-            f"  预期进球: {g['lambda_home']:.2f} - {g['lambda_away']:.2f} (总{g['expected_total']:.2f} | 大{ou['total_line']}球 {ou['over_prob']*100:.1f}%)"
+            f"  预期进球: {g['lambda_home']:.2f} - {g['lambda_away']:.2f} (总{g['expected_total']:.2f} | 大{ou['total_line']}球 {ou['over_prob']*100:.1f}%{btts_str})"
         )
         if g.get("asian_handicap"):
             ah = g["asian_handicap"]
-            lines.append(
-                f"  亚盘({ah['home_handicap']:+g}): 主赢{ah['home_win_prob']*100:.1f}% 走水{ah['push_prob']*100:.1f}% 客赢{ah['away_win_prob']*100:.1f}%"
+            fair_str = (
+                f" 公平赔率{ah['home_fair_odds']:.2f}/{ah['away_fair_odds']:.2f}"
+                if ah.get("home_fair_odds") and ah.get("away_fair_odds")
+                else ""
             )
+            lines.append(
+                f"  亚盘({ah['home_handicap']:+g}): 主赢{ah['home_win_prob']*100:.1f}% 走水{ah['push_prob']*100:.1f}% 客赢{ah['away_win_prob']*100:.1f}%{fair_str}"
+            )
+    coh = result.get("coherence") or {}
+    if coh.get("profile") or coh.get("warnings"):
+        parts = [p for p in [coh.get("profile"), "；".join(coh.get("warnings") or [])] if p]
+        lines.append(f"  盘口结构与相容性: {' | '.join(parts)}")
+    ev_info = result.get("evidence") or {}
+    if ev_info.get("grade"):
+        miss = f"（{'/'.join(ev_info['missing'][:3])}）" if ev_info.get("missing") else ""
+        lines.append(f"  证据等级: {ev_info['grade']}级-{ev_info.get('label', '')}{miss}")
     if result.get("best_value_bet"):
         vb = result["best_value_bet"]
         lines.append(f"  价值信号: {vb['market']} {vb['selection']} (EV={vb['ev']*100:+.1f}%, 建议仓位={vb['kelly']*100:.1f}%)")

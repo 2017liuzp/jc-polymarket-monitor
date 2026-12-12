@@ -10,10 +10,14 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from bfindex_csv_parser import summarize_std_big_trades
 from modeling.microstructure_factors import (
+    calc_betfair_commission_parity,
+    calc_betfair_liquidity_guard,
     calc_betfair_lob_imbalance,
     calc_exchange_bookie_spread,
     calc_kaunitz_factor,
+    detect_betfair_turnover_signals,
     evaluate_microstructure_factors,
 )
 from modeling.monitor_adapter import build_quant_html, run_prematch_quant
@@ -80,6 +84,50 @@ class TestMicrostructureFactors(unittest.TestCase):
         html = build_quant_html(q)
         self.assertIn("微观因子", html)
         self.assertIn("Kaunitz", html)
+
+    def test_bfindex_inverted_bid_ask_spread_detected(self) -> None:
+        # BFindex CSV convention: bid_price (买家挂牌/Lay) > ask_price (卖家挂牌/Back)
+        inverted_wide_sides = [
+            {"key": "主", "bid_price": 2.20, "ask_price": 2.00, "bid_vol": 5000, "ask_vol": 5000, "vol": 80000},
+            {"key": "平", "bid_price": 3.80, "ask_price": 3.40, "bid_vol": 3000, "ask_vol": 3000, "vol": 40000},
+            {"key": "客", "bid_price": 4.20, "ask_price": 3.70, "bid_vol": 3000, "ask_vol": 3000, "vol": 30000},
+        ]
+        guard = calc_betfair_liquidity_guard(bf_sides=inverted_wide_sides)
+        self.assertIsNotNone(guard)
+        self.assertTrue(guard["is_thin_market"])
+        self.assertAlmostEqual(guard["fav_rel_spread"], 0.10, places=3)
+
+    def test_betfair_commission_parity(self) -> None:
+        # Ukraine example from PDF p.54: bf=1.93 vs euro=1.89 => net=1+0.93*0.95=1.8835 <= 1.89 (true hot)
+        # Away bf=4.00 vs euro=3.50 (ignored >3.50), draw bf=3.50 vs euro=3.20 => net=3.375 vs 3.20 (+5.47% lay pressure)
+        res = calc_betfair_commission_parity(bf_prices=(1.93, 3.50, 4.00), euro_odds=(1.89, 3.20, 3.50))
+        self.assertIsNotNone(res)
+        self.assertIn("home", res["true_hot_sides"])
+        self.assertIn("draw", res["lay_pressure_sides"])
+
+    def test_big_trade_major_pct_and_turnover_signals(self) -> None:
+        trades = [
+            {"market": "标盘", "option": "主胜", "side": "平", "amount": 30000, "pct": 12.0, "price": 1.55},
+            {"market": "标盘", "option": "平局", "side": "平", "amount": 20000, "pct": 8.0, "price": 3.40},
+            {"market": "标盘", "option": "客胜", "side": "平", "amount": 25000, "pct": 10.5, "price": 4.20},
+            {"market": "标盘", "option": "主胜", "side": "买", "amount": 18000, "pct": 6.0, "price": 1.55},
+            {"market": "标盘", "option": "主胜", "side": "买", "amount": 16000, "pct": 5.5, "price": 1.54},
+            {"market": "标盘", "option": "客胜", "side": "买", "amount": 20000, "pct": 11.0, "price": 4.10},
+        ]
+        summary = summarize_std_big_trades(trades)
+        self.assertEqual(summary["home"]["major_buy"], 34000)  # consecutive >=5%
+        self.assertEqual(summary["away"]["major_buy"], 20000)  # single >=10%
+        self.assertEqual(summary["home"]["turnover"], 30000)
+        signals = detect_betfair_turnover_signals(
+            summary,
+            bf_prices=(1.55, 3.40, 4.20),
+            sharp_1x2={"home": 0.62, "draw": 0.22, "away": 0.16},
+        )
+        joined = " | ".join(signals)
+        self.assertIn("上盘低位换手", joined)
+        self.assertIn("平局换手", joined)
+        self.assertIn("下盘高位换手", joined)
+        self.assertIn("主客双向买单", joined)
 
 
 if __name__ == "__main__":

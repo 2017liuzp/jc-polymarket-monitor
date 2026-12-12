@@ -75,6 +75,16 @@ def derive_1x2_from_matrix(matrix: Sequence[Sequence[float]]) -> dict[str, float
     return {"home": round(p_h, 6), "draw": round(p_d, 6), "away": round(p_a, 6)}
 
 
+def derive_btts_from_matrix(matrix: Sequence[Sequence[float]]) -> float:
+    """Derive Both Teams To Score (BTTS) probability from joint scoreline matrix."""
+    p_btts = 0.0
+    for i in range(1, len(matrix)):
+        row = matrix[i]
+        for j in range(1, len(row)):
+            p_btts += row[j]
+    return round(p_btts, 6)
+
+
 def _eval_single_handicap(
     matrix: Sequence[Sequence[float]],
     line: float,
@@ -123,6 +133,9 @@ def derive_asian_handicap_from_matrix(
         "away_win_prob": round(a_win, 6),
         "home_ex_push_prob": round(h_win / non_push, 6),
         "away_ex_push_prob": round(a_win / non_push, 6),
+        # Exact Asian settlement fair odds: O_fair = 1 + (P_L + 0.5*P_HL) / (P_W + 0.5*P_HW)
+        "home_fair_odds": round(1.0 + a_win / max(h_win, 1e-9), 4),
+        "away_fair_odds": round(1.0 + h_win / max(a_win, 1e-9), 4),
     }
     if home_odds and home_odds > 1.0:
         # Expected return per 1 unit staked: win*(odds - 1) - loss*1
@@ -176,6 +189,9 @@ def derive_over_under_from_matrix(
         "under_prob": round(un, 6),
         "over_ex_push_prob": round(ov / non_push, 6),
         "under_ex_push_prob": round(un / non_push, 6),
+        # Exact Asian total fair odds accounting for push / half-win / half-loss
+        "over_fair_odds": round(1.0 + un / max(ov, 1e-9), 4),
+        "under_fair_odds": round(1.0 + ov / max(un, 1e-9), 4),
     }
     if over_odds and over_odds > 1.0:
         res["over_ev"] = round(ov * (over_odds - 1.0) - un, 4)
@@ -225,6 +241,7 @@ class DixonColesModel:
             "lambda_away": round(lam_a, 4),
             "expected_total": round(lam_h + lam_a, 4),
             "rho": round(self.rho, 4),
+            "btts_prob": derive_btts_from_matrix(mat),
             "probs_1x2": derive_1x2_from_matrix(mat),
             "over_under": derive_over_under_from_matrix(
                 mat,
@@ -410,6 +427,7 @@ def predict_from_summary_stats(
         "lambda_away": round(lam_a, 4),
         "expected_total": round(lam_h + lam_a, 4),
         "rho": rho,
+        "btts_prob": derive_btts_from_matrix(mat),
         "probs_1x2": derive_1x2_from_matrix(mat),
         "over_under": derive_over_under_from_matrix(
             mat,
@@ -426,3 +444,204 @@ def predict_from_summary_stats(
             away_odds=handicap_odds[1] if handicap_odds else None,
         )
     return out
+
+
+def infer_lambdas_from_markets(
+    sharp_1x2: dict[str, float] | None = None,
+    handicap_line: float | None = None,
+    handicap_odds: tuple[float, float] | None = None,
+    total_line: float = 2.5,
+    total_odds: tuple[float, float] | None = None,
+    rho: float = -0.06,
+) -> dict[str, Any] | None:
+    """
+    Invert market prices (AH + O/U, and/or 1X2) into market-implied (lambda_home, lambda_away)
+    via fast coarse-to-fine 2D optimization on a Dixon-Coles scoreline matrix.
+
+    Note: For any Asian Handicap or Asian Total line (including quarter/whole lines),
+    zero-EV fair odds satisfy 1 / O_fair = win_eff / (win_eff + loss_eff) == ex_push_prob.
+    """
+    from modeling.devig import devig_two_way
+
+    has_1x2 = bool(
+        sharp_1x2
+        and sharp_1x2.get("home")
+        and sharp_1x2.get("draw")
+        and sharp_1x2.get("away")
+    )
+
+    ah_target: float | None = None
+    if (
+        handicap_line is not None
+        and handicap_odds
+        and handicap_odds[0] > 1.0
+        and handicap_odds[1] > 1.0
+    ):
+        ah_target = devig_two_way(handicap_odds[0], handicap_odds[1], method="power")["side_a"]
+
+    ou_target: float | None = None
+    if total_odds and total_odds[0] > 1.0 and total_odds[1] > 1.0:
+        ou_target = devig_two_way(total_odds[0], total_odds[1], method="power")["side_a"]
+
+    # Need at least 1X2 (2 degrees of freedom) or both AH and OU to uniquely identify (lam_h, lam_a)
+    if not has_1x2 and not (ah_target is not None and ou_target is not None):
+        return None
+
+    def _loss(lh: float, la: float) -> float:
+        mat = build_score_matrix(lh, la, rho=rho, max_goals=7)
+        err = 0.0
+        if ah_target is not None:
+            ah = derive_asian_handicap_from_matrix(mat, handicap_line)  # type: ignore[arg-type]
+            d = ah["home_ex_push_prob"] - ah_target
+            err += 2.0 * d * d
+        if ou_target is not None:
+            ou = derive_over_under_from_matrix(mat, total_line)
+            d = ou["over_ex_push_prob"] - ou_target
+            err += 2.0 * d * d
+        if has_1x2 and sharp_1x2:
+            p1 = derive_1x2_from_matrix(mat)
+            w1 = 0.8 if (ah_target is not None and ou_target is not None) else 1.5
+            err += w1 * (
+                (p1["home"] - sharp_1x2["home"]) ** 2
+                + (p1["draw"] - sharp_1x2["draw"]) ** 2
+                + (p1["away"] - sharp_1x2["away"]) ** 2
+            )
+        return err
+
+    # Stage 1: Coarse grid search over [0.25, 3.50] step 0.25
+    best_lh, best_la = 1.35, 1.15
+    best_err = 1e18
+    grid = [0.25 + 0.25 * k for k in range(14)]
+    for lh in grid:
+        for la in grid:
+            e = _loss(lh, la)
+            if e < best_err:
+                best_err = e
+                best_lh, best_la = lh, la
+
+    # Stage 2: Pattern search refinement down to ~0.008 resolution
+    step = 0.14
+    for _ in range(5):
+        improved = True
+        while improved:
+            improved = False
+            for dlh, dla in (
+                (step, 0.0),
+                (-step, 0.0),
+                (0.0, step),
+                (0.0, -step),
+                (step, step),
+                (step, -step),
+                (-step, step),
+                (-step, -step),
+            ):
+                nlh = max(0.10, min(5.0, best_lh + dlh))
+                nla = max(0.10, min(5.0, best_la + dla))
+                e = _loss(nlh, nla)
+                if e + 1e-12 < best_err:
+                    best_err = e
+                    best_lh, best_la = nlh, nla
+                    improved = True
+        step *= 0.5
+
+    mat = build_score_matrix(best_lh, best_la, rho=rho, max_goals=8)
+    sources = []
+    if has_1x2:
+        sources.append("1X2")
+    if ah_target is not None:
+        sources.append("AH")
+    if ou_target is not None:
+        sources.append("OU")
+
+    out: dict[str, Any] = {
+        "lambda_home": round(best_lh, 4),
+        "lambda_away": round(best_la, 4),
+        "expected_total": round(best_lh + best_la, 4),
+        "expected_diff": round(best_lh - best_la, 4),
+        "rho": rho,
+        "btts_prob": derive_btts_from_matrix(mat),
+        "probs_1x2": derive_1x2_from_matrix(mat),
+        "over_under": derive_over_under_from_matrix(
+            mat,
+            total_line=total_line,
+            over_odds=total_odds[0] if total_odds else None,
+            under_odds=total_odds[1] if total_odds else None,
+        ),
+        "fit_rmse": round(math.sqrt(best_err), 5),
+        "sources": sources,
+    }
+    if handicap_line is not None:
+        out["asian_handicap"] = derive_asian_handicap_from_matrix(
+            mat,
+            home_handicap=handicap_line,
+            home_odds=handicap_odds[0] if handicap_odds else None,
+            away_odds=handicap_odds[1] if handicap_odds else None,
+        )
+    return out
+
+
+def diagnose_market_coherence(
+    sharp_1x2: dict[str, float] | None,
+    market_implied: dict[str, Any] | None,
+    handicap_line: float | None = None,
+    fund_goals: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """
+    Cross-check 1X2 x AH x O/U market structure:
+    1. Classify AH x O/U match profile (e.g. deep handicap + low total -> narrow win / hard to cover).
+    2. Detect three-market divergence between 1X2 and AH/OU implied probabilities.
+    """
+    profile = ""
+    warnings: list[str] = []
+    max_1x2_gap = 0.0
+
+    exp_tot = None
+    if market_implied:
+        exp_tot = float(market_implied.get("expected_total") or 0.0)
+    elif fund_goals:
+        exp_tot = float(fund_goals.get("expected_total") or 0.0)
+
+    # 1. AH x O/U Match Profile
+    if handicap_line is not None and exp_tot and exp_tot > 0:
+        abs_h = abs(handicap_line)
+        if abs_h >= 1.0 and exp_tot <= 2.45:
+            profile = "深让低总球(小胜难穿盘/防1-0,2-0)"
+        elif abs_h >= 1.0 and exp_tot >= 2.85:
+            profile = "深让高总球(大胜或对攻格局)"
+        elif abs_h <= 0.25 and exp_tot >= 2.75:
+            profile = "浅让高总球(开放对攻/防双方进球与大平)"
+        elif abs_h <= 0.25 and exp_tot <= 2.35:
+            profile = "浅让低总球(胶着小比分/防0-0,1-1)"
+        elif exp_tot >= 2.90:
+            profile = "高总球开放局"
+        elif exp_tot <= 2.25:
+            profile = "低总球防守局"
+
+    # 2. 1X2 vs AH/OU market coherence check
+    if sharp_1x2 and market_implied and "AH" in (market_implied.get("sources") or []):
+        imp_1x2 = market_implied.get("probs_1x2") or {}
+        gaps = {
+            side: round(float(sharp_1x2.get(side, 0.0)) - float(imp_1x2.get(side, 0.0)), 4)
+            for side in ("home", "draw", "away")
+        }
+        worst_side = max(gaps, key=lambda s: abs(gaps[s]))
+        max_1x2_gap = abs(gaps[worst_side])
+        if max_1x2_gap >= 0.04:
+            side_cn = {"home": "主胜", "draw": "平局", "away": "客胜"}[worst_side]
+            warnings.append(
+                f"三市场背离:1X2与亚盘/大小球反推{side_cn}偏差{gaps[worst_side]*100:+.1f}%"
+            )
+
+    # 3. Fundamental vs Market-Implied total goals divergence
+    if fund_goals and market_implied and "OU" in (market_implied.get("sources") or []):
+        f_tot = float(fund_goals.get("expected_total") or 0.0)
+        m_tot = float(market_implied.get("expected_total") or 0.0)
+        if abs(f_tot - m_tot) >= 0.45:
+            warnings.append(f"总球预期分歧:底模{f_tot:.2f}球 vs 市场反推{m_tot:.2f}球")
+
+    return {
+        "profile": profile,
+        "max_1x2_gap": round(max_1x2_gap, 4),
+        "has_divergence": bool(warnings),
+        "warnings": warnings,
+    }
