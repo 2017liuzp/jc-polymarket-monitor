@@ -1253,7 +1253,13 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
 
 
 # ================= 自动打标 & 写入 records.csv =================
-def evaluate_signal_tags(jc: dict, init_d: dict, pm: dict | None, euro_flag: bool) -> list[str]:
+def evaluate_signal_tags(
+    jc: dict,
+    init_d: dict,
+    pm: dict | None,
+    euro_flag: bool,
+    quant: dict | None = None,
+) -> list[str]:
     cold_tags, steady_tags = [], []
     has_valid_had = bool(jc["had"] and len(jc["had"]) >= 3 and all(x is not None for x in jc["had"][:3]))
     fav_idx = min(range(3), key=lambda i: jc["had"][i]) if has_valid_had else None
@@ -1284,12 +1290,51 @@ def evaluate_signal_tags(jc: dict, init_d: dict, pm: dict | None, euro_flag: boo
             except Exception:
                 pass
 
-    if not cold_tags:
-        if euro_flag:
-            steady_tags.append("[稳-低赔防范]")
-        if fav_idx is not None and init_d.get("had") and len(init_d["had"]) >= 3 and init_d["had"][fav_idx] is not None:
-            drop = jc["had"][fav_idx] - init_d["had"][fav_idx]
-            if drop <= -0.02 and (euro_flag or (pm_top_obi is not None and pm_top_obi >= 0.10)):
+    # 重构 [稳] 标签：严禁竞彩单边压赔/重度负EV/PM卖压/量化高冷门分误打稳标签
+    if not cold_tags and fav_idx is not None:
+        u_score = int(((quant or {}).get("upset_alert") or {}).get("score") or 0)
+        pin = jc.get("pin_factor") or {}
+        pin_evs = pin.get("evs") or []
+        fav_ev = pin_evs[fav_idx] if len(pin_evs) == 3 and pin_evs[fav_idx] is not None else None
+        fav_kv = jc["kelly_var"][fav_idx] if (jc.get("kelly_var") and len(jc["kelly_var"]) == 3) else None
+
+        # 检查欧赔/平博热门是否同步下调（机构真看好，而非竞彩单边压低）
+        cur_eu = jc.get("euro_pin") or jc.get("euro")
+        init_eu = init_d.get("euro_pin") or init_d.get("euro")
+        eu_drop = None
+        if (
+            cur_eu and init_eu and len(cur_eu) >= 3 and len(init_eu) >= 3
+            and cur_eu[fav_idx] is not None and init_eu[fav_idx] is not None
+        ):
+            eu_drop = float(cur_eu[fav_idx]) - float(init_eu[fav_idx])
+
+        jc_drop = None
+        if init_d.get("had") and len(init_d["had"]) >= 3 and init_d["had"][fav_idx] is not None:
+            jc_drop = float(jc["had"][fav_idx]) - float(init_d["had"][fav_idx])
+
+        parity = ((quant or {}).get("microstructure") or {}).get("commission_parity") or {}
+        fav_side_key = ("home", "draw", "away")[fav_idx]
+        is_bf_true_hot = fav_side_key in (parity.get("true_hot_sides") or [])
+        is_bf_lay_pressure = fav_side_key in (parity.get("lay_pressure_sides") or [])
+
+        # 基础安全闸门：冷门分 < 30、无重度负EV(> -10%)、无PM明显卖压(>=-0.05)、无必发高水抛压
+        safe_gate = (
+            u_score < 30
+            and (fav_ev is None or fav_ev >= -10.0)
+            and (pm_top_obi is None or pm_top_obi >= -0.05)
+            and not is_bf_lay_pressure
+        )
+        if safe_gate:
+            # [稳-低赔防范]：机构欧赔收敛(<=0.06)且未背离，配合欧赔下降或必发扣佣倒挂真热
+            kv_tight = fav_kv is not None and fav_kv <= 0.06
+            if kv_tight and ((eu_drop is not None and eu_drop <= -0.02) or is_bf_true_hot):
+                steady_tags.append("[稳-低赔防范]")
+            # [稳-多维共振]：竞彩与欧赔同步下调(<= -0.02)，且PM买盘正向(>=0.05)或必发扣佣倒挂真热
+            if (
+                jc_drop is not None and jc_drop <= -0.02
+                and eu_drop is not None and eu_drop <= -0.02
+                and ((pm_top_obi is not None and pm_top_obi >= 0.05) or is_bf_true_hot)
+            ):
                 steady_tags.append("[稳-多维共振]")
 
     return cold_tags if cold_tags else steady_tags
@@ -2710,9 +2755,9 @@ def main():
                 init_d = dict(init_d); init_d["euro_pin"] = jc["euro_pin"]
 
         anomalies = detect_anomalies(jc, init_d, prev_d, pm_data, euro_flag)
-        signal_tags = evaluate_signal_tags(jc, init_d, pm_data, euro_flag)
-        bf_top = sorted(jc["bf"].items(), key=lambda x: x[1])[:5]
         quant_data = run_prematch_quant(jc, pm_data)
+        signal_tags = evaluate_signal_tags(jc, init_d, pm_data, euro_flag, quant=quant_data)
+        bf_top = sorted(jc["bf"].items(), key=lambda x: x[1])[:5]
 
         items.append({
             "jc": jc, "init": init_d, "prev": prev_d, "init_time": init_time, "history": hist_pts, "ai_history": ai_history,

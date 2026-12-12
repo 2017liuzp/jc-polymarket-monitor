@@ -150,11 +150,12 @@ def extract_pred_and_eval(r: dict) -> dict:
     # 1. 赛前预测方向（1x2）
     pred_1x2 = ""
     if head:
-        if any(k in head for k in ("主不败", "胜/平", "胜平", "让胜")):
-            pred_1x2 = "主不败" if "主不败" in head or "胜平" in head or "胜/平" in head else ""
-        if not pred_1x2 and any(k in head for k in ("客不败", "平/负", "平负")):
+        # 优先识别双选不败表达（兼容 胜/平、主/平、平/主、平/负、客/平、平/客、队名不败）
+        if any(k in head for k in ("主不败", f"{home}不败", "胜/平", "平/胜", "胜平", "主/平", "平/主")):
+            pred_1x2 = "主不败"
+        elif any(k in head for k in ("客不败", f"{away}不败", "平/负", "负/平", "平负", "客/平", "平/客")):
             pred_1x2 = "客不败"
-        if not pred_1x2:
+        else:
             if any(k in head for k in ("主胜", f"{home}胜", f"{home}赢")):
                 pred_1x2 = "主胜"
             elif any(k in head for k in ("客胜", "主负", f"{away}胜", f"{away}赢")):
@@ -184,17 +185,24 @@ def extract_pred_and_eval(r: dict) -> dict:
     else:
         hit_1x2_html = _badge("-", "#e2e8f0", "#64748b")
 
-    # 2. 让球方向与判定
+    # 2. 让球方向与判定（剥离“防让平/让负”等次要防备词，避免误把主让判成客让）
     line = _parse_asian_home_line(r.get("asian") or "")
     hc_side = ""  # "主" 或 "客"
     if head:
-        if any(k in head for k in ("让胜", "主让", f"{home}让", f"{home}受让")):
+        hc_head = re.sub(r"防[^，,；;。]+", "", head)
+        home_short = home[:2] if len(home) >= 2 else home
+        away_short = away[:2] if len(away) >= 2 else away
+        if any(k in hc_head for k in ("让胜", "主让", f"{home}让", f"{home}受让", f"{home}+", f"{home}-", f"{home}(+", f"{home}(-")):
             hc_side = "主"
-        elif any(k in head for k in ("让负", "客让", f"{away}让", f"{away}受让")):
+        elif any(k in hc_head for k in ("让负", "客让", f"{away}让", f"{away}受让", f"{away}+", f"{away}-", f"{away}(+", f"{away}(-")):
             hc_side = "客"
-        elif "上盘" in head and line is not None:
+        elif home_short and re.search(rf"{re.escape(home_short)}[^\s，,；;。]{{0,4}}(?:受让|平手|[+-]\d|\([+-]?0)", hc_head):
+            hc_side = "主"
+        elif away_short and re.search(rf"{re.escape(away_short)}[^\s，,；;。]{{0,4}}(?:受让|平手|[+-]\d|\([+-]?0)", hc_head):
+            hc_side = "客"
+        elif "上盘" in hc_head and line is not None:
             hc_side = "主" if line < 0 else ("客" if line > 0 else "")
-        elif "下盘" in head and line is not None:
+        elif "下盘" in hc_head and line is not None:
             hc_side = "客" if line < 0 else ("主" if line > 0 else "")
     if not hc_side and line is not None:
         hc_side = "主" if line < 0 else ("客" if line > 0 else "")
@@ -447,9 +455,9 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         if r.get("status") == "settled" or not is_past_finish_window(r, now_bj):
             continue
         sc = lookup_espn_score(r, finished_espn) or lookup_cn_score(r, finished_500)
-        if not sc:
+        if not sc or not re.fullmatch(r"\d{1,2}:\d{1,2}", sc.strip()):
             continue
-        hg, ag = map(int, sc.split(":"))
+        hg, ag = map(int, sc.strip().split(":"))
         res = "主胜" if hg > ag else ("平局" if hg == ag else "客胜")
         fav_hit, upset_hit = "", ""
         odds = _parse_had(r)

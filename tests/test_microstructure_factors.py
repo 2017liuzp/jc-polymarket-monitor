@@ -129,6 +129,53 @@ class TestMicrostructureFactors(unittest.TestCase):
         self.assertIn("下盘高位换手", joined)
         self.assertIn("主客双向买单", joined)
 
+    def test_steady_signal_tags_reject_negative_ev_and_sell_pressure(self) -> None:
+        from jc_polymarket_monitor import evaluate_signal_tags
+
+        # Case 1: JC single-sided drop with severe negative EV (-18%) & PM sell pressure (-0.20) -> MUST NOT get steady tag
+        jc_bad = {
+            "had": [1.47, 4.25, 4.48],
+            "euro_pin": [1.74, 4.00, 3.93],
+            "kelly_var": [0.04, 0.10, 0.12],
+            "pin_factor": {"evs": [-18.5, -5.0, 2.0]},
+        }
+        init_bad = {"had": [1.50, 4.20, 4.40], "euro_pin": [1.74, 4.00, 3.93]}
+        pm_bad = {"total_vol": 20000, "1x2": {"Home": {"prob": 54.5, "obi": -0.20}}}
+        self.assertEqual(evaluate_signal_tags(jc_bad, init_bad, pm_bad, euro_flag=True, quant=None), [])
+
+        # Case 2: Genuine institutional alignment (pin drops, tight kelly, healthy EV, positive PM OBI)
+        jc_good = {
+            "had": [1.62, 3.80, 4.80],
+            "euro_pin": [1.68, 3.90, 5.10],
+            "kelly_var": [0.03, 0.08, 0.12],
+            "pin_factor": {"evs": [-4.0, -8.0, -10.0]},
+        }
+        init_good = {"had": [1.66, 3.75, 4.70], "euro_pin": [1.73, 3.85, 4.95]}
+        pm_good = {"total_vol": 25000, "1x2": {"Home": {"prob": 58.0, "obi": 0.15}}}
+        tags = evaluate_signal_tags(jc_good, init_good, pm_good, euro_flag=False, quant={"upset_alert": {"score": 10}})
+        self.assertIn("[稳-低赔防范]", tags)
+        self.assertIn("[稳-多维共振]", tags)
+
+    def test_daily_review_extract_pred_and_eval_double_chance(self) -> None:
+        from daily_review import extract_pred_and_eval
+
+        row = {
+            "home": "欧塞尔",
+            "away": "图卢兹",
+            "had_h": "4.25",
+            "had_d": "3.50",
+            "had_a": "1.62",
+            "asian": "平博：主(+0.5) 2.05 | 客 1.88",
+            "ai_verdict": "【评级与倾向】★高危；竞彩平/主，让球欧塞尔(+1)让胜，亚指欧塞尔受让+0.5（2.05）。 【筹码与资金博弈】...",
+            "score": "1:1",
+            "result": "平局",
+        }
+        ev = extract_pred_and_eval(row)
+        self.assertEqual(ev["pred_1x2"], "主不败")
+        self.assertEqual(ev["pred_hc"], "主(+0.5)")
+        self.assertIn("命中", ev["hit_1x2_html"])
+        self.assertIn("赢盘", ev["hit_hc_html"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
