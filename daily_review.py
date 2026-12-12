@@ -9,6 +9,7 @@ from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from email.header import Header
 from email.mime.text import MIMEText
+from email.utils import formataddr
 import requests
 from gsheets_manager import settle_sheet_strategies
 from urllib.parse import quote
@@ -780,7 +781,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     <html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#eef2f6;padding:14px;">
       <div style="max-width:860px;margin:0 auto;background:#fff;border-radius:10px;padding:18px;border:1px solid #cbd5e1;">
         <div style="background:#0f172a;color:#fff;border-radius:8px;padding:14px 16px;margin-bottom:14px;">
-          <div style="font-size:17px;font-weight:700;">📊 竞彩 × Polymarket 每日量化复盘与诊断</div>
+          <div style="font-size:17px;font-weight:700;">📊 绿茵风向标 · 每日量化复盘与诊断</div>
           <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">
             复盘时间：{now_str} &nbsp;|&nbsp; 本次新结算：<strong>{len(newly_settled)}</strong> 场 &nbsp;|&nbsp; 累计结算：<strong>{len(all_settled)}</strong> 场 &nbsp;|&nbsp; 引擎：{ai_mode}
           </div>
@@ -831,10 +832,10 @@ def main():
     settle_sheet_strategies(all_settled)
     html = build_email_html(newly_settled, all_settled)
     today_str = datetime.now(BJ_TZ).strftime("%m-%d")
-    subject = f"赛果复盘日报 ({today_str} | 新结算{len(newly_settled)}场 / 累计{len(all_settled)}场)"
+    subject = f"【绿茵风向标】赛果复盘日报 ({today_str} | 新结算{len(newly_settled)}场 / 累计{len(all_settled)}场)"
 
     msg = MIMEText(html, "html", "utf-8")
-    msg["From"] = SENDER_EMAIL
+    msg["From"] = formataddr((str(Header("绿茵风向标", "utf-8")), SENDER_EMAIL))
     msg["To"] = RECEIVER_EMAIL
     msg["Subject"] = Header(subject, "utf-8")
 

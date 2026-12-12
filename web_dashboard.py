@@ -434,7 +434,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 <div class="app-shell">
   <aside class="sidebar" id="sidebar">
     <div class="brand">
-      <div class="brand-title">⚡ QUANT TERMINAL <span style="font-size:10px;color:#10b981;border:1px solid #10b981;padding:0 4px;border-radius:3px;">LIVE</span></div>
+      <div class="brand-title">⚡ 绿茵风向标 <span style="font-size:10px;color:#10b981;border:1px solid #10b981;padding:0 4px;border-radius:3px;">LIVE</span></div>
       <div class="brand-sub" id="brand-sub">竞彩 × 欧亚 × 必发 × Polymarket</div>
     </div>
     <div class="sidebar-controls">

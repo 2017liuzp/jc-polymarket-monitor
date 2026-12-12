@@ -9,6 +9,7 @@ import unicodedata
 from datetime import datetime, timezone, timedelta
 from email.header import Header
 from email.mime.text import MIMEText
+from email.utils import formataddr
 from urllib.parse import quote
 import requests
 from nowscore_client import fetch_nowscore_odds_summary
@@ -3207,7 +3208,7 @@ def main():
     <html><head><meta name="viewport" content="width=device-width,initial-scale=1.0"></head><body style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei','Segoe UI',Roboto,sans-serif;background:#e2e8f0;padding:10px 6px;margin:0;color:#0f172a;">
       <div style="max-width:840px;margin:0 auto;">
         <div style="background:#0f172a;color:#ffffff;border-radius:12px;padding:18px 20px;margin-bottom:14px;box-shadow:0 4px 12px rgba(15,23,42,0.15);">
-          <div style="font-size:20px;font-weight:800;margin-bottom:6px;letter-spacing:0.3px;">⚽ 今日【{target_wk}】竞彩 × 欧亚 × 必发 × Polymarket 监控</div>
+          <div style="font-size:20px;font-weight:800;margin-bottom:6px;letter-spacing:0.3px;">⚽ 绿茵风向标 · 【{target_wk}】全维盘口与资金监控</div>
           <div style="font-size:12.5px;color:#cbd5e1;line-height:1.75;">
             生成时间：{now_str} &nbsp;|&nbsp; 上次推送：{prev_time} &nbsp;|&nbsp; 已归档 records.csv<br/>
             欧亚状态：{odds_note} &nbsp;|&nbsp; 捷报：{ns_note}（命中 {ns_matched_cnt} 场）<br/>
@@ -3229,9 +3230,10 @@ def main():
       </div>
     </body></html>"""
 
-    subject = f"今日【{target_wk}】竞彩×欧亚×必发×PM ({now_bj.strftime('%m-%d %H:%M')} | 异动{anomaly_cnt}/{len(items)}场)"
+    subject = f"【绿茵风向标】{target_wk}赛事信号 ({now_bj.strftime('%m-%d %H:%M')} | 异动{anomaly_cnt}/{len(items)}场)"
     msg = MIMEText(html, "html", "utf-8")
-    msg["From"], msg["To"], msg["Subject"] = SENDER_EMAIL, RECEIVER_EMAIL, Header(subject, "utf-8")
+    msg["From"] = formataddr((str(Header("绿茵风向标", "utf-8")), SENDER_EMAIL))
+    msg["To"], msg["Subject"] = RECEIVER_EMAIL, Header(subject, "utf-8")
     last_smtp_err = None
     for attempt in range(2):
         try:
