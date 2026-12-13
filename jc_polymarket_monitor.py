@@ -157,9 +157,6 @@ SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_PREFERRED_MODEL = os.getenv("GEMINI_PREFERRED_MODEL", "").strip()
-LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()
-LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
-LLM_MODEL = os.getenv("LLM_MODEL", "").strip()
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
 PROXY_500_URL = os.getenv("PROXY_500_URL", "").strip()
 
@@ -2264,45 +2261,6 @@ def _parse_ai_json_dict(raw_txt: str) -> dict | None:
     return None
 
 
-def _call_openai_compat_json(prompt: str) -> tuple[dict | None, str, str]:
-    """可选外部高阶推理模型接口（兼容 OpenAI/DeepSeek/OpenRouter，配置 LLM_API_KEY + LLM_MODEL 时自动启用）"""
-    if not LLM_API_KEY or not LLM_MODEL:
-        return None, "", ""
-    base = LLM_BASE_URL.rstrip("/")
-    url = f"{base}/chat/completions"
-    headers = {"Authorization": f"Bearer {LLM_API_KEY}", "Content-Type": "application/json"}
-    is_reasoner = "reasoner" in LLM_MODEL.lower() or "r1" in LLM_MODEL.lower()
-
-    payload_variants = []
-    p1: dict = {"model": LLM_MODEL, "messages": [{"role": "user", "content": prompt}]}
-    if not is_reasoner:
-        p1["temperature"] = 0.25
-        p1["response_format"] = {"type": "json_object"}
-    payload_variants.append(p1)
-    if "response_format" in p1:
-        payload_variants.append({"model": LLM_MODEL, "messages": [{"role": "user", "content": prompt}], "temperature": 0.25})
-
-    last_err = ""
-    for body in payload_variants:
-        try:
-            resp = requests.post(url, headers=headers, json=body, timeout=(10, 180))
-            if resp.status_code == 200:
-                data = resp.json()
-                raw_txt = ((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
-                parsed = _parse_ai_json_dict(raw_txt)
-                if isinstance(parsed, dict):
-                    return parsed, f"{LLM_MODEL} 高阶推理研判", ""
-                last_err = f"{LLM_MODEL} 返回非dict JSON"
-                continue
-            last_err = f"{LLM_MODEL} HTTP {resp.status_code}"
-            if resp.status_code == 400 and len(payload_variants) > 1:
-                continue
-            return None, "", last_err
-        except Exception as e:
-            last_err = f"{LLM_MODEL} {type(e).__name__}"
-    return None, "", last_err
-
-
 def _call_gemini_json(prompt: str, models: list[str], deadline: float) -> tuple[dict | None, str, str]:
     last_err = ""
     for model_name in models:
@@ -2464,7 +2422,7 @@ def _build_match_brief(it: dict) -> dict:
 
 
 def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = None) -> tuple[dict, str]:
-    if (not GEMINI_API_KEY and not (LLM_API_KEY and LLM_MODEL)) or not items:
+    if not GEMINI_API_KEY or not items:
         return {}, "内置量化规则"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
@@ -2521,14 +2479,9 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
         )
 
     def _run_llm(prompt_txt: str, models: list[str], deadline: float) -> tuple[dict | None, str, str]:
-        if LLM_API_KEY and LLM_MODEL:
-            res, mode, err = _call_openai_compat_json(prompt_txt)
-            if res is not None:
-                return res, mode, ""
-            print(f"[LLM] 外部模型降级: {err}")
         if GEMINI_API_KEY:
             return _call_gemini_json(prompt_txt, models, deadline)
-        return None, "", "未配置可用模型"
+        return None, "", "未配置 GEMINI_API_KEY"
 
     models = discover_best_gemini_models() if GEMINI_API_KEY else []
     if models:
