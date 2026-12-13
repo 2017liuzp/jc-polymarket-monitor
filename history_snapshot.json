@@ -1,5 +1,5 @@
 {
-  "_updated_at": "2026-12-14 01:10",
+  "_updated_at": "2026-12-14 03:02",
   "_odds_cache": {
     "leagues": {
       "soccer_italy_serie_a": {
@@ -93298,8 +93298,8 @@
           3.35
         ],
         "asian": "平博：主(-0.25) 1.96 | 客 1.96",
-        "ns_euro": "初(2.60/3.4/2.55) -> 即(2.20/3.5/3.20) [主-0.40 平+0.10 客+0.65]",
-        "ns_asian": "初(0 | 0.95/0.90) -> 即(0/0.5 | 0.93/0.93) [主水-0.02 客水+0.03]",
+        "ns_euro": "初(2.60/3.4/2.55) -> 即(2.25/3.5/3.20) [主-0.35 平+0.10 客+0.65]",
+        "ns_asian": "初(0 | 0.95/0.90) -> 即(0/0.5 | 0.95/0.90) [主水平 客水平]",
         "jqs": {
           "0球": 14.0,
           "1球": 5.75,
@@ -93353,34 +93353,34 @@
           "delta_summary": ""
         },
         "pm": {
-          "total_vol": 162877.0,
+          "total_vol": 216517.0,
           "1x2": {
             "SSC Napoli": {
-              "prob": 43.5,
-              "price": 0.435,
-              "best_bid": 0.43,
-              "best_ask": 0.44,
-              "vol": 91778.0,
-              "bid": 61557.0,
-              "obi": -0.28
+              "prob": 42.5,
+              "price": 0.425,
+              "best_bid": 0.42,
+              "best_ask": 0.43,
+              "vol": 98330.0,
+              "bid": 74985.0,
+              "obi": -0.25
             },
             "平局": {
               "prob": 27.5,
               "price": 0.275,
               "best_bid": 0.27,
               "best_ask": 0.28,
-              "vol": 9002.0,
-              "bid": 41734.0,
-              "obi": -0.01
+              "vol": 9413.0,
+              "bid": 56923.0,
+              "obi": 0.1
             },
             "AC Milan": {
-              "prob": 29.5,
-              "price": 0.295,
-              "best_bid": 0.29,
-              "best_ask": 0.3,
-              "vol": 34081.0,
-              "bid": 36726.0,
-              "obi": -0.26
+              "prob": 30.5,
+              "price": 0.305,
+              "best_bid": 0.3,
+              "best_ask": 0.31,
+              "vol": 43159.0,
+              "bid": 43464.0,
+              "obi": -0.37
             }
           },
           "totals": {
@@ -93394,31 +93394,31 @@
               "over_prob": 78.5,
               "under_prob": 21.5,
               "prob": 78.5,
-              "vol": 135.0
+              "vol": 197.0
             },
             "2.5球": {
               "over_prob": 54.5,
               "under_prob": 45.5,
               "prob": 54.5,
-              "vol": 11494.0
+              "vol": 25478.0
             },
             "3.5球": {
               "over_prob": 32.5,
               "under_prob": 67.5,
               "prob": 67.5,
-              "vol": 4767.0
+              "vol": 17679.0
             },
             "4.5球": {
               "over_prob": 16.5,
               "under_prob": 83.5,
               "prob": 83.5,
-              "vol": 4.0
+              "vol": 472.0
             },
             "5.5球": {
-              "over_prob": 7.0,
-              "under_prob": 93.0,
-              "prob": 93.0,
-              "vol": 219.0
+              "over_prob": 7.5,
+              "under_prob": 92.5,
+              "prob": 92.5,
+              "vol": 325.0
             },
             "6.5球": {
               "over_prob": 2.6,
@@ -93427,9 +93427,9 @@
               "vol": 0.0
             },
             "7.5球": {
-              "over_prob": 0.9,
-              "under_prob": 99.1,
-              "prob": 99.1,
+              "over_prob": 1.0,
+              "under_prob": 99.0,
+              "prob": 99.0,
               "vol": 129.0
             },
             "半场 0.5球": {
@@ -93445,15 +93445,15 @@
               "vol": 3.0
             },
             "半场 2.5球": {
-              "over_prob": 13.5,
-              "under_prob": 86.5,
-              "prob": 86.5,
+              "over_prob": 13.0,
+              "under_prob": 87.0,
+              "prob": 87.0,
               "vol": 0.0
             },
             "半场 3.5球": {
-              "over_prob": 4.0,
-              "under_prob": 96.0,
-              "prob": 96.0,
+              "over_prob": 3.9,
+              "under_prob": 96.1,
+              "prob": 96.1,
               "vol": 0.0
             },
             "半场 4.5球": {
@@ -93463,21 +93463,21 @@
               "vol": 4.0
             },
             "SSCNapoli 0.5球": {
-              "over_prob": 80.5,
-              "under_prob": 19.5,
-              "prob": 80.5,
+              "over_prob": 79.5,
+              "under_prob": 20.5,
+              "prob": 79.5,
               "vol": 36.0
             },
             "SSCNapoli 1.5球": {
-              "over_prob": 48.0,
-              "under_prob": 52.0,
-              "prob": 52.0,
-              "vol": 17.0
+              "over_prob": 46.5,
+              "under_prob": 53.5,
+              "prob": 53.5,
+              "vol": 26.0
             },
             "SSCNapoli 2.5球": {
-              "over_prob": 22.0,
-              "under_prob": 78.0,
-              "prob": 78.0,
+              "over_prob": 21.0,
+              "under_prob": 79.0,
+              "prob": 79.0,
               "vol": 17.0
             },
             "SSCNapoli 3.5球": {
@@ -93487,51 +93487,51 @@
               "vol": 0.0
             },
             "SSCNapoli 4.5球": {
-              "over_prob": 16.5,
-              "under_prob": 83.5,
-              "prob": 83.5,
+              "over_prob": 48.5,
+              "under_prob": 51.5,
+              "prob": 51.5,
               "vol": 0.0
             },
             "SSCNapoli 5.5球": {
-              "over_prob": 16.5,
-              "under_prob": 83.5,
-              "prob": 83.5,
+              "over_prob": 48.5,
+              "under_prob": 51.5,
+              "prob": 51.5,
               "vol": 0.0
             },
             "ACMilan 0.5球": {
-              "over_prob": 72.5,
-              "under_prob": 27.5,
-              "prob": 72.5,
+              "over_prob": 73.0,
+              "under_prob": 27.0,
+              "prob": 73.0,
               "vol": 31.0
             },
             "ACMilan 1.5球": {
-              "over_prob": 37.0,
-              "under_prob": 63.0,
-              "prob": 63.0,
-              "vol": 57.0
+              "over_prob": 38.5,
+              "under_prob": 61.5,
+              "prob": 61.5,
+              "vol": 406.0
             },
             "ACMilan 2.5球": {
               "over_prob": 14.5,
               "under_prob": 85.5,
               "prob": 85.5,
-              "vol": 21.0
+              "vol": 79.0
             },
             "ACMilan 3.5球": {
-              "over_prob": 5.0,
-              "under_prob": 95.0,
-              "prob": 95.0,
-              "vol": 0.0
+              "over_prob": 5.2,
+              "under_prob": 94.8,
+              "prob": 94.8,
+              "vol": 5.0
             },
             "ACMilan 4.5球": {
-              "over_prob": 10.0,
-              "under_prob": 90.0,
-              "prob": 90.0,
+              "over_prob": 48.5,
+              "under_prob": 51.5,
+              "prob": 51.5,
               "vol": 0.0
             },
             "ACMilan 5.5球": {
-              "over_prob": 10.0,
-              "under_prob": 90.0,
-              "prob": 90.0,
+              "over_prob": 48.9,
+              "under_prob": 51.1,
+              "prob": 51.1,
               "vol": 314.0
             },
             "半场 SSCNapoli 0.5球": {
@@ -93547,15 +93547,15 @@
               "vol": 0.0
             },
             "半场 SSCNapoli 2.5球": {
-              "over_prob": 8.8,
-              "under_prob": 91.2,
-              "prob": 91.2,
+              "over_prob": 36.3,
+              "under_prob": 63.7,
+              "prob": 63.7,
               "vol": 0.0
             },
             "半场 SSCNapoli 3.5球": {
-              "over_prob": 16.0,
-              "under_prob": 84.0,
-              "prob": 84.0,
+              "over_prob": 22.0,
+              "under_prob": 78.0,
+              "prob": 78.0,
               "vol": 0.0
             },
             "半场 ACMilan 0.5球": {
@@ -93565,78 +93565,78 @@
               "vol": 0.0
             },
             "半场 ACMilan 1.5球": {
-              "over_prob": 19.5,
-              "under_prob": 80.5,
-              "prob": 80.5,
+              "over_prob": 17.0,
+              "under_prob": 83.0,
+              "prob": 83.0,
               "vol": 0.0
             },
             "半场 ACMilan 2.5球": {
-              "over_prob": 2.2,
-              "under_prob": 97.8,
-              "prob": 97.8,
+              "over_prob": 27.7,
+              "under_prob": 72.3,
+              "prob": 72.3,
               "vol": 0.0
             },
             "半场 ACMilan 3.5球": {
-              "over_prob": 6.0,
-              "under_prob": 94.0,
-              "prob": 94.0,
+              "over_prob": 11.0,
+              "under_prob": 89.0,
+              "prob": 89.0,
               "vol": 0.0
             }
           },
           "spreads": {
             "SSC Napoli (-1.5)": {
-              "prob": 21.5,
-              "opp_prob": 78.5,
-              "price": 0.215,
+              "prob": 20.5,
+              "opp_prob": 79.5,
+              "price": 0.205,
               "line": -1.5,
-              "vol": 301.0
+              "vol": 336.0
             },
             "AC Milan (-1.5)": {
               "prob": 12.5,
               "opp_prob": 87.5,
               "price": 0.125,
               "line": -1.5,
-              "vol": 362.0
+              "vol": 4241.0
             },
             "SSC Napoli (-2.5)": {
-              "prob": 8.5,
-              "opp_prob": 91.5,
-              "price": 0.085,
+              "prob": 8.0,
+              "opp_prob": 92.0,
+              "price": 0.08,
               "line": -2.5,
               "vol": 18.0
             },
             "AC Milan (-2.5)": {
-              "prob": 4.1,
-              "opp_prob": 95.9,
-              "price": 0.041,
+              "prob": 4.2,
+              "opp_prob": 95.8,
+              "price": 0.042,
               "line": -2.5,
-              "vol": 177.0
+              "vol": 207.0
             },
             "AC Milan 1st Half (-2.5)": {
-              "prob": 15.5,
-              "opp_prob": 84.5,
-              "price": 0.155,
+              "prob": 49.5,
+              "opp_prob": 50.5,
+              "price": 0.495,
               "line": -2.5,
               "vol": 242.0
             },
             "SSC Napoli 1st Half (-1.5)": {
-              "prob": 10.0,
-              "opp_prob": 90.0,
-              "price": 0.1,
+              "prob": 9.0,
+              "opp_prob": 91.0,
+              "price": 0.09,
               "line": -1.5,
               "vol": 0.0
             },
             "SSC Napoli 1st Half (-2.5)": {
-              "prob": 17.5,
-              "opp_prob": 82.5,
-              "price": 0.175,
+              "prob": 49.5,
+              "opp_prob": 50.5,
+              "price": 0.495,
               "line": -2.5,
               "vol": 0.0
             },
             "AC Milan 1st Half (-1.5)": {
-              "prob": 5.9,
-              "opp_prob": 94.1,
-              "price": 0.059,
+              "prob": 6.8,
+              "opp_prob": 93.2,
+              "price": 0.068,
               "line": -1.5,
               "vol": 0.0
             }
@@ -93655,32 +93655,32 @@
             "1:0": {
               "prob": 8.5,
               "price": 0.085,
-              "vol": 0.0
+              "vol": 5.0
             },
             "0:2": {
               "prob": 4.2,
-              "price": 0.042,
+              "price": 0.043,
               "vol": 500.0
             },
             "1:1": {
               "prob": 13.0,
               "price": 0.13,
-              "vol": 1905.0
+              "vol": 1976.0
             },
             "2:0": {
-              "prob": 6.6,
-              "price": 0.066,
-              "vol": 14.0
+              "prob": 6.5,
+              "price": 0.065,
+              "vol": 56.0
             },
             "0:3": {
-              "prob": 1.7,
-              "price": 0.017,
-              "vol": 0.0
+              "prob": 1.8,
+              "price": 0.018,
+              "vol": 13.0
             },
             "1:2": {
               "prob": 7.5,
               "price": 0.075,
-              "vol": 123.0
+              "vol": 209.0
             },
             "2:1": {
               "prob": 9.5,
@@ -93688,28 +93688,28 @@
               "vol": 20.0
             },
             "3:0": {
-              "prob": 3.5,
-              "price": 0.035,
-              "vol": 0.0
+              "prob": 3.4,
+              "price": 0.034,
+              "vol": 64.0
             },
             "0:4": {
-              "prob": 0.5,
-              "price": 0.005,
-              "vol": 700.0
+              "prob": 0.7,
+              "price": 0.007,
+              "vol": 2051.0
             },
             "1:3": {
-              "prob": 2.8,
-              "price": 0.028,
-              "vol": 34.0
+              "prob": 3.0,
+              "price": 0.03,
+              "vol": 368.0
             },
             "2:2": {
               "prob": 6.5,
               "price": 0.065,
-              "vol": 69.0
+              "vol": 285.0
             },
             "3:1": {
-              "prob": 4.7,
-              "price": 0.046,
+              "prob": 4.5,
+              "price": 0.045,
               "vol": 0.0
             },
             "4:0": {
@@ -93718,18 +93718,18 @@
               "vol": 0.0
             },
             "1:4": {
-              "prob": 1.1,
-              "price": 0.011,
-              "vol": 669.0
+              "prob": 0.9,
+              "price": 0.009,
+              "vol": 900.0
             },
             "2:3": {
-              "prob": 2.4,
-              "price": 0.024,
+              "prob": 2.5,
+              "price": 0.025,
               "vol": 593.0
             },
             "3:2": {
               "prob": 3.2,
-              "price": 0.032,
+              "price": 0.033,
               "vol": 421.0
             },
             "4:1": {
@@ -93737,20 +93737,30 @@
               "price": 0.01,
               "vol": 0.0
             },
+            "5:0": {
+              "prob": 0.6,
+              "price": 0.006,
+              "vol": 0.0
+            },
             "2:4": {
               "prob": 0.8,
               "price": 0.007,
-              "vol": 1572.0
+              "vol": 2740.0
             },
             "3:3": {
               "prob": 1.5,
               "price": 0.015,
-              "vol": 715.0
+              "vol": 828.0
             },
             "4:2": {
-              "prob": 0.7,
-              "price": 0.006,
+              "prob": 0.9,
+              "price": 0.009,
               "vol": 147.0
+            },
+            "5:1": {
+              "prob": 0.6,
+              "price": 0.006,
+              "vol": 0.0
             },
             "3:4": {
               "prob": 0.3,
@@ -93768,24 +93778,16 @@
               "vol": 301.0
             },
             "其它比分": {
-              "prob": 7.5,
-              "price": 0.075,
+              "prob": 6.5,
+              "price": 0.065,
               "vol": 0.0
             }
           }
         },
-        "ai_verdict": "【评级与倾向】【观点延续】临场★★★常规。竞彩推荐胜、平；让球推荐那不勒斯(-1)让平、让负；亚指看好那不勒斯(-0.25)让平半。\n【筹码与资金博弈】散户端那不勒斯主胜成交占比较平稳；机构端欧赔主胜由初赔2.60显著下压至2.20，平博亚指由平手升至主让平半，主胜凯利方差0.08收敛，必发扣佣净赔2.25低于欧赔出现倒挂真热，资金共振推动机构升盘设防，正路主不败格局扎实。\n【实战策略与比分】顺应升盘防范强强对话平局，首选主队一球小胜。大球支持率达54.5%，看好双方进球。参考比分：2:1、1:1。"
+        "ai_verdict": "【评级与倾向】【观点延续】临场★★★常规。竞彩推荐胜、平；让球推荐那不勒斯(-1)让平、让负；亚指看好那不勒斯(-0.25)让平半。\n【筹码与资金博弈】散户端投注分布均衡；机构端欧赔主胜由初赔2.60显著下压至2.20，平博亚指由平手升至主让平半，主胜凯利方差0.08收敛。微观上必发扣佣净赔2.25低于欧赔2.27形成真金白银倒挂，资金共振推动升盘设防，正路主不败格局稳固。\n【实战策略与比分】强强对话顺应升盘防范平局，首选主队一球小胜。PM大球支持率达54.5%，预期双方进球。参考比分：2:1、1:1。"
       },
       "init_time": "2026-12-13 11:15",
       "history": [
-        {
-          "t": "12:15",
-          "had": [
-            2.1,
-            3.2,
-            2.85
-          ]
-        },
         {
           "t": "12:30",
           "had": [
@@ -93873,6 +93875,14 @@
             3.05,
             2.98
           ]
+        },
+        {
+          "t": "03:02",
+          "had": [
+            2.1,
+            3.05,
+            2.98
+          ]
         }
       ],
       "ai_history": [
@@ -93954,6 +93964,26 @@
           "bf_vol": 0,
           "pm_vol": 162877.0,
           "pm_obi": -0.28,
+          "asian": "平博：主(-0.25) 1.96 | 客 1.96"
+        },
+        {
+          "t": "03:02",
+          "phase": "临场",
+          "stars": "★★★",
+          "dir": "",
+          "had": [
+            2.1,
+            3.05,
+            2.98
+          ],
+          "pin_probs": [
+            43.0,
+            27.9,
+            29.1
+          ],
+          "bf_vol": 0,
+          "pm_vol": 216517.0,
+          "pm_obi": -0.25,
           "asian": "平博：主(-0.25) 1.96 | 客 1.96"
         }
       ]
@@ -94457,8 +94487,8 @@
           3.34
         ],
         "asian": "平博：主(-0.25) 1.96 | 客 1.96",
-        "ns_euro": "初(2.05/3.6/3.20) -> 即(2.20/3.4/3.25) [主+0.15 平-0.20 客+0.05]",
-        "ns_asian": "初(0/0.5 | 0.83/1.03) -> 即(0/0.5 | 0.93/0.93) [主水+0.10 客水-0.10]",
+        "ns_euro": "初(2.05/3.6/3.20) -> 即(2.25/3.5/3.10) [主+0.20 平-0.10 客-0.10]",
+        "ns_asian": "初(0/0.5 | 0.83/1.03) -> 即(0/0.5 | 0.98/0.88) [主水+0.15 客水-0.15]",
         "jqs": {
           "0球": 13.0,
           "1球": 5.8,
@@ -94501,34 +94531,34 @@
         },
         "bf_big_trades": null,
         "pm": {
-          "total_vol": 23385.0,
+          "total_vol": 31594.0,
           "1x2": {
             "Olympique Lyonnais": {
-              "prob": 43.5,
-              "price": 0.435,
-              "best_bid": 0.43,
-              "best_ask": 0.44,
-              "vol": 5347.0,
-              "bid": 52091.0,
-              "obi": -0.21
+              "prob": 42.5,
+              "price": 0.425,
+              "best_bid": 0.42,
+              "best_ask": 0.43,
+              "vol": 5762.0,
+              "bid": 35158.0,
+              "obi": -0.41
             },
             "平局": {
               "prob": 27.5,
               "price": 0.275,
               "best_bid": 0.27,
               "best_ask": 0.28,
-              "vol": 469.0,
-              "bid": 21755.0,
-              "obi": 0.01
+              "vol": 910.0,
+              "bid": 40164.0,
+              "obi": 0.23
             },
             "Olympique de Marseille": {
-              "prob": 28.5,
-              "price": 0.285,
-              "best_bid": 0.28,
-              "best_ask": 0.29,
-              "vol": 1509.0,
-              "bid": 20275.0,
-              "obi": -0.16
+              "prob": 29.5,
+              "price": 0.295,
+              "best_bid": 0.29,
+              "best_ask": 0.3,
+              "vol": 1837.0,
+              "bid": 23704.0,
+              "obi": -0.44
             }
           },
           "totals": {
@@ -94536,37 +94566,37 @@
               "over_prob": 93.5,
               "under_prob": 6.5,
               "prob": 93.5,
-              "vol": 252.0
+              "vol": 267.0
             },
             "1.5球": {
               "over_prob": 78.5,
               "under_prob": 21.5,
               "prob": 78.5,
-              "vol": 163.0
+              "vol": 193.0
             },
             "2.5球": {
-              "over_prob": 53.5,
-              "under_prob": 46.5,
-              "prob": 53.5,
-              "vol": 426.0
+              "over_prob": 54.5,
+              "under_prob": 45.5,
+              "prob": 54.5,
+              "vol": 4771.0
             },
             "3.5球": {
-              "over_prob": 31.5,
-              "under_prob": 68.5,
-              "prob": 68.5,
-              "vol": 328.0
+              "over_prob": 32.5,
+              "under_prob": 67.5,
+              "prob": 67.5,
+              "vol": 616.0
             },
             "4.5球": {
               "over_prob": 15.5,
               "under_prob": 84.5,
               "prob": 84.5,
-              "vol": 340.0
+              "vol": 596.0
             },
             "5.5球": {
               "over_prob": 6.5,
               "under_prob": 93.5,
               "prob": 93.5,
-              "vol": 734.0
+              "vol": 970.0
             },
             "6.5球": {
               "over_prob": 2.5,
@@ -94575,9 +94605,9 @@
               "vol": 0.0
             },
             "半场 0.5球": {
-              "over_prob": 71.5,
-              "under_prob": 28.5,
-              "prob": 71.5,
+              "over_prob": 72.0,
+              "under_prob": 28.0,
+              "prob": 72.0,
               "vol": 0.0
             },
             "半场 1.5球": {
@@ -94599,15 +94629,15 @@
               "vol": 0.0
             },
             "半场 4.5球": {
-              "over_prob": 10.2,
-              "under_prob": 89.8,
-              "prob": 89.8,
+              "over_prob": 15.6,
+              "under_prob": 84.4,
+              "prob": 84.4,
               "vol": 0.0
             },
             "OlympiqueLyonnais 0.5球": {
-              "over_prob": 79.0,
-              "under_prob": 21.0,
-              "prob": 79.0,
+              "over_prob": 78.5,
+              "under_prob": 21.5,
+              "prob": 78.5,
               "vol": 4.0
             },
             "OlympiqueLyonnais 1.5球": {
@@ -94617,9 +94647,9 @@
               "vol": 0.0
             },
             "OlympiqueLyonnais 2.5球": {
-              "over_prob": 21.5,
-              "under_prob": 78.5,
-              "prob": 78.5,
+              "over_prob": 21.0,
+              "under_prob": 79.0,
+              "prob": 79.0,
               "vol": 0.0
             },
             "OlympiqueLyonnais 3.5球": {
@@ -94629,51 +94659,51 @@
               "vol": 0.0
             },
             "OlympiqueLyonnais 4.5球": {
-              "over_prob": 17.0,
-              "under_prob": 83.0,
-              "prob": 83.0,
+              "over_prob": 48.5,
+              "under_prob": 51.5,
+              "prob": 51.5,
               "vol": 0.0
             },
             "OlympiqueLyonnais 5.5球": {
-              "over_prob": 17.0,
-              "under_prob": 83.0,
-              "prob": 83.0,
+              "over_prob": 48.5,
+              "under_prob": 51.5,
+              "prob": 51.5,
               "vol": 260.0
             },
             "OlympiquedeMarseille 0.5球": {
-              "over_prob": 71.5,
-              "under_prob": 28.5,
-              "prob": 71.5,
+              "over_prob": 72.0,
+              "under_prob": 28.0,
+              "prob": 72.0,
               "vol": 5.0
             },
             "OlympiquedeMarseille 1.5球": {
-              "over_prob": 35.5,
-              "under_prob": 64.5,
-              "prob": 64.5,
+              "over_prob": 36.5,
+              "under_prob": 63.5,
+              "prob": 63.5,
               "vol": 84.0
             },
             "OlympiquedeMarseille 2.5球": {
-              "over_prob": 13.5,
-              "under_prob": 86.5,
-              "prob": 86.5,
+              "over_prob": 14.5,
+              "under_prob": 85.5,
+              "prob": 85.5,
               "vol": 63.0
             },
             "OlympiquedeMarseille 3.5球": {
               "over_prob": 5.1,
               "under_prob": 94.9,
               "prob": 94.9,
-              "vol": 0.0
+              "vol": 14.0
             },
             "OlympiquedeMarseille 4.5球": {
-              "over_prob": 15.5,
-              "under_prob": 84.5,
-              "prob": 84.5,
+              "over_prob": 48.5,
+              "under_prob": 51.5,
+              "prob": 51.5,
               "vol": 0.0
             },
             "OlympiquedeMarseille 5.5球": {
-              "over_prob": 15.5,
-              "under_prob": 84.5,
-              "prob": 84.5,
+              "over_prob": 48.5,
+              "under_prob": 51.5,
+              "prob": 51.5,
               "vol": 250.0
             },
             "半场 OlympiqueLyonnais 0.5球": {
@@ -94683,15 +94713,15 @@
               "vol": 0.0
             },
             "半场 OlympiqueLyonnais 1.5球": {
-              "over_prob": 15.0,
-              "under_prob": 85.0,
-              "prob": 85.0,
+              "over_prob": 15.5,
+              "under_prob": 84.5,
+              "prob": 84.5,
               "vol": 0.0
             },
             "半场 OlympiqueLyonnais 2.5球": {
-              "over_prob": 12.2,
-              "under_prob": 87.8,
-              "prob": 87.8,
+              "over_prob": 3.5,
+              "under_prob": 96.5,
+              "prob": 96.5,
               "vol": 0.0
             },
             "半场 OlympiqueLyonnais 3.5球": {
@@ -94701,21 +94731,21 @@
               "vol": 0.0
             },
             "半场 OlympiquedeMarseille 0.5球": {
-              "over_prob": 42.5,
-              "under_prob": 57.5,
-              "prob": 57.5,
+              "over_prob": 43.5,
+              "under_prob": 56.5,
+              "prob": 56.5,
               "vol": 0.0
             },
             "半场 OlympiquedeMarseille 1.5球": {
-              "over_prob": 10.0,
-              "under_prob": 90.0,
-              "prob": 90.0,
+              "over_prob": 11.5,
+              "under_prob": 88.5,
+              "prob": 88.5,
               "vol": 0.0
             },
             "半场 OlympiquedeMarseille 2.5球": {
-              "over_prob": 15.0,
-              "under_prob": 85.0,
-              "prob": 85.0,
+              "over_prob": 21.2,
+              "under_prob": 78.8,
+              "prob": 78.8,
               "vol": 0.0
             },
             "半场 OlympiquedeMarseille 3.5球": {
@@ -94734,11 +94764,11 @@
               "vol": 48.0
             },
             "Olympique de Marseille (-1.5)": {
-              "prob": 11.5,
-              "opp_prob": 88.5,
-              "price": 0.115,
+              "prob": 12.5,
+              "opp_prob": 87.5,
+              "price": 0.125,
               "line": -1.5,
-              "vol": 40.0
+              "vol": 122.0
             },
             "Olympique Lyonnais (-2.5)": {
               "prob": 8.5,
@@ -94748,9 +94778,9 @@
               "vol": 0.0
             },
             "Olympique de Marseille (-2.5)": {
-              "prob": 3.7,
-              "opp_prob": 96.3,
-              "price": 0.037,
+              "prob": 4.0,
+              "opp_prob": 96.0,
+              "price": 0.041,
               "line": -2.5,
               "vol": 165.0
             },
@@ -94762,9 +94792,9 @@
               "vol": 0.0
             },
             "Olympique Lyonnais 1st Half (-1.5)": {
-              "prob": 54.5,
-              "opp_prob": 45.5,
-              "price": 0.545,
+              "prob": 54.0,
+              "opp_prob": 46.0,
+              "price": 0.54,
               "line": -1.5,
               "vol": 0.0
             },
@@ -94787,7 +94817,7 @@
             "0:0": {
               "prob": 6.5,
               "price": 0.065,
-              "vol": 53.0
+              "vol": 84.0
             },
             "0:1": {
               "prob": 6.5,
@@ -94802,32 +94832,32 @@
             "0:2": {
               "prob": 4.2,
               "price": 0.042,
-              "vol": 0.0
+              "vol": 32.0
             },
             "1:1": {
               "prob": 13.0,
               "price": 0.13,
-              "vol": 1831.0
+              "vol": 1952.0
             },
             "2:0": {
               "prob": 6.5,
               "price": 0.065,
-              "vol": 0.0
+              "vol": 41.0
             },
             "0:3": {
-              "prob": 1.7,
-              "price": 0.017,
+              "prob": 1.8,
+              "price": 0.018,
               "vol": 48.0
             },
             "1:2": {
-              "prob": 7.0,
-              "price": 0.07,
-              "vol": 0.0
+              "prob": 7.5,
+              "price": 0.075,
+              "vol": 36.0
             },
             "2:1": {
-              "prob": 9.0,
-              "price": 0.09,
-              "vol": 0.0
+              "prob": 9.5,
+              "price": 0.095,
+              "vol": 43.0
             },
             "3:0": {
               "prob": 3.5,
@@ -94835,24 +94865,24 @@
               "vol": 37.0
             },
             "0:4": {
-              "prob": 0.5,
-              "price": 0.005,
+              "prob": 0.6,
+              "price": 0.006,
               "vol": 0.0
             },
             "1:3": {
-              "prob": 2.7,
-              "price": 0.027,
-              "vol": 0.0
+              "prob": 2.8,
+              "price": 0.028,
+              "vol": 47.0
             },
             "2:2": {
               "prob": 6.5,
               "price": 0.065,
-              "vol": 21.0
+              "vol": 179.0
             },
             "3:1": {
-              "prob": 4.5,
-              "price": 0.045,
-              "vol": 0.0
+              "prob": 4.6,
+              "price": 0.046,
+              "vol": 49.0
             },
             "4:0": {
               "prob": 0.8,
@@ -94860,23 +94890,23 @@
               "vol": 0.0
             },
             "0:5": {
-              "prob": 0.2,
-              "price": 0.002,
+              "prob": 0.4,
+              "price": 0.004,
               "vol": 5264.0
             },
             "1:4": {
-              "prob": 0.8,
-              "price": 0.008,
+              "prob": 0.9,
+              "price": 0.009,
               "vol": 0.0
             },
             "2:3": {
-              "prob": 2.4,
-              "price": 0.024,
-              "vol": 50.0
+              "prob": 2.5,
+              "price": 0.025,
+              "vol": 103.0
             },
             "3:2": {
-              "prob": 3.0,
-              "price": 0.03,
+              "prob": 3.2,
+              "price": 0.032,
               "vol": 0.0
             },
             "4:1": {
@@ -94884,20 +94914,15 @@
               "price": 0.01,
               "vol": 0.0
             },
-            "5:0": {
-              "prob": 0.5,
-              "price": 0.005,
-              "vol": 0.0
-            },
             "2:4": {
-              "prob": 0.7,
+              "prob": 0.8,
               "price": 0.007,
               "vol": 0.0
             },
             "3:3": {
-              "prob": 1.4,
-              "price": 0.014,
-              "vol": 190.0
+              "prob": 1.5,
+              "price": 0.015,
+              "vol": 261.0
             },
             "4:2": {
               "prob": 0.7,
@@ -94905,8 +94930,8 @@
               "vol": 0.0
             },
             "5:1": {
-              "prob": 0.6,
-              "price": 0.006,
+              "prob": 0.5,
+              "price": 0.005,
               "vol": 0.0
             },
             "3:4": {
@@ -94921,18 +94946,10 @@
             }
           }
         },
-        "ai_verdict": "【评级与倾向】【观点延续】临场★★★常规。竞彩推荐胜、防平；让球推荐里昂(-1)让平、让负；亚指看好里昂(-0.25)让平半。\n【筹码与资金博弈】散户端竞彩主胜支持率41%未现过热；机构端平博真概率主胜维持43.0%优势位，主胜凯利方差0.05极度凝聚；必发主胜扣佣净赔2.23低于欧赔2.27形成真金白银倒挂支撑，上盘微幅升水属平局分流下的正常控赔，正路逻辑自洽。\n【实战策略与比分】防平单博主胜，底模预期进球2.96且双方进球率达60.3%，支持多进球格局。参考比分：2:1、1:1。"
+        "ai_verdict": "【评级与倾向】【观点微调】临场★★★常规。竞彩推荐平、胜；让球推荐里昂(-1)让负；亚指看好里昂(-0.25)让平半。\n【筹码与资金博弈】散户端主胜支持率41%未过热；平博真概率主胜维持43.0%优势位，凯利方差0.05极度收敛。虽必发扣佣倒挂利好主队，但机构亚指升水至0.98且PM平局OBI达+0.23，浅让高总球结构警惕平局对攻分流，防平必要性上升。\n【实战策略与比分】重点防平博主不败，底模预期进球达2.96且双方进球率达60.3%，看好进球互攻。参考比分：1:1、2:1。"
       },
       "init_time": "2026-12-13 11:15",
       "history": [
-        {
-          "t": "12:15",
-          "had": [
-            1.87,
-            3.35,
-            3.27
-          ]
-        },
         {
           "t": "12:30",
           "had": [
@@ -95020,6 +95037,14 @@
             3.1,
             2.86
           ]
+        },
+        {
+          "t": "03:02",
+          "had": [
+            2.14,
+            3.1,
+            2.86
+          ]
         }
       ],
       "ai_history": [
@@ -95081,6 +95106,26 @@
           "bf_vol": 0,
           "pm_vol": 23385.0,
           "pm_obi": -0.21,
+          "asian": "平博：主(-0.25) 1.96 | 客 1.96"
+        },
+        {
+          "t": "03:02",
+          "phase": "临场",
+          "stars": "★★★",
+          "dir": "",
+          "had": [
+            2.14,
+            3.1,
+            2.86
+          ],
+          "pin_probs": [
+            43.0,
+            27.8,
+            29.2
+          ],
+          "bf_vol": 0,
+          "pm_vol": 31594.0,
+          "pm_obi": -0.41,
           "asian": "平博：主(-0.25) 1.96 | 客 1.96"
         }
       ]
