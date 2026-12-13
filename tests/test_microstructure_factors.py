@@ -176,6 +176,37 @@ class TestMicrostructureFactors(unittest.TestCase):
         self.assertIn("命中", ev["hit_1x2_html"])
         self.assertIn("赢盘", ev["hit_hc_html"])
 
+        # Reversal text "由客不败转主胜优先" should parse as 主胜, not 客不败
+        row_rev = {
+            "home": "新英格兰",
+            "away": "夏洛特FC",
+            "had_h": "1.90",
+            "had_d": "3.10",
+            "had_a": "3.45",
+            "asian": "平博：主(-0.5) 1.92 | 客 1.98",
+            "ai_verdict": "【评级与倾向】【临场反转】★★防冷：由客不败转主胜优先、防平；竞彩新英格兰胜，让球新英格兰(-1)让胜。 【筹码与资金博弈】...",
+            "score": "2:0",
+            "result": "主胜",
+        }
+        ev_rev = extract_pred_and_eval(row_rev)
+        self.assertEqual(ev_rev["pred_1x2"], "主胜")
+        self.assertIn("命中", ev_rev["hit_1x2_html"])
+
+    def test_pm_negative_obi_without_price_fade_does_not_false_trigger_cold(self) -> None:
+        from jc_polymarket_monitor import evaluate_signal_tags
+
+        # Strong favorite (PSG-like): PM prob 68% matches Pinnacle (~68.5%), OBI=-0.38 -> should NOT fire [冷-PM卖压]
+        jc = {
+            "had": [1.31, 4.90, 5.80],
+            "euro_pin": [1.42, 5.10, 6.40],
+            "kelly_var": [0.03, 0.08, 0.12],
+            "pin_factor": {"evs": [-14.0, -13.5, -14.5]},
+        }
+        init = {"had": [1.31, 4.90, 5.80], "euro_pin": [1.42, 5.10, 6.40]}
+        pm = {"total_vol": 30000, "1x2": {"PSG": {"prob": 68.0, "obi": -0.38}}}
+        tags = evaluate_signal_tags(jc, init, pm, euro_flag=False, quant=None)
+        self.assertNotIn("[冷-PM卖压]", tags)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -151,17 +151,20 @@ def extract_pred_and_eval(r: dict) -> dict:
     # 1. 赛前预测方向（1x2）
     pred_1x2 = ""
     if head:
+        # 剥离“由XXX转”旧观点前缀，以及“主胜不追/客胜不单博”等否定表述，防止误截胡
+        clean_head = re.sub(r"由[^，,；;。转]{1,12}转", "", head)
+        clean_head = re.sub(r"(?:主胜|客胜|平局|主|客)不(?:追|单博|重注|重|博)", "", clean_head)
         # 优先识别双选不败表达（兼容 胜/平、主/平、平/主、平/负、客/平、平/客、队名不败）
-        if any(k in head for k in ("主不败", f"{home}不败", "胜/平", "平/胜", "胜平", "主/平", "平/主")):
+        if any(k in clean_head for k in ("主不败", f"{home}不败", "胜/平", "平/胜", "胜平", "主/平", "平/主")):
             pred_1x2 = "主不败"
-        elif any(k in head for k in ("客不败", f"{away}不败", "平/负", "负/平", "平负", "客/平", "平/客")):
+        elif any(k in clean_head for k in ("客不败", f"{away}不败", "平/负", "负/平", "平负", "客/平", "平/客")):
             pred_1x2 = "客不败"
         else:
-            if any(k in head for k in ("主胜", f"{home}胜", f"{home}赢")):
+            if any(k in clean_head for k in ("主胜", f"{home}胜", f"{home}赢")):
                 pred_1x2 = "主胜"
-            elif any(k in head for k in ("客胜", "主负", f"{away}胜", f"{away}赢")):
+            elif any(k in clean_head for k in ("客胜", "主负", f"{away}胜", f"{away}赢")):
                 pred_1x2 = "客胜"
-            elif "平局" in head or "防平" in head:
+            elif "平局" in clean_head or "防平" in clean_head:
                 pred_1x2 = "平局"
     if not pred_1x2:
         odds = _parse_had(r)

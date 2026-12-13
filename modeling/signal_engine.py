@@ -123,16 +123,21 @@ def compute_upset_score(
         reasons.append(f"恶劣天气扰动({','.join(weather.get('weather_flags') or [])})")
 
     # 4. Smart Money / Polymarket / Betfair Divergence (up to 30 pts)
+    pm_gap = (fav_prob - float(pm_probs[fav_side])) if (pm_probs and fav_side in pm_probs) else None
     if pm_fav_obi is not None and pm_fav_obi <= -0.25:
-        pts = min(18.0, abs(pm_fav_obi) * 28.0)
-        score += pts
-        reasons.append(f"PM订单簿卖压(OBI={pm_fav_obi:+.2f})")
-    if pm_probs and fav_side in pm_probs:
-        pm_gap = fav_prob - float(pm_probs[fav_side])
-        if pm_gap >= 0.03:
-            pts = min(12.0, (pm_gap / 0.08) * 12.0)
+        # 强队PM挂单常态偏负：仅当PM定价也同步低于欧赔(>=2%)或无PM价对照时给满权重，否则大幅降权避免误杀正路
+        if pm_gap is None or pm_gap >= 0.02:
+            pts = min(18.0, abs(pm_fav_obi) * 28.0)
             score += pts
-            reasons.append(f"PM定价低于欧赔({pm_probs[fav_side]*100:.1f}% vs {fav_prob*100:.1f}%)")
+            reasons.append(f"PM订单簿卖压(OBI={pm_fav_obi:+.2f})")
+        elif pm_fav_obi <= -0.45:
+            pts = min(7.0, abs(pm_fav_obi) * 12.0)
+            score += pts
+            reasons.append(f"PM重度卖挂(OBI={pm_fav_obi:+.2f},价未跌降权)")
+    if pm_gap is not None and pm_gap >= 0.03:
+        pts = min(12.0, (pm_gap / 0.08) * 12.0)
+        score += pts
+        reasons.append(f"PM定价低于欧赔({pm_probs[fav_side]*100:.1f}% vs {fav_prob*100:.1f}%)")
     if bf_fav_hot_index is not None and bf_fav_hot_index >= 70.0:
         score += 10.0
         reasons.append(f"必发热门过热(指数{bf_fav_hot_index:.0f})")

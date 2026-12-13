@@ -1278,7 +1278,16 @@ def evaluate_signal_tags(
         top_k = max(pm["1x2"], key=lambda k: pm["1x2"][k]["prob"])
         top_v = pm["1x2"][top_k]
         pm_top_obi = top_v["obi"]
-        if top_v["prob"] >= 50.0 and top_v["obi"] <= -0.30:
+        # 避免把强队常态负OBI(-0.35~-0.45)误杀为冷门：需同时满足PM定价低于欧赔>=2.5%，或极端卖压(<=-0.50)
+        pm_price_fades = False
+        eu_ref = jc.get("euro_pin") or jc.get("euro")
+        if fav_idx is not None and eu_ref and len(eu_ref) >= 3 and all(x and x > 1.0 for x in eu_ref[:3]):
+            eu_ps = norm_probs(eu_ref)
+            if eu_ps and (eu_ps[fav_idx] - float(top_v["prob"])) >= 2.5:
+                pm_price_fades = True
+        elif eu_ref is None:
+            pm_price_fades = True
+        if top_v["prob"] >= 50.0 and ((top_v["obi"] <= -0.30 and pm_price_fades) or top_v["obi"] <= -0.50):
             cold_tags.append("[冷-PM卖压]")
 
     if fav_idx in (0, 2) and pm and pm.get("scores"):
@@ -1318,10 +1327,17 @@ def evaluate_signal_tags(
         is_bf_true_hot = fav_side_key in (parity.get("true_hot_sides") or [])
         is_bf_lay_pressure = fav_side_key in (parity.get("lay_pressure_sides") or [])
 
-        # 基础安全闸门：冷门分 < 30、无重度负EV(> -10%)、无PM明显卖压(>=-0.05)、无必发高水抛压
+        # 基础安全闸门：冷门分 < 30、热门相对同场另两项无明显负EV偏移(考虑竞彩天然12~15%抽水)、无PM明显卖压、无必发高水抛压
+        other_evs = [float(pin_evs[i]) for i in range(3) if i != fav_idx and len(pin_evs) == 3 and pin_evs[i] is not None]
+        ev_healthy = True
+        if fav_ev is not None:
+            if other_evs:
+                ev_healthy = float(fav_ev) >= (sum(other_evs) / len(other_evs) - 6.0)
+            else:
+                ev_healthy = float(fav_ev) >= -16.0
         safe_gate = (
             u_score < 30
-            and (fav_ev is None or fav_ev >= -10.0)
+            and ev_healthy
             and (pm_top_obi is None or pm_top_obi >= -0.05)
             and not is_bf_lay_pressure
         )
@@ -2457,9 +2473,11 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
     base_rules = (
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实 JSON 数据做深度研判：\n"
         "【严禁编造约束】如果某场比赛的字段为 null/空，严禁编造或提及不存在的数据，只基于实际存在的数据分析！严谨引用数值（例如凯利方差<=0.04才算极度收敛，0.05~0.14为常规，>=0.15为分歧）。\n"
-        "【核心分析框架：精准识别“真热门正路” vs “大热必死冷门”】\n"
-        "- 真热门正路特征：平博/机构亚指升盘或降水(>=0.05) + 凯利方差收敛(<=0.04) + 平博EV接近正值或>-6% + BFindex必发核心亚盘同向大资金承接/必发扣佣倒挂真热且买挂托底 + PM买盘OBI为正或稳健；让球盘下若「平局+下盘」同步无大单缓慢过热（下盘过热），反利上盘正路。\n"
-        "- 冷门高危特征：竞彩支持率远高于隐含概率(差异值>=+5%) + 竞彩重度负EV(<-12%) + 欧赔高看但亚盘“开软”(浅盘高水) + BFindex标盘庄家大额负盈亏(<-45)且卖挂压盘/必发高水抛压 + PM卖压明显(OBI<=-0.25)；平半盘下「上盘+平局」同步过热警惕出平或下盘。\n"
+        "【核心分析框架：精准识别“真热门正路” vs “大热必死冷门”（严禁逢热必反！）】\n"
+        "- 去偏校准（关键）：竞彩返还率天然仅约86%~88%，热门方平博EV常态就在-12%~-17%；热门占比高时BF标盘模拟盈亏常态为负；强队在PM挂单也常见OBI -0.25~-0.42。严禁仅凭“竞彩负EV”或“BF标盘负盈亏”或“PM单边负OBI”就惯性判防冷！\n"
+        "- 真热门正路特征：平博/机构亚指升盘降水或稳盘低水 + 凯利方差未分歧(<=0.06更佳) + 热门EV未明显劣于同场另两项 + 核心亚盘/必发扣佣倒挂同向支撑 + 无跨市场价格背离（PM胜率未显著低于平博）。满足时须果断给正路 ★★★★ 及单博倾向；让球盘下若「平局+下盘」同步无大单缓慢过热（下盘过热），反利上盘正路。\n"
+        "- 冷门高危特征（须满足价格或资金实质背离）：竞彩支持率高于隐含>=+5%且热门EV明显劣于同场另两项>=6% + 欧赔高看但亚盘“开软”(浅盘高水/退盘) + BF核心亚盘反向流向受让方或标盘出现高占比主力卖单/高水抛压 + PM定价低于平博>=3%且伴随卖压；平半盘下「上盘+平局」同步过热警惕出平或下盘。\n"
+        "- 方向一致约束：竞彩胜平负倾向与让球/亚盘方向必须逻辑自洽，严禁左右互搏（如一边写“主/平”、一边推“客受让”，或一边写“平/客”、一边推“主+0.5”）。\n"
         "【BFindex 深度数据与大额交易判读规则】\n"
         "- 若 bfindex_vip 存在，优先结合其“标盘成交占比/必发指数/庄家盈亏/凯利/买卖挂牌墙”与“必发核心亚盘”交叉验证：若标盘热门成交极高且庄家大幅负盈亏，但核心亚盘大资金反而流向受让方，这是典型冷门预警。\n"
         "- 若 bfindex_vip 含「必发大额交易」，必须重点引用其大单方向、金额与单笔占总成交比例(>=10%或连续>=5%为真主力)：注意卖方大单防御/压盘仅否定该方向胜出，究竟防平还是防负必须看另外两个方向谁有买单突破或亚盘承接；若主客双方同时出现主力买单，视为强烈双向进球(BTTS)/大球信号。\n"
@@ -2476,7 +2494,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
         "  2) 若同为临场期，仅当至少两项机构核心指标异动（亚指升降盘或水位>=0.05、平博真概率变动>=3%、BFindex亚盘/挂牌反转、PM OBI反转>=0.20）时才推翻原结论；\n"
         "  3) 无论是否变观点，必须在【评级与倾向】最前面标出【观点延续】/【观点微调】/【临场反转】，一旦方向或星级变化，必须用具体前后数值说明变观点的依据！\n"
         "【平博价格发现因子规则】\n"
-        "- 若 pinnacle_price_discovery 存在，平博去水概率代表聪明钱公允定价；若出现 steam_dir（⚡锐利资金），代表职业资金修正定价，严禁盲目反买；正期望(+EV)优先考量，重度负EV(<-12%)禁止盲目单博。\n"
+        "- 若 pinnacle_price_discovery 存在，平博去水概率代表聪明钱公允定价；若出现 steam_dir（⚡锐利资金），代表职业资金修正定价，严禁盲目反买；正期望(+EV)优先考量，仅当热门EV相对同场另两项明显偏低(差值>=6%)且伴随盘口/资金背离时才规避单博。\n"
         "为每场输出一段果断、专业的中文研判（140~190字），严格按以下3行格式输出（用 \\n 换行）：\n"
         "【评级与倾向】若有历史观点先标【观点延续】/【观点微调】/【临场反转】，再给信心星级（★★★★★极稳 / ★★★★较稳 / ★★★常规 / ★★防冷 / ★高危）；明确竞彩胜平负、让球方向；若有亚指，必须写出具体队名和让球/受让盘口；\n"
         "【筹码与资金博弈】明确拆解“散户端是否过热”与“机构端（平博+BFindex标盘/亚盘+PM盘口）是顺势承接还是借势出货”，如观点有变化点明具体突变指标；\n"
