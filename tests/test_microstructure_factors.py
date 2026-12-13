@@ -20,7 +20,7 @@ from modeling.microstructure_factors import (
     detect_betfair_turnover_signals,
     evaluate_microstructure_factors,
 )
-from modeling.monitor_adapter import build_quant_html, run_prematch_quant
+from modeling.monitor_adapter import build_quant_ai_brief, build_quant_html, run_prematch_quant
 
 
 class TestMicrostructureFactors(unittest.TestCase):
@@ -220,7 +220,7 @@ class TestMicrostructureFactors(unittest.TestCase):
                 "lambda_away": 0.92,
                 "expected_total": 2.17,
                 "over_under": {"total_line": 2.5, "over_prob": 0.368},
-                "asian_handicap": {"home_handicap": 0.0, "home_win_prob": 0.431, "away_win_prob": 0.265},
+                "asian_handicap": {"home_handicap": 0.0, "home_win_prob": 0.431, "push_prob": 0.304, "away_win_prob": 0.265},
             },
             "best_value_bet": {"market": "asian_handicap", "selection": "home(0)", "ev": 0.213, "kelly": 0.03},
             "upset_alert": {"score": 0, "level": "NONE", "favorite": None, "reasons": []},
@@ -240,6 +240,11 @@ class TestMicrostructureFactors(unittest.TestCase):
         self.assertIn("白话解读与建议方向", html)
         self.assertIn("客不败（平/负）", html)
         self.assertIn("小2.5球", html)
+        quant_mock["match"] = {"league": "意甲", "home": "卡利亚里", "away": "威尼斯"}
+        brief = build_quant_ai_brief(quant_mock)
+        self.assertIsNotNone(brief)
+        self.assertIn("资金反向冲突预警", brief)
+        self.assertIn("优先采信必发资金方向", brief)
 
 
 if __name__ == "__main__":

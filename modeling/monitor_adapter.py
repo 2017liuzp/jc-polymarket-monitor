@@ -189,13 +189,17 @@ def run_prematch_quant(
 
 
 def build_quant_ai_brief(quant: dict[str, Any] | None) -> str | None:
-    """Build a compact single-string summary for Gemini AI prompt injection (minimizes token usage)."""
+    """Build a compact single-string summary for AI prompt injection (including value-vs-smart-money conflict alert)."""
     if not isinstance(quant, dict):
         return None
     probs = quant.get("probs") or {}
     if not probs.get("blended_1x2") and not probs.get("fundamental_1x2"):
         return None
-    return format_brief_for_ai(quant)
+    brief = format_brief_for_ai(quant)
+    vb_conflict = _detect_vb_micro_conflict(quant.get("best_value_bet"), quant.get("microstructure"))
+    if vb_conflict:
+        brief += f"\n  ⚠ 资金反向冲突预警: 静态底模价值信号与必发真金白银背离（{'、'.join(vb_conflict)}），优先采信必发资金方向，严禁盲信底模高EV"
+    return brief
 
 
 def _format_value_bet_cn(vb: dict[str, Any]) -> str:
