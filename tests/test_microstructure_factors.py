@@ -207,6 +207,40 @@ class TestMicrostructureFactors(unittest.TestCase):
         tags = evaluate_signal_tags(jc, init, pm, euro_flag=False, quant=None)
         self.assertNotIn("[冷-PM卖压]", tags)
 
+    def test_quant_html_downgrades_conflicting_value_bet_and_adds_plain_guide(self) -> None:
+        # Reproduce the Cagliari vs Venezia (0-0) card: static model likes home(0), Betfair smart money fades home & backs away
+        quant_mock = {
+            "model_mode": "summary_stats(espn)",
+            "probs": {
+                "blended_1x2": {"home": 0.362, "draw": 0.303, "away": 0.335},
+                "fundamental_1x2": {"home": 0.431, "draw": 0.305, "away": 0.265},
+            },
+            "goals": {
+                "lambda_home": 1.25,
+                "lambda_away": 0.92,
+                "expected_total": 2.17,
+                "over_under": {"total_line": 2.5, "over_prob": 0.368},
+                "asian_handicap": {"home_handicap": 0.0, "home_win_prob": 0.431, "away_win_prob": 0.265},
+            },
+            "best_value_bet": {"market": "asian_handicap", "selection": "home(0)", "ev": 0.213, "kelly": 0.03},
+            "upset_alert": {"score": 0, "level": "NONE", "favorite": None, "reasons": []},
+            "evidence": {"grade": "A", "label": "证据完整"},
+            "coherence": {},
+            "microstructure": {
+                "liquidity_guard": {"is_thin_market": False},
+                "betfair_lob": {"composite": {"home": -0.76, "draw": 0.05, "away": 0.30}},
+                "commission_parity": {"true_hot_sides": ["away"], "lay_pressure_sides": []},
+                "turnover_signals": [],
+                "highlights": ["必发扣佣倒挂真热:客胜(净2.56≤欧2.61)", "LOB卖压:主胜(-0.76)"],
+            },
+        }
+        html = build_quant_html(quant_mock)
+        self.assertIn("价值与资金背离", html)
+        self.assertNotIn("💎 价值信号", html)
+        self.assertIn("白话解读与建议方向", html)
+        self.assertIn("客不败（平/负）", html)
+        self.assertIn("小2.5球", html)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -231,6 +231,155 @@ def _format_value_bet_cn(vb: dict[str, Any]) -> str:
     return f"{mkt} {sel_cn}"
 
 
+def _extract_vb_side(vb: dict[str, Any] | None) -> str | None:
+    if not isinstance(vb, dict):
+        return None
+    sel = str(vb.get("selection") or "").strip().lower()
+    if sel.startswith("home"):
+        return "home"
+    if sel.startswith("away"):
+        return "away"
+    if sel.startswith("draw"):
+        return "draw"
+    return None
+
+
+def _detect_vb_micro_conflict(vb: dict[str, Any] | None, micro: dict[str, Any] | None) -> list[str]:
+    """Detect direct conflict between static model value bet and live Betfair microstructure signals."""
+    side = _extract_vb_side(vb)
+    if side not in ("home", "away") or not isinstance(micro, dict):
+        return []
+    liq = micro.get("liquidity_guard") or {}
+    if liq.get("is_thin_market"):
+        return []
+
+    reasons: list[str] = []
+    opp = "away" if side == "home" else "home"
+    side_cn = {"home": "主胜", "away": "客胜"}[side]
+    opp_cn = {"home": "主胜", "away": "客胜"}[opp]
+
+    lob_comp = ((micro.get("betfair_lob") or {}).get("composite") or {}).get(side)
+    if lob_comp is not None and float(lob_comp) <= -0.50:
+        reasons.append(f"必发{side_cn}重度卖压({float(lob_comp):+.2f})")
+
+    parity = micro.get("commission_parity") or {}
+    if opp in (parity.get("true_hot_sides") or []):
+        reasons.append(f"必发{opp_cn}扣佣倒挂真热")
+    if side in (parity.get("lay_pressure_sides") or []):
+        reasons.append(f"必发{side_cn}高水抛压")
+
+    return reasons
+
+
+def _build_quant_plain_guide(
+    quant: dict[str, Any],
+    vb_conflict: list[str],
+) -> str:
+    """Build a concise, jargon-free Chinese interpretation + actionable direction for the bottom of the quant card."""
+    probs = quant.get("probs") or {}
+    b = probs.get("blended_1x2") or {}
+    g = quant.get("goals") or {}
+    ua = quant.get("upset_alert") or {}
+    micro = quant.get("microstructure") or {}
+    coh = quant.get("coherence") or {}
+    vb = quant.get("best_value_bet")
+
+    h_p = float(b.get("home") or 0.0)
+    a_p = float(b.get("away") or 0.0)
+    fav_side = "home" if h_p >= a_p else "away"
+    fav_prob = max(h_p, a_p)
+    fav_cn = "主胜" if fav_side == "home" else "客胜"
+    dog_no_lose = "客不败（平/负）" if fav_side == "home" else "主不败（胜/平）"
+    fav_no_lose = "主不败（胜/平）" if fav_side == "home" else "客不败（平/负）"
+
+    u_score = int(ua.get("score") or 0)
+    liq = micro.get("liquidity_guard") or {}
+    is_thin = bool(liq.get("is_thin_market"))
+    lob_comp = (micro.get("betfair_lob") or {}).get("composite") or {}
+    parity = micro.get("commission_parity") or {}
+    true_hots = parity.get("true_hot_sides") or []
+    turnovers = micro.get("turnover_signals") or []
+
+    # 1. Plain-language explanation of what the numbers mean
+    explain_parts: list[str] = []
+    dir_suggestion = ""
+
+    if vb and vb_conflict:
+        vb_side = _extract_vb_side(vb)
+        vb_cn = "主队" if vb_side == "home" else "客队"
+        opp_no_lose = "客不败（平/负）" if vb_side == "home" else "主不败（胜/平）"
+        opp_ah = "客(0)/受让" if vb_side == "home" else "主(0)/受让"
+        explain_parts.append(f"静态历史底模虽偏看好{vb_cn}，但必发真金白银正在反向走弱（{'、'.join(vb_conflict)}），优先信资金、别盲信历史底模")
+        dir_suggestion = f"避开{vb_cn}单胜，倾向<strong>{opp_no_lose}</strong>（亚盘走{opp_ah}）"
+    elif not is_thin and (
+        any(float(v) >= 0.50 for v in lob_comp.values())
+        or any(float(v) <= -0.50 for v in lob_comp.values())
+        or true_hots
+    ):
+        h_lob = float(lob_comp.get("home") or 0.0)
+        a_lob = float(lob_comp.get("away") or 0.0)
+        if ("home" in true_hots or h_lob >= 0.50) and a_lob < 0.35:
+            explain_parts.append("必发盘口资金明显给主胜托底")
+            dir_suggestion = "倾向<strong>主胜</strong>" if h_p >= 0.50 and u_score < 30 else "倾向<strong>主不败（胜/平）</strong>"
+        elif ("away" in true_hots or a_lob >= 0.50) and h_lob < 0.35:
+            explain_parts.append("必发盘口资金明显给客胜托底")
+            dir_suggestion = "倾向<strong>客胜</strong>" if a_p >= 0.50 and u_score < 30 else "倾向<strong>客不败（平/负）</strong>"
+        elif h_lob <= -0.50:
+            explain_parts.append("必发主胜方向卖压很重，主队难稳胜")
+            dir_suggestion = "倾向<strong>客不败（平/负）</strong>"
+        elif a_lob <= -0.50:
+            explain_parts.append("必发客胜方向卖压很重，客队难稳胜")
+            dir_suggestion = "倾向<strong>主不败（胜/平）</strong>"
+
+    if not dir_suggestion:
+        if u_score >= 55:
+            explain_parts.append(f"热门方向冷门警报偏高（{u_score}分），资金与盘口不支持顺畅打出")
+            dir_suggestion = f"倾向防冷，走<strong>{dog_no_lose}</strong>"
+        elif u_score >= 30:
+            explain_parts.append(f"热门有一定防冷压力（{u_score}分），不建议重注单博")
+            dir_suggestion = f"倾向<strong>{fav_no_lose}</strong>或轻仓防受让"
+        elif fav_prob >= 0.54:
+            explain_parts.append(f"市场与底模对{fav_cn}较为一致，属清晰正路格局")
+            dir_suggestion = f"倾向正路<strong>{fav_cn}</strong>"
+        else:
+            explain_parts.append("双方概率接近，属均势胶着局，无单边压倒优势")
+            dir_suggestion = f"倾向<strong>{fav_no_lose}</strong>（稳健双选或观望）"
+
+    # Append turnover / narrow-win nuance if present
+    joined_t = " ".join(turnovers)
+    if "平局换手" in joined_t:
+        explain_parts.append("平局有大单换手，防有进球平局（如1-1）")
+    elif "低位换手" in joined_t or "深让低总球" in str(coh.get("profile") or ""):
+        explain_parts.append("防强队一球小胜难穿盘")
+    elif "下盘高位换手" in joined_t:
+        explain_parts.append("下盘高位换手否定爆大冷，但防下盘进球或平局")
+    elif "双向买单" in joined_t:
+        explain_parts.append("主客均有主力买单，利好双方进球")
+
+    # 2. Goals suggestion
+    ou_tip = ""
+    if isinstance(g, dict) and isinstance(g.get("over_under"), dict):
+        ou = g["over_under"]
+        ov_p = float(ou.get("over_prob") or 0.5)
+        line = ou.get("total_line", 2.5)
+        if ov_p >= 0.58:
+            ou_tip = f"；大小球偏<strong>大{line}球</strong>（预期总球 {g.get('expected_total', 0):.2f}）"
+        elif ov_p <= 0.43:
+            ou_tip = f"；大小球偏<strong>小{line}球</strong>（防小比分）"
+        else:
+            ou_tip = f"；大小球中性（大{line}球 {ov_p*100:.0f}%）"
+
+    explain_txt = "；".join(explain_parts)
+    return (
+        "<div style='margin-top:6px;padding:7px 9px;background:#ffffff;border:1px solid #bae6fd;border-radius:6px;"
+        "font-size:12px;color:#0f172a;line-height:1.6;'>"
+        f"<div style='color:#0369a1;font-weight:700;margin-bottom:2px;'>💡 白话解读与建议方向</div>"
+        f"<div><strong>怎么看：</strong>{html_lib.escape(explain_txt)}。</div>"
+        f"<div><strong>建议方向：</strong>{dir_suggestion}{ou_tip}。</div>"
+        "</div>"
+    )
+
+
 def build_quant_html(quant: dict[str, Any] | None) -> str:
     """Render a clean, balanced HTML card (readable on desktop + fits mobile portrait) with always-visible Upset Index."""
     if not isinstance(quant, dict):
@@ -317,13 +466,21 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
         else ""
     )
 
+    vb_conflict = _detect_vb_micro_conflict(vb, micro)
     badges: list[str] = []
     if vb:
         vb_cn = html_lib.escape(_format_value_bet_cn(vb))
-        badges.append(
-            f"<span style='display:inline-block;background:#dcfce7;color:#166534;border:1px solid #86efac;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;margin:2px 6px 2px 0;'>"
-            f"💎 价值信号：{vb_cn} EV {vb['ev']*100:+.1f}%（建议仓位 {vb['kelly']*100:.1f}%）</span>"
-        )
+        if vb_conflict:
+            conf_txt = html_lib.escape("、".join(vb_conflict))
+            badges.append(
+                f"<span style='display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;margin:2px 6px 2px 0;'>"
+                f"⚠️ 价值与资金背离：{vb_cn} EV {vb['ev']*100:+.1f}%（{conf_txt}，慎盲信底模）</span>"
+            )
+        else:
+            badges.append(
+                f"<span style='display:inline-block;background:#dcfce7;color:#166534;border:1px solid #86efac;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;margin:2px 6px 2px 0;'>"
+                f"💎 价值信号：{vb_cn} EV {vb['ev']*100:+.1f}%（建议仓位 {vb['kelly']*100:.1f}%）</span>"
+            )
     if u_score >= 30 and ua.get("reasons"):
         is_high = u_level == "HIGH"
         bg, fg, bd = ("#fee2e2", "#991b1b", "#fca5a5") if is_high else ("#fef3c7", "#92400e", "#fcd34d")
@@ -334,6 +491,7 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
         )
 
     badge_html = f"<div style='margin-top:5px;'>{''.join(badges)}</div>" if badges else ""
+    guide_html = _build_quant_plain_guide(quant, vb_conflict)
     legend_html = (
         "<div style='margin-top:6px;padding-top:5px;border-top:1px dashed #bae6fd;font-size:11.5px;color:#64748b;line-height:1.5;'>"
         "注：底模基于攻防统计与 Dixon-Coles 推导；亚盘=亚洲让球盘（主-0.25即主让平半，对应客+0.25受让）；Kaunitz=跨市错价EV，Franck=必发vs欧赔领先差，LOB=必发挂牌与大单失衡度。"
@@ -346,7 +504,7 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
         f"<div style='font-weight:700;color:#0369a1;font-size:13px;margin-bottom:4px;'>📐 赛前量化底模 "
         f"<span style='font-weight:400;color:#64748b;font-size:11.5px;'>[{mode_str}]</span>{u_pill}{ev_pill}</div>"
         f"<div>{row1}</div>"
-        f"{row2_html}{coh_html}{micro_html}{badge_html}{legend_html}</div>"
+        f"{row2_html}{coh_html}{micro_html}{badge_html}{guide_html}{legend_html}</div>"
     )
 
 
