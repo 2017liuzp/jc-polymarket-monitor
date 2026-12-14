@@ -1,0 +1,216 @@
+"""Unit tests for P0-P3 actuarial upgrades:
+P0: Big-trade time-decay weighting + CLV & model calibration closed loop.
+P1: ESPN player-level injuries & confirmed starting lineups -> dynamic goal multipliers + upset score.
+P2: Sharp-vs-Soft bookmaker leader/follower divergence & AH water split.
+P3: All-league ESPN match history -> time-decayed Dixon-Coles MLE (home/away split + SoS).
+"""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from bfindex_csv_parser import _big_trade_time_weight, summarize_std_big_trades
+from modeling.cache import ModelingCache
+from modeling.data_fetchers.lineup_fatigue import (
+    compute_dynamic_goal_multipliers,
+    parse_espn_summary_injuries_and_lineups,
+)
+from modeling.data_fetchers.tactical_fetcher import parse_espn_scoreboard_history
+from modeling.evaluator import evaluate_settled_records
+from modeling.microstructure_factors import calc_sharp_vs_soft_divergence, evaluate_microstructure_factors
+from modeling.monitor_adapter import build_quant_html, run_prematch_quant
+from modeling.signal_engine import MatchInput, analyze_match, compute_upset_score
+
+
+class TestActuarialUpgrades(unittest.TestCase):
+    def test_p0_big_trade_time_decay_and_clv_evaluator(self) -> None:
+        self.assertEqual(_big_trade_time_weight(1.5), 1.5)
+        self.assertEqual(_big_trade_time_weight(6.0), 1.0)
+        self.assertEqual(_big_trade_time_weight(18.0), 0.5)
+
+        trades = [
+            {"market": "标盘", "option": "主胜", "side": "卖", "amount": 20000, "pct": 12.0, "hours_before_kickoff": 1.2},
+            {"market": "标盘", "option": "主胜", "side": "买", "amount": 20000, "pct": 11.0, "hours_before_kickoff": 20.0},
+        ]
+        s = summarize_std_big_trades(trades)
+        # Raw sell == buy (20k vs 20k), but time-weighted sell is 30k vs 10k!
+        self.assertEqual(s["home"]["weighted_sell"], 30000)
+        self.assertEqual(s["home"]["weighted_buy"], 10000)
+        self.assertEqual(s["home"]["late_sell"], 20000)
+
+        ua = compute_upset_score(
+            sharp_1x2={"home": 0.62, "draw": 0.22, "away": 0.16},
+            fund_1x2=None,
+            tactical={},
+            dynamic={},
+            weather={},
+            bf_big_trade_std=s,
+            tier=1,
+        )
+        self.assertTrue(any("临场3h实锤" in r for r in ua["reasons"]))
+
+        # Verify evaluator computes both model calibration and CLV from new CSV schema
+        rows = [
+            {
+                "status": "settled",
+                "result": "主胜",
+                "euro_h": "1.80",
+                "euro_d": "3.60",
+                "euro_a": "4.50",
+                "model_h": "0.56",
+                "model_d": "0.24",
+                "model_a": "0.20",
+                "signal_side": "主胜",
+                "signal_entry_odds": "1.95",
+                "upset_score": "15",
+                "upset_hit": "0",
+            }
+        ]
+        ev = evaluate_settled_records(rows)
+        self.assertEqual(ev["model_n"], 1)
+        self.assertEqual(ev["clv_n"], 1)
+        self.assertGreater(ev["avg_clv"], 0.0)
+
+    def test_p1_espn_summary_injuries_and_lineups(self) -> None:
+        payload = {
+            "injuries": [
+                {
+                    "team": {"displayName": "Arsenal"},
+                    "injuries": [
+                        {"athlete": {"shortName": "B. Saka", "position": {"abbreviation": "FW"}}, "status": "Out"},
+                        {"athlete": {"shortName": "D. Rice", "position": {"abbreviation": "MF"}}, "status": "Out"},
+                        {"athlete": {"shortName": "D. Raya", "position": {"abbreviation": "GK"}}, "status": "Doubtful"},
+                    ],
+                },
+                {
+                    "team": {"displayName": "Chelsea"},
+                    "injuries": [],
+                },
+            ],
+            "rosters": [
+                {
+                    "homeAway": "home",
+                    "team": {"displayName": "Arsenal"},
+                    "formation": "4-3-3",
+                    "roster": [{"starter": True} for _ in range(11)],
+                },
+                {
+                    "homeAway": "away",
+                    "team": {"displayName": "Chelsea"},
+                    "formation": "4-2-3-1",
+                    "roster": [{"starter": True} for _ in range(11)],
+                },
+            ],
+        }
+        parsed = parse_espn_summary_injuries_and_lineups(payload, "Arsenal", "Chelsea")
+        self.assertTrue(parsed["available"])
+        self.assertTrue(parsed["lineups_confirmed"])
+        self.assertEqual(parsed["home_formation"], "4-3-3")
+        self.assertAlmostEqual(parsed["home_missing_share"], 0.145, places=3)
+        self.assertEqual(parsed["away_missing_share"], 0.0)
+        self.assertIn("双方首发已公布(4-3-3 vs 4-2-3-1)", parsed["summary_note"])
+        self.assertIn("主缺阵(3)", parsed["summary_note"])
+
+        mults = compute_dynamic_goal_multipliers(
+            home_missing_share=parsed["home_missing_share"],
+            away_missing_share=parsed["away_missing_share"],
+        )
+        self.assertLess(mults["lam_h_mult"], 0.95)
+        self.assertEqual(mults["lam_a_mult"], 1.0)
+
+        # Upset score should flag strong favorite injury depletion
+        ua = compute_upset_score(
+            sharp_1x2={"home": 0.62, "draw": 0.22, "away": 0.16},
+            fund_1x2=None,
+            tactical={},
+            dynamic={"lineup_injury": parsed},
+            weather={},
+        )
+        self.assertTrue(any("强队伤停减员" in r for r in ua["reasons"]))
+
+    def test_p2_sharp_vs_soft_bookmaker_divergence(self) -> None:
+        # Soft books push home down to 1.75 (impl ~54%) while Pinnacle holds 2.00 (impl ~48%) -> soft_overheated
+        div = calc_sharp_vs_soft_divergence(
+            pin_odds=(2.00, 3.55, 3.80),
+            soft_odds=(1.75, 3.60, 4.30),
+            ah_water_split=+0.12,
+        )
+        self.assertIsNotNone(div)
+        self.assertEqual(div["signal"], "soft_overheated")
+        self.assertEqual(div["hot_side"], "home")
+        self.assertIn("散户庄偏热", div["note"])
+        self.assertIn("亚盘水差", div["note"])
+
+        micro = evaluate_microstructure_factors(
+            sharp_1x2={"home": 0.48, "draw": 0.27, "away": 0.25},
+            euro_odds=(2.00, 3.55, 3.80),
+            soft_odds=(1.75, 3.60, 4.30),
+            ah_water_split=+0.12,
+        )
+        self.assertTrue(any("散户庄偏热" in h for h in micro["highlights"]))
+
+    def test_p3_all_league_espn_history_dixon_coles_mle(self) -> None:
+        # Build synthetic 30-match Eredivisie scoreboard payload from ESPN
+        teams = ["PSV Eindhoven", "Feyenoord", "Ajax", "AZ Alkmaar", "FC Twente", "FC Utrecht"]
+        events = []
+        base_dt = datetime(2026, 9, 1, tzinfo=timezone.utc)
+        eid = 1000
+        for round_idx in range(2):
+            for i in range(len(teams)):
+                for j in range(i + 1, len(teams)):
+                    h_t, a_t = (teams[i], teams[j]) if round_idx == 0 else (teams[j], teams[i])
+                    hg = 2 if i < j else 1
+                    ag = 1 if i < j else 2
+                    events.append(
+                        {
+                            "id": str(eid),
+                            "date": (base_dt + timedelta(days=eid - 1000)).strftime("%Y-%m-%dT18:00Z"),
+                            "competitions": [
+                                {
+                                    "status": {"type": {"completed": True}},
+                                    "competitors": [
+                                        {"homeAway": "home", "score": str(hg), "team": {"displayName": h_t}},
+                                        {"homeAway": "away", "score": str(ag), "team": {"displayName": a_t}},
+                                    ],
+                                }
+                            ],
+                        }
+                    )
+                    eid += 1
+
+        rows = parse_espn_scoreboard_history({"events": events}, league_code="EREDIVISIE", season="2026")
+        self.assertEqual(len(rows), 30)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = ModelingCache(Path(tmp) / "test.sqlite")
+            cache.upsert_match_history(rows)
+            res = analyze_match(
+                MatchInput(
+                    league="荷甲",
+                    home="埃因霍温",
+                    away="费耶诺德",
+                    euro_odds=(1.75, 3.90, 4.40),
+                    asian_str="平博：主(-0.75) 1.95 | 客 1.95",
+                ),
+                cache=cache,
+                enable_network=False,
+            )
+            self.assertTrue(res["model_mode"].startswith("history_mle("))
+            self.assertIsNotNone(res["probs"]["fundamental_1x2"])
+
+            # Verify quant HTML safely renders lineup_injury when attached
+            res["context"]["lineup_injury"] = {"summary_note": "双方首发已公布(4-3-3 vs 4-2-3-1)"}
+            html = build_quant_html(res)
+            self.assertIn("伤停/首发", html)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

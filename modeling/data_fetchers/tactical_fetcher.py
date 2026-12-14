@@ -5,7 +5,7 @@ from __future__ import annotations
 import codecs
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import requests
@@ -415,6 +415,101 @@ def fetch_espn_league_stats(
     if cache is not None and team_rows:
         cache.upsert_team_stats(team_rows)
     return team_rows
+
+
+def parse_espn_scoreboard_history(
+    payload: dict[str, Any],
+    league_code: str,
+    season: str,
+) -> list[dict[str, Any]]:
+    """Parse completed matches from ESPN scoreboard JSON into tactical_match_history rows."""
+    if not isinstance(payload, dict):
+        return []
+    rows: list[dict[str, Any]] = []
+    for ev in payload.get("events") or []:
+        if not isinstance(ev, dict):
+            continue
+        eid = str(ev.get("id") or "").strip()
+        comps = ev.get("competitions") or []
+        if not eid or not comps:
+            continue
+        comp = comps[0]
+        if not ((comp.get("status") or {}).get("type") or {}).get("completed"):
+            continue
+        competitors = comp.get("competitors") or []
+        h_c = next((c for c in competitors if c.get("homeAway") == "home"), None)
+        a_c = next((c for c in competitors if c.get("homeAway") == "away"), None)
+        if not h_c or not a_c:
+            continue
+        try:
+            hg = int(str(h_c.get("score")))
+            ag = int(str(a_c.get("score")))
+        except (TypeError, ValueError):
+            continue
+        ht = (h_c.get("team") or {}).get("displayName") or (h_c.get("team") or {}).get("name") or ""
+        at = (a_c.get("team") or {}).get("displayName") or (a_c.get("team") or {}).get("name") or ""
+        m_date = str(ev.get("date") or "")[:10]
+        if not ht or not at or len(m_date) != 10:
+            continue
+        rows.append(
+            {
+                "source": "espn",
+                "league_code": league_code,
+                "season": str(season),
+                "match_id": eid,
+                "match_date": m_date,
+                "home_team": ht,
+                "away_team": at,
+                "home_key": normalize_en_key(ht),
+                "away_key": normalize_en_key(at),
+                "home_goals": hg,
+                "away_goals": ag,
+                "home_xg": None,
+                "away_xg": None,
+                "home_npxg": None,
+                "away_npxg": None,
+                "home_ppda": None,
+                "away_ppda": None,
+            }
+        )
+    return rows
+
+
+def fetch_espn_league_match_history(
+    league_info: LeagueInfo,
+    cache: ModelingCache | None = None,
+    lookback_days: int = 100,
+    max_age_seconds: float = 43200.0,
+    timeout: int = 15,
+) -> list[dict[str, Any]]:
+    """
+    Fetch recent completed matches (up to ~100 days) from ESPN scoreboard API for any league
+    and persist into SQLite match_history so Dixon-Coles MLE (home/away split + recency + SoS)
+    covers non-Top-5 leagues (Eredivisie, Championship, J-League, A-League, Primeira Liga, etc.).
+    """
+    if not league_info.espn_slug:
+        return []
+    store = cache or ModelingCache()
+    kv_key = f"espn_hist_ts:{league_info.code}"
+    if store.get_kv(kv_key, max_age_seconds=max_age_seconds) is not None:
+        return store.get_match_history(league_info.code)
+
+    now_dt = datetime.now(timezone.utc)
+    start_dt = now_dt - timedelta(days=lookback_days)
+    date_range = f"{start_dt.strftime('%Y%m%d')}-{now_dt.strftime('%Y%m%d')}"
+    url = f"https://site.api.espn.com/apis/v2/sports/soccer/{league_info.espn_slug}/scoreboard"
+    try:
+        resp = requests.get(url, params={"dates": date_range, "limit": 300}, headers=HEADERS_BROWSER, timeout=timeout)
+        if resp.status_code != 200:
+            return []
+        season_str = str(infer_european_season(now_dt))
+        rows = parse_espn_scoreboard_history(resp.json(), league_info.code, season_str)
+        if rows:
+            store.upsert_match_history(rows)
+            store.set_kv(kv_key, {"count": len(rows)})
+        return rows
+    except (requests.RequestException, ValueError):
+        return []
 
 
 def get_league_tactical_stats(

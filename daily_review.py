@@ -34,6 +34,7 @@ CSV_FIELDS = [
     "had_h", "had_d", "had_a", "euro_h", "euro_d", "euro_a", "asian",
     "pm_vol", "pm_top_dir", "pm_top_prob", "pm_top_obi",
     "tags", "ai_verdict", "score", "result", "favorite_hit", "upset_hit", "status",
+    "model_h", "model_d", "model_a", "upset_score", "signal_side", "signal_entry_odds",
 ]
 
 HEADERS_WEB = {

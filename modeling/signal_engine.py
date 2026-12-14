@@ -10,7 +10,10 @@ from typing import Any
 from modeling.cache import ModelingCache
 from modeling.data_fetchers.context_fetcher import fetch_kickoff_weather
 from modeling.data_fetchers.lineup_fatigue import build_dynamic_context
-from modeling.data_fetchers.tactical_fetcher import get_match_tactical_profile
+from modeling.data_fetchers.tactical_fetcher import (
+    fetch_espn_league_match_history,
+    get_match_tactical_profile,
+)
 from modeling.devig import (
     calc_ev,
     calc_kelly,
@@ -24,7 +27,7 @@ from modeling.dixon_coles import (
     infer_lambdas_from_markets,
     predict_from_summary_stats,
 )
-from modeling.entity_mapper import cn_to_en_key, resolve_league
+from modeling.entity_mapper import cn_to_en_key, match_team_in_candidates, resolve_league
 from modeling.microstructure_factors import evaluate_microstructure_factors
 
 
@@ -47,6 +50,9 @@ class MatchInput:
     bf_prices: tuple[float, float, float] | None = None
     bf_lay_prices: tuple[float, float, float] | None = None
     bf_sides: list[dict[str, Any]] | None = None
+    soft_odds: tuple[float, float, float] | None = None
+    ah_water_split: float | None = None
+    espn_event_id: str | None = None
     extra_tags: list[str] = field(default_factory=list)
 
 
@@ -111,7 +117,7 @@ def compute_upset_score(
             score += pts
             reasons.append(f"强队近期运气透支(超预期+{reg_risk:.2f}球/场)")
 
-    # 3. Fatigue & Adverse Weather Disruption (up to 20 pts)
+    # 3. Fatigue, Injury Depletion & Adverse Weather Disruption (up to 25 pts)
     fav_fat = dynamic.get(f"{fav_side}_fatigue") or {}
     dog_side = "away" if fav_side == "home" else "home"
     dog_fat = dynamic.get(f"{dog_side}_fatigue") or {}
@@ -121,6 +127,15 @@ def compute_upset_score(
     if weather.get("adverse_weather"):
         score += 8.0
         reasons.append(f"恶劣天气扰动({','.join(weather.get('weather_flags') or [])})")
+    lu = dynamic.get("lineup_injury") or {}
+    if lu.get("available"):
+        fav_miss = float(lu.get(f"{fav_side}_missing_share") or 0.0)
+        dog_miss = float(lu.get(f"{dog_side}_missing_share") or 0.0)
+        if fav_miss - dog_miss >= 0.10:
+            pts = min(12.0, ((fav_miss - dog_miss) / 0.20) * 12.0)
+            score += pts
+            fav_injs = lu.get(f"{fav_side}_injuries") or []
+            reasons.append(f"强队伤停减员({len(fav_injs)}人)")
 
     # 4. Smart Money / Polymarket / Betfair Divergence (up to 30 pts)
     pm_gap = (fav_prob - float(pm_probs[fav_side])) if (pm_probs and fav_side in pm_probs) else None
@@ -143,10 +158,14 @@ def compute_upset_score(
         reasons.append(f"必发热门过热(指数{bf_fav_hot_index:.0f})")
     if bf_big_trade_std and fav_side in bf_big_trade_std:
         fav_bt = bf_big_trade_std[fav_side]
-        net_sell = int(fav_bt.get("sell") or 0) - int(fav_bt.get("buy") or 0)
+        raw_net_sell = int(fav_bt.get("sell") or 0) - int(fav_bt.get("buy") or 0)
+        w_sell = int(fav_bt.get("weighted_sell") or fav_bt.get("sell") or 0)
+        w_buy = int(fav_bt.get("weighted_buy") or fav_bt.get("buy") or 0)
+        net_sell = w_sell - w_buy
         major_sell = int(fav_bt.get("major_sell") or 0)
+        late_sell = int(fav_bt.get("late_sell") or 0)
         max_pct = float(fav_bt.get("max_pct") or 0.0)
-        # 按联赛分级设主力门槛（顶级联赛25k，普通12k；若单笔占总成交>=10%则8k即认定主力）
+        # 按联赛分级设主力门槛（顶级联赛25k，普通12k；若单笔占总成交>=10%则8k即认定主力，结合距开赛时间衰减权重）
         min_sell = 25000 if tier == 1 else 12000
         if major_sell >= 8000 or net_sell >= min_sell:
             scale = 80000.0 if tier == 1 else 50000.0
@@ -154,8 +173,9 @@ def compute_upset_score(
             if max_pct >= 10.0:
                 pts = min(24.0, pts + 3.0)
             score += pts
-            pct_tag = f",单笔占比{max_pct:.0f}%" if max_pct >= 5.0 else ""
-            reasons.append(f"BF主力卖压(净卖${net_sell/1000:.1f}k{pct_tag})")
+            pct_tag = f",占比{max_pct:.0f}%" if max_pct >= 5.0 else ""
+            late_tag = ",临场3h实锤" if late_sell >= 8000 else ""
+            reasons.append(f"BF主力卖压(净卖${raw_net_sell/1000:.1f}k{pct_tag}{late_tag})")
     if microstructure:
         liq_guard = microstructure.get("liquidity_guard") or {}
         bf_mult = 0.5 if liq_guard.get("is_thin_market") else 1.0
@@ -164,6 +184,10 @@ def compute_upset_score(
             score += 10.0 * bf_mult
             suffix = "(薄市降权)" if bf_mult < 1.0 else ""
             reasons.append(f"Franck价差看淡({fr['fade_diff']*100:+.1f}%){suffix}")
+        ss_div = microstructure.get("sharp_soft_divergence") or {}
+        if ss_div.get("signal") == "soft_overheated" and ss_div.get("hot_side") == fav_side:
+            score += 8.0
+            reasons.append(f"散户庄偏热({(ss_div.get('hot_diff') or 0.0)*100:+.1f}%)")
         parity = microstructure.get("commission_parity") or {}
         if fav_side in (parity.get("lay_pressure_sides") or []):
             score += 6.0 * bf_mult
@@ -272,7 +296,7 @@ def analyze_match(
         else _offline_tactical_profile(inp.league, inp.home, inp.away, store)
     )
 
-    # 3. Dynamic Fatigue/Motivation & Weather Context (Layer 2 adjustments)
+    # 3. Dynamic Fatigue/Motivation/Lineups & Weather Context (Layer 2 adjustments)
     dynamic = build_dynamic_context(
         inp.league,
         inp.home,
@@ -280,6 +304,8 @@ def analyze_match(
         match_date=inp.kickoff_utc,
         cache=store,
         fetch_standings=enable_network,
+        espn_event_id=inp.espn_event_id,
+        fetch_lineups=enable_network,
     )
     weather = (
         fetch_kickoff_weather(inp.home, inp.kickoff_utc, cache=store)
@@ -299,10 +325,17 @@ def analyze_match(
 
     if league_info:
         history = store.get_match_history(league_info.code)
+        if len(history) < 20 and enable_network and league_info.espn_slug:
+            fetch_espn_league_match_history(league_info, cache=store)
+            history = store.get_match_history(league_info.code)
         h_key = cn_to_en_key(inp.home)
         a_key = cn_to_en_key(inp.away)
         if len(history) >= 20:
             dc_model = fit_dixon_coles_from_history(history, ref_date=inp.kickoff_utc)
+            if h_key not in dc_model.attack:
+                h_key = match_team_in_candidates(inp.home, dc_model.attack.keys()) or h_key
+            if a_key not in dc_model.attack:
+                a_key = match_team_in_candidates(inp.away, dc_model.attack.keys()) or a_key
             if h_key in dc_model.attack and a_key in dc_model.attack:
                 dc_pred = dc_model.predict(
                     h_key,
@@ -370,7 +403,7 @@ def analyze_match(
     # Identify best actionable value bet across 1X2 (JC/PM) and Asian Handicap
     best_bet = _pick_best_value_bet(cross_market, dc_pred, min_ev=0.03)
 
-    # 6.5 Academic Market-Microstructure Factors (Kaunitz 2017 / Franck 2010 / Betfair LOB + Liquidity Guard + Commission Parity)
+    # 6.5 Academic Market-Microstructure Factors (Kaunitz 2017 / Franck 2010 / Betfair LOB + Sharp-Soft + Commission Parity)
     microstructure = evaluate_microstructure_factors(
         sharp_1x2=sharp_1x2,
         jc_odds=inp.jc_odds,
@@ -380,6 +413,8 @@ def analyze_match(
         bf_big_trade_std=inp.bf_big_trade_std,
         bf_lay_prices=inp.bf_lay_prices,
         euro_odds=inp.euro_odds,
+        soft_odds=inp.soft_odds,
+        ah_water_split=inp.ah_water_split,
     )
     liq_guard = microstructure.get("liquidity_guard") or {}
     evidence = compute_evidence_grade(
@@ -442,6 +477,7 @@ def analyze_match(
             "lam_h_mult": round(lam_h_mult, 4),
             "lam_a_mult": round(lam_a_mult, 4),
             "weather_flags": weather.get("weather_flags") or [],
+            "lineup_injury": dynamic.get("lineup_injury"),
         },
     }
 
@@ -571,6 +607,9 @@ def format_brief_for_ai(result: dict[str, Any]) -> str:
     micro = result.get("microstructure") or {}
     if micro.get("highlights"):
         lines.append(f"  微观因子: {'；'.join(micro['highlights'])}")
+    lu = ((result.get("context") or {}).get("lineup_injury")) or {}
+    if lu.get("summary_note"):
+        lines.append(f"  伤停与首发: {lu['summary_note']}")
     ua = result["upset_alert"]
     if ua["score"] >= 30:
         lines.append(f"  冷门预警[{ua['level']}/{ua['score']}分]: {'；'.join(ua['reasons'])}")

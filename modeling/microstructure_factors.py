@@ -340,6 +340,69 @@ def detect_betfair_turnover_signals(
     return signals
 
 
+def calc_sharp_vs_soft_divergence(
+    pin_odds: tuple[float, float, float] | None,
+    soft_odds: tuple[float, float, float] | None,
+    ah_water_split: float | None = None,
+    threshold: float = 0.025,
+) -> dict[str, Any] | None:
+    """
+    P2 Leader/Follower Signal: compare Sharp bookmaker (Pinnacle) vs Soft/Retail books (Bet365/WH/Unibet).
+    - If Pinnacle implies >= threshold higher prob than Soft books -> 'sharp_leads' (尖庄领动)
+    - If Soft books imply >= threshold higher prob than Pinnacle -> 'soft_overheated' (散户庄偏热/平博未跟)
+    - If Pinnacle vs Soft AH water gap on same line >= 0.08 -> explicit water split warning.
+    """
+    has_1x2 = (
+        pin_odds
+        and soft_odds
+        and all(p and p > 1.0 for p in pin_odds)
+        and all(o and o > 1.0 for o in soft_odds)
+    )
+    if not has_1x2 and (ah_water_split is None or abs(float(ah_water_split)) < 0.08):
+        return None
+
+    diffs: dict[str, float] = {}
+    lead_side = None
+    hot_side = None
+    signal = "neutral"
+    notes: list[str] = []
+
+    if has_1x2 and pin_odds and soft_odds:
+        p_pin = devig_1x2(pin_odds[0], pin_odds[1], pin_odds[2], method="shin")
+        p_soft = devig_1x2(soft_odds[0], soft_odds[1], soft_odds[2], method="shin")
+        diffs = {s: round(p_pin[s] - p_soft[s], 4) for s in ("home", "draw", "away")}
+        lead_side = max(diffs, key=lambda s: diffs[s])
+        hot_side = min(diffs, key=lambda s: diffs[s])
+        lead_val = diffs[lead_side]
+        hot_val = diffs[hot_side]
+        if hot_val <= -threshold and abs(hot_val) >= lead_val:
+            signal = "soft_overheated"
+            notes.append(f"散户庄偏热(欧盘压低{SIDE_CN[hot_side]}但平博未跟{hot_val*100:.1f}%)")
+        elif lead_val >= threshold:
+            signal = "sharp_leads"
+            notes.append(f"尖庄领动(平博领先欧盘看涨{SIDE_CN[lead_side]}+{lead_val*100:.1f}%)")
+
+    if ah_water_split is not None and abs(float(ah_water_split)) >= 0.08:
+        ws = float(ah_water_split)
+        if ws <= -0.08:
+            notes.append(f"亚盘水差(平博低水{ws:+.2f}挺主)")
+        else:
+            notes.append(f"亚盘水差(平博高水{ws:+.2f}挺客)")
+
+    if not notes and not diffs:
+        return None
+
+    return {
+        "diffs": diffs,
+        "lead_side": lead_side,
+        "hot_side": hot_side,
+        "hot_diff": diffs.get(hot_side) if hot_side else None,
+        "ah_water_split": round(float(ah_water_split), 3) if ah_water_split is not None else None,
+        "signal": signal,
+        "note": "；".join(notes),
+    }
+
+
 def evaluate_microstructure_factors(
     sharp_1x2: dict[str, float] | None,
     jc_odds: tuple[float, float, float] | None = None,
@@ -349,14 +412,17 @@ def evaluate_microstructure_factors(
     bf_big_trade_std: dict[str, dict[str, Any]] | None = None,
     bf_lay_prices: tuple[float, float, float] | None = None,
     euro_odds: tuple[float, float, float] | None = None,
+    soft_odds: tuple[float, float, float] | None = None,
+    ah_water_split: float | None = None,
 ) -> dict[str, Any]:
-    """Compute all 3 paper-backed microstructure factors + liquidity guard + commission parity + turnover patterns."""
+    """Compute all microstructure factors, liquidity guard, commission parity, turnover, and sharp-vs-soft divergence."""
     kaunitz = calc_kaunitz_factor(sharp_1x2, jc_odds=jc_odds, pm_probs=pm_probs)
     franck = calc_exchange_bookie_spread(bf_prices, sharp_1x2)
     lob = calc_betfair_lob_imbalance(bf_sides, bf_big_trade_std)
     liq_guard = calc_betfair_liquidity_guard(bf_sides=bf_sides, bf_back=bf_prices, bf_lay=bf_lay_prices)
     parity = calc_betfair_commission_parity(bf_prices, euro_odds)
     turnover_signals = detect_betfair_turnover_signals(bf_big_trade_std, bf_prices=bf_prices, sharp_1x2=sharp_1x2)
+    sharp_soft = calc_sharp_vs_soft_divergence(euro_odds, soft_odds, ah_water_split=ah_water_split)
     is_thin = bool(liq_guard and liq_guard.get("is_thin_market"))
 
     highlights: list[str] = []
@@ -364,6 +430,8 @@ def evaluate_microstructure_factors(
         highlights.append(
             f"Kaunitz跨市错价:{kaunitz['market']}{SIDE_CN[kaunitz['side']]}({kaunitz['ev']*100:+.1f}%)"
         )
+    if sharp_soft and sharp_soft.get("note"):
+        highlights.append(sharp_soft["note"])
     if is_thin and liq_guard:
         highlights.append(f"必发低流动性降权({liq_guard['reason']})")
     else:
@@ -392,5 +460,6 @@ def evaluate_microstructure_factors(
         "liquidity_guard": liq_guard,
         "commission_parity": parity,
         "turnover_signals": turnover_signals,
+        "sharp_soft_divergence": sharp_soft,
         "highlights": highlights,
     }

@@ -164,6 +164,9 @@ def run_prematch_quant(
             bf_lay_prices = _parse_odds_triple(jc.get("bf_lay"))
 
         total_line, total_odds = _extract_total_line_and_odds(jc, pm_data)
+        soft_odds = _parse_odds_triple(jc.get("euro_soft"))
+        ah_split = jc.get("ah_water_split")
+        espn_event_id = str(jc.get("espn_event_id") or "").strip() or None
 
         inp = MatchInput(
             league=str(jc.get("league") or ""),
@@ -182,6 +185,9 @@ def run_prematch_quant(
             bf_prices=bf_prices,
             bf_lay_prices=bf_lay_prices,
             bf_sides=bf_sides,
+            soft_odds=soft_odds,
+            ah_water_split=float(ah_split) if ah_split is not None else None,
+            espn_event_id=espn_event_id,
         )
         return analyze_match(inp, cache=cache, enable_network=enable_network)
     except Exception:
@@ -469,6 +475,14 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
         if micro_hl
         else ""
     )
+    lu = ((quant.get("context") or {}).get("lineup_injury")) or {}
+    lu_note = str(lu.get("summary_note") or "").strip()
+    lu_html = (
+        "<div style='margin-top:4px;color:#0f766e;font-size:12px;'>"
+        f"<strong>🏥 伤停/首发：</strong>{html_lib.escape(lu_note)}</div>"
+        if lu_note
+        else ""
+    )
 
     vb_conflict = _detect_vb_micro_conflict(vb, micro)
     badges: list[str] = []
@@ -508,7 +522,7 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
         f"<div style='font-weight:700;color:#0369a1;font-size:13px;margin-bottom:4px;'>📐 赛前量化底模 "
         f"<span style='font-weight:400;color:#64748b;font-size:11.5px;'>[{mode_str}]</span>{u_pill}{ev_pill}</div>"
         f"<div>{row1}</div>"
-        f"{row2_html}{coh_html}{micro_html}{badge_html}{guide_html}{legend_html}</div>"
+        f"{row2_html}{coh_html}{micro_html}{lu_html}{badge_html}{guide_html}{legend_html}</div>"
     )
 
 

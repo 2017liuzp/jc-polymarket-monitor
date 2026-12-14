@@ -205,6 +205,137 @@ def compute_dynamic_goal_multipliers(
     }
 
 
+def _classify_injury_weight(status_str: str, pos_str: str) -> tuple[str, float]:
+    """Classify ESPN injury status & position into (bucket, missing_share_weight)."""
+    st = (status_str or "").lower()
+    pos = (pos_str or "").upper()
+    is_key_pos = pos in ("G", "GK", "F", "FW", "ST", "M", "MF", "AM")
+    if any(k in st for k in ("out", "suspend", "injur", "red")):
+        return "out", (0.06 if is_key_pos else 0.045)
+    if any(k in st for k in ("doubt", "question", "gtd")):
+        return "doubtful", 0.025
+    return "other", 0.0
+
+
+def parse_espn_summary_injuries_and_lineups(
+    data: dict[str, Any],
+    home_name: str,
+    away_name: str,
+) -> dict[str, Any]:
+    """Parse ESPN match summary JSON for player injuries/suspensions and confirmed starting XI."""
+    if not isinstance(data, dict):
+        return {"available": False}
+
+    home_injuries: list[str] = []
+    away_injuries: list[str] = []
+    h_miss = 0.0
+    a_miss = 0.0
+
+    for blk in data.get("injuries") or []:
+        if not isinstance(blk, dict):
+            continue
+        t_name = str(((blk.get("team") or {}).get("displayName")) or ((blk.get("team") or {}).get("name")) or "")
+        if not t_name:
+            continue
+        matched_side = match_team_in_candidates(t_name, [home_name, away_name], min_ratio=0.55)
+        if not matched_side:
+            continue
+        is_home = matched_side == home_name
+        for inj in blk.get("injuries") or []:
+            if not isinstance(inj, dict):
+                continue
+            ath = inj.get("athlete") or {}
+            p_name = str(ath.get("shortName") or ath.get("displayName") or "").strip()
+            pos = str(((ath.get("position") or {}).get("abbreviation")) or "")
+            status = str(inj.get("status") or ((inj.get("type") or {}).get("description")) or "")
+            bucket, w = _classify_injury_weight(status, pos)
+            if bucket == "other" or not p_name:
+                continue
+            tag = f"{p_name}({pos or '?'}/{'缺' if bucket == 'out' else '疑'})"
+            if is_home:
+                home_injuries.append(tag)
+                h_miss += w
+            else:
+                away_injuries.append(tag)
+                a_miss += w
+
+    home_formation = ""
+    away_formation = ""
+    h_starters = 0
+    a_starters = 0
+    for ros in data.get("rosters") or []:
+        if not isinstance(ros, dict):
+            continue
+        t_name = str(((ros.get("team") or {}).get("displayName")) or ((ros.get("team") or {}).get("name")) or "")
+        home_away = str(ros.get("homeAway") or "").lower()
+        is_home = (home_away == "home") or (bool(t_name) and match_team_in_candidates(t_name, [home_name, away_name], min_ratio=0.55) == home_name)
+        formation = str(ros.get("formation") or "").strip()
+        starters = sum(1 for p in (ros.get("roster") or []) if isinstance(p, dict) and p.get("starter"))
+        if is_home:
+            home_formation = formation or home_formation
+            h_starters = max(h_starters, starters)
+        else:
+            away_formation = formation or away_formation
+            a_starters = max(a_starters, starters)
+
+    lineups_confirmed = h_starters >= 11 and a_starters >= 11
+    h_miss = round(min(0.30, h_miss), 4)
+    a_miss = round(min(0.30, a_miss), 4)
+
+    notes: list[str] = []
+    if lineups_confirmed:
+        f_txt = f"({home_formation} vs {away_formation})" if (home_formation and away_formation) else ""
+        notes.append(f"双方首发已公布{f_txt}")
+    if home_injuries:
+        notes.append(f"主缺阵({len(home_injuries)}): {','.join(home_injuries[:3])}")
+    if away_injuries:
+        notes.append(f"客缺阵({len(away_injuries)}): {','.join(away_injuries[:3])}")
+
+    return {
+        "available": bool(home_injuries or away_injuries or lineups_confirmed),
+        "lineups_confirmed": lineups_confirmed,
+        "home_injuries": home_injuries,
+        "away_injuries": away_injuries,
+        "home_missing_share": h_miss,
+        "away_missing_share": a_miss,
+        "home_formation": home_formation,
+        "away_formation": away_formation,
+        "summary_note": " | ".join(notes),
+    }
+
+
+def fetch_espn_match_injuries_and_lineups(
+    league_name: str,
+    home_name: str,
+    away_name: str,
+    espn_event_id: str | None = None,
+    cache: ModelingCache | None = None,
+    max_age_seconds: float = 1800.0,
+    timeout: int = 10,
+) -> dict[str, Any]:
+    """Fetch pre-match injuries & confirmed starting lineups from ESPN summary endpoint (cached 30m)."""
+    if not espn_event_id:
+        return {"available": False}
+    info = resolve_league(league_name)
+    slug = (info.espn_slug if info and info.espn_slug else None) or "all"
+    store = cache or ModelingCache()
+    cache_key = f"espn_summary:{espn_event_id}"
+    cached = store.get_kv(cache_key, max_age_seconds=max_age_seconds)
+    if isinstance(cached, dict) and "available" in cached:
+        return cached
+
+    url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/summary"
+    try:
+        resp = requests.get(url, params={"event": str(espn_event_id)}, headers=HEADERS_API, timeout=timeout)
+        if resp.status_code != 200:
+            return {"available": False}
+        parsed = parse_espn_summary_injuries_and_lineups(resp.json(), home_name, away_name)
+        store.set_kv(cache_key, parsed)
+        return parsed
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return {"available": False}
+
+
 def build_dynamic_context(
     league_name: str,
     home_name: str,
@@ -212,8 +343,10 @@ def build_dynamic_context(
     match_date: datetime | None = None,
     cache: ModelingCache | None = None,
     fetch_standings: bool = True,
+    espn_event_id: str | None = None,
+    fetch_lineups: bool = False,
 ) -> dict[str, Any]:
-    """Aggregate fatigue and motivation context for a single fixture."""
+    """Aggregate fatigue, motivation, and injury/lineup context for a single fixture."""
     dt = match_date or datetime.now(timezone.utc)
     info = resolve_league(league_name)
     store = cache or ModelingCache()
@@ -229,11 +362,27 @@ def build_dynamic_context(
     h_mot = estimate_motivation(standings, home_name)
     a_mot = estimate_motivation(standings, away_name)
 
-    mults = compute_dynamic_goal_multipliers(h_fat, a_fat, h_mot, a_mot)
+    lineup_info = (
+        fetch_espn_match_injuries_and_lineups(
+            league_name, home_name, away_name, espn_event_id=espn_event_id, cache=store
+        )
+        if (fetch_lineups and espn_event_id)
+        else {"available": False, "home_missing_share": 0.0, "away_missing_share": 0.0}
+    )
+
+    mults = compute_dynamic_goal_multipliers(
+        h_fat,
+        a_fat,
+        h_mot,
+        a_mot,
+        home_missing_share=float(lineup_info.get("home_missing_share") or 0.0),
+        away_missing_share=float(lineup_info.get("away_missing_share") or 0.0),
+    )
     return {
         "home_fatigue": h_fat,
         "away_fatigue": a_fat,
         "home_motivation": h_mot,
         "away_motivation": a_mot,
+        "lineup_injury": lineup_info,
         **mults,
     }

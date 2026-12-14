@@ -421,9 +421,18 @@ def build_bfindex_ai_brief(bfi: dict | None) -> dict | None:
         ]
     if bfi.get("big_trades"):
         bt = bfi["big_trades"]
+        def _bt_phase_tag(t: dict) -> str:
+            h = t.get("hours_before_kickoff")
+            if h is None:
+                return ""
+            if h <= 3.0:
+                return "[临场实锤]"
+            if h > 12.0:
+                return "[早盘]"
+            return ""
         brief["必发大额交易"] = [
-            f"{'[新增]' if t.get('is_new') else ''}[{t['market']}]{t['option']} {t['side']} ${t['amount']:,}@{_fmt_price(t['price'])}({t['pct_str']} {t['record_time']})"
-            for t in bt[:5]
+            f"{'[新增]' if t.get('is_new') else ''}{_bt_phase_tag(t)}[{t['market']}]{t['option']} {t['side']} ${t['amount']:,}@{_fmt_price(t['price'])}({t['pct_str']} {t['record_time']})"
+            for t in bt[:6]
         ]
         bt_delta = bfi.get("big_trades_delta") or {}
         if bt_delta.get("delta_summary"):
@@ -468,9 +477,14 @@ def parse_bfindex_big_trades_csv(csv_path: str) -> list[dict]:
             pct, pct_str = _parse_bt_pct(r.get("占总成交") or "")
             rec_raw = str(r.get("纪录时间") or "").replace(",", " ").strip()
             rec_short = rec_raw[-11:] if len(rec_raw) >= 11 else rec_raw
+            ko_ts = _parse_bt_datetime(r.get("开赛时间") or "")
+            rec_ts = _parse_bt_datetime(rec_raw)
+            hrs_before = round((ko_ts - rec_ts) / 3600.0, 2) if (ko_ts and rec_ts) else None
             rows.append(
                 {
-                    "kickoff_ts": _parse_bt_datetime(r.get("开赛时间") or ""),
+                    "kickoff_ts": ko_ts,
+                    "record_ts": rec_ts,
+                    "hours_before_kickoff": hrs_before,
                     "league": str(r.get("联赛") or "").strip(),
                     "home": home,
                     "away": away,
@@ -569,15 +583,26 @@ def match_big_trades_for_match(home: str, away: str, all_big_trades: list[dict])
     return matched
 
 
+def _big_trade_time_weight(hours_before_kickoff: float | None) -> float:
+    """时间衰减权重：临场3h内实锤大单 1.5x，中盘(3-12h) 1.0x，早盘(>12h对冲/铺货) 0.5x。"""
+    if hours_before_kickoff is None:
+        return 1.0
+    if hours_before_kickoff <= 3.0:
+        return 1.5
+    if hours_before_kickoff <= 12.0:
+        return 1.0
+    return 0.5
+
+
 def summarize_std_big_trades(trades: list[dict]) -> dict[str, dict[str, int | float | list[float]]]:
     """
-    统计标盘大额交易中 主胜/平局/客胜 的 买/卖/换手(平) 总额、单笔最大占总成交比例(pct)及主力单统计，
+    统计标盘大额交易中 主胜/平局/客胜 的 买/卖/换手(平) 总额、时间加权额、临场3h实锤额、单笔最大占比(pct)及主力单统计，
     遵循必发主力资金定义（单笔占比 >=10% 或连续 >=5%）。
     """
     summary: dict[str, dict[str, int | float | list[float]]] = {
-        "home": {"buy": 0, "sell": 0, "turnover": 0, "max_pct": 0.0, "major_sell": 0, "major_buy": 0, "turnover_prices": []},
-        "draw": {"buy": 0, "sell": 0, "turnover": 0, "max_pct": 0.0, "major_sell": 0, "major_buy": 0, "turnover_prices": []},
-        "away": {"buy": 0, "sell": 0, "turnover": 0, "max_pct": 0.0, "major_sell": 0, "major_buy": 0, "turnover_prices": []},
+        "home": {"buy": 0, "sell": 0, "weighted_buy": 0, "weighted_sell": 0, "late_buy": 0, "late_sell": 0, "turnover": 0, "max_pct": 0.0, "major_sell": 0, "major_buy": 0, "turnover_prices": []},
+        "draw": {"buy": 0, "sell": 0, "weighted_buy": 0, "weighted_sell": 0, "late_buy": 0, "late_sell": 0, "turnover": 0, "max_pct": 0.0, "major_sell": 0, "major_buy": 0, "turnover_prices": []},
+        "away": {"buy": 0, "sell": 0, "weighted_buy": 0, "weighted_sell": 0, "late_buy": 0, "late_sell": 0, "turnover": 0, "max_pct": 0.0, "major_sell": 0, "major_buy": 0, "turnover_prices": []},
     }
     side_counts: dict[tuple[str, str], int] = {}
     for t in trades:
@@ -591,19 +616,29 @@ def summarize_std_big_trades(trades: list[dict]) -> dict[str, dict[str, int | fl
         amt = int(t.get("amount") or 0)
         pct = float(t.get("pct") or 0.0)
         price = t.get("price")
+        hrs = t.get("hours_before_kickoff")
+        w = _big_trade_time_weight(hrs)
+        w_amt = int(round(amt * w))
+        is_late = (hrs is not None and hrs <= 3.0)
         bucket = summary[side_key]
         if pct > float(bucket["max_pct"]):
             bucket["max_pct"] = round(pct, 1)
         if attr == "买":
             bucket["buy"] = int(bucket["buy"]) + amt
+            bucket["weighted_buy"] = int(bucket["weighted_buy"]) + w_amt
+            if is_late:
+                bucket["late_buy"] = int(bucket["late_buy"]) + amt
             side_counts[(side_key, "买")] = side_counts.get((side_key, "买"), 0) + 1
             if pct >= 10.0:
-                bucket["major_buy"] = int(bucket["major_buy"]) + amt
+                bucket["major_buy"] = int(bucket["major_buy"]) + w_amt
         elif attr == "卖":
             bucket["sell"] = int(bucket["sell"]) + amt
+            bucket["weighted_sell"] = int(bucket["weighted_sell"]) + w_amt
+            if is_late:
+                bucket["late_sell"] = int(bucket["late_sell"]) + amt
             side_counts[(side_key, "卖")] = side_counts.get((side_key, "卖"), 0) + 1
             if pct >= 10.0:
-                bucket["major_sell"] = int(bucket["major_sell"]) + amt
+                bucket["major_sell"] = int(bucket["major_sell"]) + w_amt
         elif attr in ("平", "中"):
             bucket["turnover"] = int(bucket["turnover"]) + amt
             if price is not None and float(price) > 1.0:
@@ -620,11 +655,12 @@ def summarize_std_big_trades(trades: list[dict]) -> dict[str, dict[str, int | fl
         attr = t.get("side") or ""
         pct = float(t.get("pct") or 0.0)
         amt = int(t.get("amount") or 0)
+        w_amt = int(round(amt * _big_trade_time_weight(t.get("hours_before_kickoff"))))
         if 5.0 <= pct < 10.0 and side_counts.get((side_key, attr), 0) >= 2:
             if attr == "买":
-                summary[side_key]["major_buy"] = int(summary[side_key]["major_buy"]) + amt
+                summary[side_key]["major_buy"] = int(summary[side_key]["major_buy"]) + w_amt
             elif attr == "卖":
-                summary[side_key]["major_sell"] = int(summary[side_key]["major_sell"]) + amt
+                summary[side_key]["major_sell"] = int(summary[side_key]["major_sell"]) + w_amt
 
     return summary
 

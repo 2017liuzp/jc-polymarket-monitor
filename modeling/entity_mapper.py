@@ -145,6 +145,10 @@ EN_CANONICAL_ALIASES: dict[str, str] = {
     "rennes": "stade rennais",
     "brest": "stade brestois",
     "reims": "stade de reims",
+    "psv eindhoven": "psv",
+    "az alkmaar": "az",
+    "fc utrecht": "utrecht",
+    "fc twente": "twente",
 }
 
 # Extended CN -> EN mappings layered on top of jc_polymarket_monitor.TEAM_NAME_MAP

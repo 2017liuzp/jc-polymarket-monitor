@@ -175,6 +175,7 @@ CSV_FIELDS = [
     "had_h", "had_d", "had_a", "euro_h", "euro_d", "euro_a", "asian",
     "pm_vol", "pm_top_dir", "pm_top_prob", "pm_top_obi",
     "tags", "ai_verdict", "score", "result", "favorite_hit", "upset_hit", "status",
+    "model_h", "model_d", "model_a", "upset_score", "signal_side", "signal_entry_odds",
 ]
 
 JC_URLS = {
@@ -972,6 +973,7 @@ def fetch_espn_scoreboard_events(jc_matches: list) -> list[dict]:
                     continue
                 ht, at = h_c.get("team") or {}, a_c.get("team") or {}
                 rows.append({
+                    "event_id": eid,
                     "home": ht.get("displayName") or ht.get("name") or "",
                     "home_short": ht.get("shortDisplayName") or "",
                     "away": at.get("displayName") or at.get("name") or "",
@@ -984,22 +986,27 @@ def fetch_espn_scoreboard_events(jc_matches: list) -> list[dict]:
     return rows
 
 
-def match_espn_logos(jc: dict, espn_events: list[dict]) -> tuple[str, str]:
+def match_espn_event(jc: dict, espn_events: list[dict]) -> dict:
     h_en, a_en = _get_en_pair(jc)
     if not h_en or not a_en or not espn_events:
-        return "", ""
+        return {"home_logo": "", "away_logo": "", "event_id": ""}
     for ev in espn_events:
         h_ok = _en_team_match(h_en, ev["home"]) or _en_team_match(h_en, ev["home_short"])
         a_ok = _en_team_match(a_en, ev["away"]) or _en_team_match(a_en, ev["away_short"])
         if h_ok and a_ok:
-            return ev["home_logo"], ev["away_logo"]
+            return {"home_logo": ev["home_logo"], "away_logo": ev["away_logo"], "event_id": ev.get("event_id") or ""}
     # 中立场杯赛主客顺序可能与国际源相反，做一次互换兜底
     for ev in espn_events:
         h_ok = _en_team_match(h_en, ev["away"]) or _en_team_match(h_en, ev["away_short"])
         a_ok = _en_team_match(a_en, ev["home"]) or _en_team_match(a_en, ev["home_short"])
         if h_ok and a_ok:
-            return ev["away_logo"], ev["home_logo"]
-    return "", ""
+            return {"home_logo": ev["away_logo"], "away_logo": ev["home_logo"], "event_id": ev.get("event_id") or ""}
+    return {"home_logo": "", "away_logo": "", "event_id": ""}
+
+
+def match_espn_logos(jc: dict, espn_events: list[dict]) -> tuple[str, str]:
+    ev = match_espn_event(jc, espn_events)
+    return ev["home_logo"], ev["away_logo"]
 
 
 def calc_arb_pnl(arb: dict | None) -> list[int] | None:
@@ -1376,8 +1383,34 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
             tk = max(pm["1x2"], key=lambda k: pm["1x2"][k]["prob"])
             pm_top_dir, pm_top_prob, pm_top_obi = tk, str(pm["1x2"][tk]["prob"]), str(pm["1x2"][tk]["obi"])
         had = jc["had"] or ["", "", ""]
-        euro = jc["euro"] or ["", "", ""]
+        euro = jc.get("euro_pin") or jc.get("euro") or ["", "", ""]
         verdict = (ai_map or {}).get(jc["key"]) or old.get("ai_verdict", "")
+
+        quant = it.get("quant") or {}
+        blended = ((quant.get("probs") or {}).get("blended_1x2")) or {}
+        model_h = f"{blended['home']:.4f}" if blended.get("home") else (old.get("model_h") or "")
+        model_d = f"{blended['draw']:.4f}" if blended.get("draw") else (old.get("model_d") or "")
+        model_a = f"{blended['away']:.4f}" if blended.get("away") else (old.get("model_a") or "")
+        u_raw = (quant.get("upset_alert") or {}).get("score")
+        upset_score_val = str(u_raw) if u_raw is not None else (old.get("upset_score") or "")
+
+        # CLV 闭环：仅在首次记录时锁定 signal_side 与 signal_entry_odds，后续仅更新收盘基准 euro_h/d/a
+        sig_side = old.get("signal_side") or ""
+        sig_entry = old.get("signal_entry_odds") or ""
+        if not sig_side or not sig_entry:
+            vb = quant.get("best_value_bet") or {}
+            vb_sel = str(vb.get("selection") or "").strip().lower()
+            pick_key = vb_sel if (vb.get("market") in ("jc", "polymarket") and vb_sel in ("home", "draw", "away")) else None
+            if not pick_key and blended:
+                pick_key = max(("home", "draw", "away"), key=lambda k: float(blended.get(k) or 0.0))
+            if pick_key:
+                idx_m = {"home": 0, "draw": 1, "away": 2}[pick_key]
+                cn_m = {"home": "主胜", "draw": "平局", "away": "客胜"}[pick_key]
+                ref_odds = jc.get("euro_pin") or jc.get("euro") or jc.get("had")
+                if ref_odds and len(ref_odds) >= 3 and ref_odds[idx_m] and float(ref_odds[idx_m]) > 1.0:
+                    sig_side = cn_m
+                    sig_entry = f"{float(ref_odds[idx_m]):.3f}"
+
         row_map[rk] = {
             "biz_date": biz_date, "match_num": jc["match_num"], "league": jc["league"],
             "home": jc["home"], "away": jc["away"], "kickoff": jc["kickoff_str"],
@@ -1391,6 +1424,8 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
             "score": old.get("score", ""), "result": old.get("result", ""),
             "favorite_hit": old.get("favorite_hit", ""), "upset_hit": old.get("upset_hit", ""),
             "status": "pending",
+            "model_h": model_h, "model_d": model_d, "model_a": model_a,
+            "upset_score": upset_score_val, "signal_side": sig_side, "signal_entry_odds": sig_entry,
         }
     with open(RECORDS_FILE, "w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore")
@@ -1443,6 +1478,10 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             if not bookmakers:
                 continue
             h_list, d_list, a_list, pin_euro, bf_back, bf_lay = [], [], [], None, None, None
+            soft_h_list, soft_d_list, soft_a_list = [], [], []
+            soft_bks = {"bet365", "williamhill", "ladbrokes_uk", "unibet_eu", "unibet", "bwin", "coral", "skybet", "betway", "onexbet", "1xbet"}
+            pin_ah_tuple = None
+            soft_ah_by_pt: dict[float, list[float]] = {}
             for bk in bookmakers:
                 if not isinstance(bk, dict):
                     continue
@@ -1467,9 +1506,31 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
                             pin_euro = [round(outs[home_name], 2), round(outs["Draw"], 2), round(outs[away_name], 2)]
                         elif bk_key == "betfair_ex_eu":
                             bf_back = [round(outs[home_name], 2), round(outs["Draw"], 2), round(outs[away_name], 2)]
+                        if bk_key in soft_bks:
+                            soft_h_list.append(outs[home_name]); soft_d_list.append(outs["Draw"]); soft_a_list.append(outs[away_name])
                     elif mk_key == "h2h_lay" and bk_key == "betfair_ex_eu" and home_name in outs and away_name in outs and "Draw" in outs:
                         bf_lay = [round(outs[home_name], 2), round(outs["Draw"], 2), round(outs[away_name], 2)]
+                    elif mk_key == "spreads":
+                        mk_outs = [o for o in (mk.get("outcomes") or []) if isinstance(o, dict)]
+                        if len(mk_outs) >= 2:
+                            oh = next((o for o in mk_outs if o.get("name") == home_name), mk_outs[0])
+                            try:
+                                raw_pt = oh.get("point")
+                                s_pt = round(float(raw_pt) if raw_pt is not None else 0.0, 2)
+                                s_hp = float(oh.get("price"))
+                                if s_hp > 1.0:
+                                    if bk_key == "pinnacle" and pin_ah_tuple is None:
+                                        pin_ah_tuple = (s_pt, s_hp)
+                                    elif bk_key in soft_bks:
+                                        soft_ah_by_pt.setdefault(s_pt, []).append(s_hp)
+                            except (ValueError, TypeError):
+                                pass
             euro_avg = [round(sum(h_list) / len(h_list), 2), round(sum(d_list) / len(d_list), 2), round(sum(a_list) / len(a_list), 2)] if h_list else None
+            euro_soft = [round(sum(soft_h_list) / len(soft_h_list), 2), round(sum(soft_d_list) / len(soft_d_list), 2), round(sum(soft_a_list) / len(soft_a_list), 2)] if soft_h_list else None
+            ah_water_split = None
+            if pin_ah_tuple and pin_ah_tuple[0] in soft_ah_by_pt and soft_ah_by_pt[pin_ah_tuple[0]]:
+                soft_ah_avg = sum(soft_ah_by_pt[pin_ah_tuple[0]]) / len(soft_ah_by_pt[pin_ah_tuple[0]])
+                ah_water_split = round(pin_ah_tuple[1] - soft_ah_avg, 3)
             kelly_var = calc_kelly_variance(h_list, d_list, a_list)
             preferred_bks = ["pinnacle", "betfair_ex_eu", "1xbet", "unibet_eu", "marathonbet"]
             bk_sorted = sorted(
@@ -1507,7 +1568,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
                     commence_ts = datetime.fromisoformat(ct_raw.replace("Z", "+00:00")).timestamp()
                 except ValueError:
                     commence_ts = None
-            ev_list.append({"home": home_name, "away": away_name, "sport_key": sk, "commence_ts": commence_ts, "euro": euro_avg, "euro_pin": pin_euro, "kelly_var": kelly_var, "bf_back": bf_back, "bf_lay": bf_lay, "asian": asian_info})
+            ev_list.append({"home": home_name, "away": away_name, "sport_key": sk, "commence_ts": commence_ts, "euro": euro_avg, "euro_pin": pin_euro, "euro_soft": euro_soft, "ah_water_split": ah_water_split, "kelly_var": kelly_var, "bf_back": bf_back, "bf_lay": bf_lay, "asian": asian_info})
         league_cache[sk] = {"ts": now_ts, "events": ev_list}
         fetched_now.append(sk)
     all_events = [ev for v in league_cache.values() for ev in v.get("events", [])]
@@ -2436,7 +2497,8 @@ def _build_match_brief(it: dict) -> dict:
         "jc_official_hhad_dist_pnl": jc.get("jc_official_hhad"),
         "jc_jqs_top5_probs": jc.get("jc_jqs_probs") or None,
         "jc_bf_top5_probs": jc.get("jc_bf_probs") or None,
-        "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"], "kelly_variance": jc["kelly_var"],
+        "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"], "euro_soft": jc.get("euro_soft"), "ah_water_split": jc.get("ah_water_split"), "kelly_variance": jc["kelly_var"],
+        "odds_trajectory": (jc.get("odds_trajectory") or None) if len(jc.get("odds_trajectory") or []) >= 2 else None,
         "pinnacle_price_discovery": jc.get("pin_factor") or None,
         "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": bf_arb_brief, "betfair_500_volume": bf500_brief,
         "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
@@ -2466,7 +2528,8 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
         "- 方向一致约束：竞彩胜平负倾向与让球/亚盘方向必须逻辑自洽，严禁左右互搏（如一边写“主/平”、一边推“客受让”，或一边写“平/客”、一边推“主+0.5”）。\n"
         "【BFindex 深度数据与大额交易判读规则】\n"
         "- 若 bfindex_vip 存在，优先结合其“标盘成交占比/必发指数/庄家盈亏/凯利/买卖挂牌墙”与“必发核心亚盘”交叉验证：若标盘热门成交极高且庄家大幅负盈亏，但核心亚盘大资金反而流向受让方，这是典型冷门预警。\n"
-        "- 若 bfindex_vip 含「必发大额交易」，必须重点引用其大单方向、金额与单笔占总成交比例(>=10%或连续>=5%为真主力)：注意卖方大单防御/压盘仅否定该方向胜出，究竟防平还是防负必须看另外两个方向谁有买单突破或亚盘承接；若主客双方同时出现主力买单，视为强烈双向进球(BTTS)/大球信号。\n"
+        "- 若 bfindex_vip 含「必发大额交易」，必须重点引用其大单方向、金额与单笔占总成交比例(>=10%或连续>=5%为真主力)，并优先采信标有 `[临场实锤]`(距开赛<=3h) 的大单、降权 `[早盘]` 对冲单：注意卖方大单防御/压盘仅否定该方向胜出，究竟防平还是防负必须看另外两个方向谁有买单突破或亚盘承接；若主客双方同时出现主力买单，视为强烈双向进球(BTTS)/大球信号。\n"
+        "- 若存在 `伤停与首发`、`尖庄领动 / 散户庄偏热` 或 `odds_trajectory`（分时变盘轨迹），必须核验“谁先动、谁硬扛”以及核心伤停/轮换是否解释了异常退盘（有核心缺阵优先顺盘口走，全主力齐整却见散户庄单边压低但平博未跟则防诱盘）。\n"
         "- 必发累计成交额本质是买卖双边撮合总量，严禁把高成交占比直接写成“净资金单边流入”；成交放大价格不动或出现属性「平」大单属换手形态（平局换手防有进球平局；上盘1.45~1.65低位换手防一球小胜难穿盘；上盘<=1.35超低位换手慎追深穿；下盘>=3.40高位换手否定下盘爆大冷但防下盘进球/平局）；若量化底模提示必发低流动性/价差过宽，须主动降低必发信号权重。\n"
         "【赛前量化底模与三市场联合判读规则（AH × O/U × 1X2）】\n"
         "- 若 quant_prematch_model 存在，须将其 Dixon-Coles 融合概率、预期进球与市场信号交叉印证；若出现正价值信号（EV>=+5%）或冷门预警（>=30分），须在【筹码与资金博弈】与【实战策略与比分】中明确引用，并与平博/BF大单共振方向优先采信。\n"
@@ -2552,6 +2615,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
                 "had": b.get("had"),
                 "asian_spread": b.get("asian_spread"),
                 "pinnacle_price_discovery": b.get("pinnacle_price_discovery"),
+                "odds_trajectory": b.get("odds_trajectory"),
                 "bfindex_vip": b.get("bfindex_vip"),
                 "pm_1x2": b.get("pm_1x2"),
                 "signal_tags": b.get("signal_tags"),
@@ -2569,7 +2633,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             "1. 【资金冲突排雷】是否盲信静态底模高EV而无视 `资金反向冲突预警` / `必发重度卖压` / `扣佣倒挂真热`？\n"
             "2. 【逢热必反排雷】是否仅凭竞彩正常抽水(EV -12%~-17%)或强队常态PM负OBI就把稳健正路强队误判为防冷？\n"
             "3. 【方向自洽审计】竞彩1X2与让球/亚盘方向是否左右互搏（如写主/平却推客受让）？有矛盾必须强制统一！\n"
-            "4. 【中盘与换手审计】1.60~2.10中盘热门过热、欧赔强势但亚盘开软、或上盘低位换手(防小胜难穿盘)是否遗漏？\n"
+            "4. 【中盘、伤停与领头庄审计】1.60~2.10中盘热门过热、核心伤停/轮换、尖庄领动/散户庄偏热、或上盘低位换手(防小胜难穿盘)是否遗漏？\n"
             "5. 【策略组合审计】若 draft_strategies 存在，检查稳胆/二串是否混入证据C/D级、冷门分>=30或被你改判降星的场次，若有则修正。\n"
             "严格返回纯 JSON 对象（不要 markdown 代码块）：\n"
             "{\n"
@@ -2760,9 +2824,11 @@ def main():
         ev_o = match_odds_api_event(jc, odds_events)
         if ev_o:
             jc["en_home"], jc["en_away"] = ev_o.get("home") or "", ev_o.get("away") or ""
-        jc["home_logo"], jc["away_logo"] = match_espn_logos(jc, espn_events)
+        espn_ev = match_espn_event(jc, espn_events)
+        jc["home_logo"], jc["away_logo"], jc["espn_event_id"] = espn_ev["home_logo"], espn_ev["away_logo"], espn_ev["event_id"]
         jc["league_logo"] = get_league_logo_url(jc.get("league", ""))
         jc["euro"], jc["euro_pin"], jc["kelly_var"] = ev_o.get("euro"), ev_o.get("euro_pin"), ev_o.get("kelly_var")
+        jc["euro_soft"], jc["ah_water_split"] = ev_o.get("euro_soft"), ev_o.get("ah_water_split")
         jc["bf_back"], jc["bf_lay"], jc["asian"] = ev_o.get("bf_back"), ev_o.get("bf_lay"), ev_o.get("asian", "")
         jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
 
@@ -2867,7 +2933,24 @@ def main():
             "quant_html": build_quant_html(quant_data),
             "cross_data": cross_data, "anomalies": anomalies, "signal_tags": signal_tags, "bf_top": bf_top,
         })
-        new_matches_snap[key] = {"init": init_d, "prev": cur_state, "init_time": init_time, "history": hist_pts, "ai_history": ai_history}
+        odds_traj = list(prev_entry.get("odds_trajectory") or [])
+        hrs_v = jc.get("hours_left")
+        t_bucket = "<2h" if (hrs_v is not None and hrs_v <= 2.0) else ("2-6h" if (hrs_v is not None and hrs_v <= 6.0) else ("6-24h" if (hrs_v is not None and hrs_v <= 24.0) else ">24h"))
+        traj_node = {
+            "t": now_hm,
+            "bucket": t_bucket,
+            "hrs": hrs_v,
+            "pin": jc.get("euro_pin"),
+            "soft": jc.get("euro_soft") or jc.get("euro"),
+            "asian": jc.get("asian") or None,
+        }
+        if traj_node["pin"] or traj_node["soft"]:
+            if not odds_traj or odds_traj[-1].get("bucket") != t_bucket or odds_traj[-1].get("pin") != traj_node["pin"] or odds_traj[-1].get("asian") != traj_node["asian"]:
+                odds_traj.append(traj_node)
+                odds_traj = odds_traj[-8:]
+        jc["odds_trajectory"] = odds_traj
+
+        new_matches_snap[key] = {"init": init_d, "prev": cur_state, "init_time": init_time, "history": hist_pts, "ai_history": ai_history, "odds_trajectory": odds_traj}
 
     if missing_teams:
         print(f"[队名缺失] 未收录到 TEAM_NAME_MAP: {sorted(missing_teams)}")
