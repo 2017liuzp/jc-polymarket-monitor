@@ -553,26 +553,38 @@ def calc_analytics(all_settled: list[dict]) -> tuple[dict, dict, dict, dict]:
 
 # ================= 5. Gemini 深度复盘诊断 =================
 def discover_best_gemini_models() -> list[str]:
+    fallback = ["gemini-2.5-pro", "gemini-2.5-flash"]
     try:
         resp = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=(6, 12))
         if resp.status_code != 200:
-            return ["gemini-2.5-flash", "gemini-2.5-pro"]
+            return fallback
         payload = resp.json()
         raw_models = (payload.get("models") or []) if isinstance(payload, dict) else []
-        models = []
+        pros, flashes = [], []
         for m in raw_models:
             if not isinstance(m, dict):
                 continue
             name = (m.get("name") or "").replace("models/", "")
             nl = name.lower()
-            if nl.startswith("gemini-") and "generateContent" in (m.get("supportedGenerationMethods") or []):
-                if not any(x in nl for x in ["tts", "image", "audio", "vision", "embedding", "lyria", "robotics", "thinking"]):
-                    if "flash" in nl or "pro" in nl:
-                        models.append(name)
-        models.sort(key=lambda n: (1 if ("preview" in n or "exp" in n) else 0, 0 if "flash" in n else 1, n))
-        return models[:4] or ["gemini-2.5-flash", "gemini-2.5-pro"]
+            if not nl.startswith("gemini-") or "generateContent" not in (m.get("supportedGenerationMethods") or []):
+                continue
+            if any(x in nl for x in ["tts", "image", "audio", "vision", "embedding", "lyria", "robotics", "thinking"]):
+                continue
+            if "pro" in nl:
+                pros.append(name)
+            elif "flash" in nl:
+                flashes.append(name)
+
+        def sort_ver(name: str):
+            nl = name.lower()
+            ver_m = re.search(r"(\d+\.\d+)", nl)
+            return (-float(ver_m.group(1)) if ver_m else 0.0, 1 if ("preview" in nl or "exp" in nl) else 0, 1 if "lite" in nl else 0, name)
+
+        pros.sort(key=sort_ver)
+        flashes.sort(key=sort_ver)
+        return (pros[:4] + flashes[:4]) or fallback
     except Exception:
-        return ["gemini-2.5-flash", "gemini-2.5-pro"]
+        return fallback
 
 
 def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], overall: dict, tag_stats: dict, odds_stats: dict) -> tuple[str, str]:
@@ -627,18 +639,43 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
 
     for model_name in discover_best_gemini_models():
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
+        nl = model_name.lower()
+        is_pro = "pro" in nl
+        ver_m = re.search(r"(\d+\.\d+)", nl)
+        ver_num = float(ver_m.group(1)) if ver_m else 0.0
+        use_thinking = (ver_num >= 2.5) and ("lite" not in nl)
+        gen_cfg: dict = {"temperature": 0.15}
+        if use_thinking:
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": 12288 if is_pro else 6144}
         try:
-            resp = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=(10, 45))
+            resp = requests.post(
+                url,
+                json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen_cfg},
+                timeout=(10, 150 if is_pro else 90),
+            )
+            if resp.status_code == 400 and use_thinking:
+                resp = requests.post(
+                    url,
+                    json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.15}},
+                    timeout=(10, 90),
+                )
             if resp.status_code == 200:
                 payload = resp.json()
                 cands = (payload.get("candidates") or []) if isinstance(payload, dict) else []
                 parts = ((cands[0].get("content") or {}).get("parts") or []) if cands and isinstance(cands[0], dict) else []
-                raw_txt = (parts[0].get("text") or "").strip() if parts and isinstance(parts[0], dict) else ""
+                raw_txt = ""
+                for pt in reversed(parts):
+                    if isinstance(pt, dict) and not pt.get("thought") and pt.get("text"):
+                        raw_txt = str(pt["text"]).strip()
+                        break
+                if not raw_txt and parts and isinstance(parts[0], dict):
+                    raw_txt = (parts[0].get("text") or "").strip()
                 if not raw_txt:
                     continue
                 text = raw_txt.replace("\n", "<br/>")
                 text = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", text)
-                return text, f"{model_name} 深度复盘"
+                mode_tag = f"{model_name}(满血深度思考) 深度复盘" if use_thinking else f"{model_name} 深度复盘"
+                return text, mode_tag
         except Exception as e:
             print(f"[Gemini复盘] {model_name} 异常: {type(e).__name__}: {e}")
             continue

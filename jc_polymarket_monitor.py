@@ -2203,11 +2203,11 @@ def discover_best_gemini_models() -> list[str]:
         def sort_ver(name: str):
             nl = name.lower()
             ver_m = re.search(r"(\d+\.\d+)", nl)
-            # 版本号降序优先（让新版旗舰 Pro 如 3.x-pro-preview 排在旧版 2.5-pro 前面），同版本正式版优先于 preview
+            # 版本号降序优先（让最新旗舰 Pro 如 4.x/3.x-pro 排在最前），同版本正式版优先于 preview，非 lite 优先于 lite
             return (-float(ver_m.group(1)) if ver_m else 0.0, 1 if ("preview" in nl or "exp" in nl) else 0, 1 if "lite" in nl else 0, name)
 
         pros.sort(key=sort_ver); flashes.sort(key=sort_ver)
-        ordered = (pros[:3] + flashes[:4]) or fallback
+        ordered = (pros[:4] + flashes[:4]) or fallback
         if GEMINI_PREFERRED_MODEL:
             ordered = [GEMINI_PREFERRED_MODEL] + [x for x in ordered if x != GEMINI_PREFERRED_MODEL]
         return ordered
@@ -2263,27 +2263,44 @@ def _parse_ai_json_dict(raw_txt: str) -> dict | None:
 
 def _call_gemini_json(prompt: str, models: list[str], deadline: float) -> tuple[dict | None, str, str]:
     last_err = ""
+    sys_inst = (
+        "你是顶级足球量化交易与盘口微观结构研究总监。"
+        "在输出每场最终结论前，必须在内部深度思考中严格完成五步推演："
+        "1) 平博/欧赔去水真概率与亚盘盘口水位基准校验；"
+        "2) 必发挂牌失衡(LOB)、大单占比(>=10%)、扣佣倒挂与换手形态核验；"
+        "3) Polymarket 胜率与平博价差及 OBI 交叉确认（剔除强队常态负OBI噪点）；"
+        "4) 静态底模与真金白银资金冲突排雷（发生冲突时优先采信资金与盘口）；"
+        "5) 自检竞彩胜平负与亚盘/让球方向完全一致，杜绝左右互搏与逢热必反。"
+    )
     for model_name in models:
         if time.monotonic() >= deadline:
             last_err = last_err or "总耗时超限"
             break
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
-        is_pro = "pro" in model_name.lower()
-        read_timeout = 150 if is_pro else 120
-        use_thinking = ("2.5" in model_name or "3." in model_name) and ("lite" not in model_name.lower())
+        nl = model_name.lower()
+        is_pro = "pro" in nl
+        read_timeout = 240 if is_pro else 180
+        ver_m = re.search(r"(\d+\.\d+)", nl)
+        ver_num = float(ver_m.group(1)) if ver_m else 0.0
+        use_thinking = (ver_num >= 2.5) and ("lite" not in nl)
+        thinking_budget = 16384 if is_pro else 8192
         for attempt in range(2):
             if time.monotonic() >= deadline:
                 break
-            gen_cfg = {
+            gen_cfg: dict = {
                 "responseMimeType": "application/json",
-                "temperature": 0.25,
+                "temperature": 0.15,
             }
             if use_thinking:
-                gen_cfg["thinkingConfig"] = {"thinkingBudget": 4096 if is_pro else 2048}
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": thinking_budget}
             try:
                 resp = requests.post(
                     url,
-                    json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen_cfg},
+                    json={
+                        "systemInstruction": {"parts": [{"text": sys_inst}]},
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": gen_cfg,
+                    },
                     timeout=(10, read_timeout),
                 )
                 if resp.status_code == 200:
@@ -2304,14 +2321,17 @@ def _call_gemini_json(prompt: str, models: list[str], deadline: float) -> tuple[
                         break
                     parsed = _parse_ai_json_dict(raw_txt)
                     if isinstance(parsed, dict):
-                        mode_tag = f"{model_name}(深度思考) 智能体研判" if use_thinking else f"{model_name} 智能体深度研判"
+                        mode_tag = f"{model_name}(满血深度思考) 智能体研判" if use_thinking else f"{model_name} 智能体深度研判"
                         return parsed, mode_tag, ""
                     last_err = f"{model_name} 返回非dict JSON"
                     print(f"[Gemini] 跳过: {last_err} | 片段={raw_txt[:120]!r}")
                     break
                 if resp.status_code == 400 and use_thinking:
-                    # 若个别模型不支持 thinkingConfig，自动降级去掉该参数立即重试
-                    use_thinking = False
+                    # 若个别模型不支持高 thinkingBudget 或 thinkingConfig，先降档到 4096 再降级关闭
+                    if thinking_budget > 4096:
+                        thinking_budget = 4096
+                    else:
+                        use_thinking = False
                     continue
                 last_err = f"{model_name} HTTP {resp.status_code}"
                 print(f"[Gemini] 跳过: {last_err}")
@@ -2486,7 +2506,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
     models = discover_best_gemini_models() if GEMINI_API_KEY else []
     if models:
         print(f"[Gemini] 候选模型顺序: {models}")
-    deadline = time.monotonic() + 420.0
+    deadline = time.monotonic() + 540.0
 
     # 场次 <= 7 时单次深度推理完成；场次 > 7 时自动按 6 场拆批精析，避免单次上下文过载导致 Pro 超时降级
     if len(brief_list) <= 7:
