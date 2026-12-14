@@ -1,6 +1,11 @@
 name: Manual JC & Polymarket Monitor
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "bfindex_data/*.csv"
   workflow_dispatch:
 
 concurrency:
