@@ -8,6 +8,8 @@ import time
 import unicodedata
 from datetime import datetime, timezone, timedelta
 from email.header import Header
+from email.mime.image import MIMEImage
+from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr
 from urllib.parse import quote
@@ -3326,7 +3328,17 @@ def main():
     </body></html>"""
 
     subject = f"【绿茵风向标】{target_wk}赛事信号 ({now_bj.strftime('%m-%d %H:%M')} | 异动{anomaly_cnt}/{len(items)}场)"
-    msg = MIMEText(html, "html", "utf-8")
+    email_html, inline_imgs = _embed_email_logos_as_cid(html)
+    if inline_imgs:
+        msg = MIMEMultipart("related")
+        msg.attach(MIMEText(email_html, "html", "utf-8"))
+        for cid, img_bytes, subtype in inline_imgs:
+            img_part = MIMEImage(img_bytes, _subtype=subtype)
+            img_part.add_header("Content-ID", f"<{cid}>")
+            img_part.add_header("Content-Disposition", "inline", filename=f"{cid.split('@')[0]}.{subtype}")
+            msg.attach(img_part)
+    else:
+        msg = MIMEText(email_html, "html", "utf-8")
     msg["From"] = formataddr((str(Header("绿茵风向标", "utf-8")), SENDER_EMAIL))
     msg["To"], msg["Subject"] = RECEIVER_EMAIL, Header(subject, "utf-8")
     last_smtp_err = None
@@ -3344,6 +3356,54 @@ def main():
     if last_smtp_err is not None:
         raise last_smtp_err
     print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 选号盈亏 {jc_off_cnt} 场 | 捷报 {ns_matched_cnt} 场 | 必发(Arb {arb_matched_cnt}/500 {bf500_cnt}) | PM {matched_cnt} 场 | {ai_mode}")
+
+
+def _embed_email_logos_as_cid(html: str) -> tuple[str, list[tuple[str, bytes, str]]]:
+    """将邮件内 ESPN 外链队标/联赛标下载为 64x64 小图并转为 MIME CID 内嵌附件，彻底解决国内邮箱裂图。"""
+    urls = list(dict.fromkeys(re.findall(r"src=['\"](https://a\.espncdn\.com/[^'\"]+)['\"]", html)))
+    if not urls:
+        return html, []
+
+    inline_imgs: list[tuple[str, bytes, str]] = []
+    sess = requests.Session()
+    sess.headers.update({"User-Agent": "Mozilla/5.0"})
+    out_html = html
+
+    for idx, url in enumerate(urls):
+        img_bytes = None
+        subtype = "png"
+        # 优先通过 ESPN combiner 拉取 64x64 轻量化小图（~2-3KB），失败再回退原图
+        fetch_cands = []
+        m_path = re.match(r"https://a\.espncdn\.com(/i/.+)", url)
+        if m_path:
+            fetch_cands.append(f"https://a.espncdn.com/combiner/i?img={m_path.group(1)}&w=64&h=64")
+        fetch_cands.append(url)
+
+        for f_url in fetch_cands:
+            try:
+                r = sess.get(f_url, timeout=(3, 6))
+                ctype = (r.headers.get("Content-Type") or "").lower()
+                if r.status_code == 200 and r.content and len(r.content) <= 120_000 and ("image/" in ctype or r.content[:4] == b"\x89PNG"):
+                    img_bytes = r.content
+                    if "jpeg" in ctype or "jpg" in ctype:
+                        subtype = "jpeg"
+                    elif "webp" in ctype:
+                        subtype = "webp"
+                    else:
+                        subtype = "png"
+                    break
+            except Exception:
+                continue
+
+        if img_bytes:
+            cid = f"logo_{idx}@jcmon"
+            out_html = out_html.replace(f"src='{url}'", f"src='cid:{cid}'").replace(f'src="{url}"', f'src="cid:{cid}"')
+            inline_imgs.append((cid, img_bytes, subtype))
+        else:
+            # 下载失败时移除该 img 标签，避免邮箱显示难看的裂图框
+            out_html = re.sub(rf"<img\b[^>]*src=['\"]{re.escape(url)}['\"][^>]*>", "", out_html)
+
+    return out_html, inline_imgs
 
 
 if __name__ == "__main__":
