@@ -2261,17 +2261,23 @@ def _parse_ai_json_dict(raw_txt: str) -> dict | None:
     return None
 
 
-def _call_gemini_json(prompt: str, models: list[str], deadline: float) -> tuple[dict | None, str, str]:
+def _call_gemini_json(
+    prompt: str,
+    models: list[str],
+    deadline: float,
+    sys_inst: str | None = None,
+) -> tuple[dict | None, str, str]:
     last_err = ""
-    sys_inst = (
-        "你是顶级足球量化交易与盘口微观结构研究总监。"
-        "在输出每场最终结论前，必须在内部深度思考中严格完成五步推演："
-        "1) 平博/欧赔去水真概率与亚盘盘口水位基准校验；"
-        "2) 必发挂牌失衡(LOB)、大单占比(>=10%)、扣佣倒挂与换手形态核验；"
-        "3) Polymarket 胜率与平博价差及 OBI 交叉确认（剔除强队常态负OBI噪点）；"
-        "4) 静态底模与真金白银资金冲突排雷（发生冲突时优先采信资金与盘口）；"
-        "5) 自检竞彩胜平负与亚盘/让球方向完全一致，杜绝左右互搏与逢热必反。"
-    )
+    if sys_inst is None:
+        sys_inst = (
+            "你是顶级足球量化交易与盘口微观结构研究总监。"
+            "在输出每场最终结论前，必须在内部深度思考中严格完成五步推演："
+            "1) 平博/欧赔去水真概率与亚盘盘口水位基准校验；"
+            "2) 必发挂牌失衡(LOB)、大单占比(>=10%)、扣佣倒挂与换手形态核验；"
+            "3) Polymarket 胜率与平博价差及 OBI 交叉确认（剔除强队常态负OBI噪点）；"
+            "4) 静态底模与真金白银资金冲突排雷（发生冲突时优先采信资金与盘口）；"
+            "5) 自检竞彩胜平负与亚盘/让球方向完全一致，杜绝左右互搏与逢热必反。"
+        )
     for model_name in models:
         if time.monotonic() >= deadline:
             last_err = last_err or "总耗时超限"
@@ -2498,10 +2504,102 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             "严格返回纯 JSON 对象 {\"_strategies\": {...}, \"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
         )
 
-    def _run_llm(prompt_txt: str, models: list[str], deadline: float) -> tuple[dict | None, str, str]:
+    def _run_llm(
+        prompt_txt: str,
+        models: list[str],
+        deadline: float,
+        sys_inst: str | None = None,
+    ) -> tuple[dict | None, str, str]:
         if GEMINI_API_KEY:
-            return _call_gemini_json(prompt_txt, models, deadline)
+            return _call_gemini_json(prompt_txt, models, deadline, sys_inst=sys_inst)
         return None, "", "未配置 GEMINI_API_KEY"
+
+    def _run_red_team_critic(
+        draft_map: dict,
+        cand_models: list[str],
+        critic_deadline: float,
+    ) -> tuple[dict, str]:
+        """第二阶段·红队风控官 Critic Agent：对临场重点场次与策略组合进行对抗质询与硬伤改判。"""
+        if not draft_map or time.monotonic() >= critic_deadline:
+            return draft_map, ""
+
+        brief_by_key = {b["key"]: b for b in brief_list}
+        target_keys: list[str] = []
+        # 优先审校已进入临场成熟窗的场次；若全为早盘，则审校前6场有深度数据的场次
+        if eligible_nums:
+            for it in items:
+                jc_i = it["jc"]
+                if jc_i.get("match_num") in eligible_nums and jc_i["key"] in draft_map:
+                    target_keys.append(jc_i["key"])
+        if not target_keys:
+            for b in brief_list:
+                k = b["key"]
+                if k in draft_map and (b.get("bfindex_vip") or b.get("quant_prematch_model") or b.get("signal_tags")):
+                    target_keys.append(k)
+        target_keys = target_keys[:8]
+        if not target_keys:
+            return draft_map, ""
+
+        audit_items = []
+        for k in target_keys:
+            b = brief_by_key.get(k) or {}
+            audit_items.append({
+                "key": k,
+                "match": b.get("match"),
+                "phase": b.get("phase"),
+                "had": b.get("had"),
+                "asian_spread": b.get("asian_spread"),
+                "pinnacle_price_discovery": b.get("pinnacle_price_discovery"),
+                "bfindex_vip": b.get("bfindex_vip"),
+                "pm_1x2": b.get("pm_1x2"),
+                "signal_tags": b.get("signal_tags"),
+                "quant_prematch_model": b.get("quant_prematch_model"),
+                "draft_verdict": draft_map.get(k),
+            })
+
+        critic_sys = (
+            "你是顶级体育对冲基金的【红队风控审校官 Critic Agent】。"
+            "你的唯一职责是对主分析师的初版研判进行严苛对抗质询、挑刺排雷并修正硬伤。"
+            "若某场初版结论无实质逻辑错误则不要改动；只要发现硬伤必须直接输出修正后的完整3行研判。"
+        )
+        critic_prompt = (
+            "请对以下主分析师的初版研判（draft_verdict）及策略组合（draft_strategies）逐场执行 5 项红队硬核审计：\n"
+            "1. 【资金冲突排雷】是否盲信静态底模高EV而无视 `资金反向冲突预警` / `必发重度卖压` / `扣佣倒挂真热`？\n"
+            "2. 【逢热必反排雷】是否仅凭竞彩正常抽水(EV -12%~-17%)或强队常态PM负OBI就把稳健正路强队误判为防冷？\n"
+            "3. 【方向自洽审计】竞彩1X2与让球/亚盘方向是否左右互搏（如写主/平却推客受让）？有矛盾必须强制统一！\n"
+            "4. 【中盘与换手审计】1.60~2.10中盘热门过热、欧赔强势但亚盘开软、或上盘低位换手(防小胜难穿盘)是否遗漏？\n"
+            "5. 【策略组合审计】若 draft_strategies 存在，检查稳胆/二串是否混入证据C/D级、冷门分>=30或被你改判降星的场次，若有则修正。\n"
+            "严格返回纯 JSON 对象（不要 markdown 代码块）：\n"
+            "{\n"
+            "  \"revised_verdicts\": {\"仅放入需要改判的match_key\": \"修正后的完整3行研判（保持【评级与倾向】/【筹码与资金博弈】/【实战策略与比分】格式，140~190字）\"},\n"
+            "  \"revised_strategies\": {} // 仅当策略组合需要修改时填入完整新 _strategies，无需修改则留空对象 {}\n"
+            "}\n"
+            f"待审校数据：{json.dumps({'matches': audit_items, 'draft_strategies': draft_map.get('_strategies')}, ensure_ascii=False)}"
+        )
+        try:
+            res_c, _, err_c = _run_llm(critic_prompt, cand_models, critic_deadline, sys_inst=critic_sys)
+            if not isinstance(res_c, dict):
+                if err_c:
+                    print(f"[红队审校跳过] {err_c}")
+                return draft_map, ""
+            out_map = dict(draft_map)
+            rev_v = res_c.get("revised_verdicts")
+            revised_cnt = 0
+            if isinstance(rev_v, dict):
+                for rk, rv in rev_v.items():
+                    if rk in out_map and isinstance(rv, str) and len(rv.strip()) >= 30 and "【评级与倾向】" in rv:
+                        out_map[rk] = rv.strip()
+                        revised_cnt += 1
+            rev_s = res_c.get("revised_strategies")
+            if isinstance(rev_s, dict) and rev_s:
+                if any(k in rev_s for k in ("稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0", "风险避坑")):
+                    out_map["_strategies"] = rev_s
+            tag = f" + 红队风控改判{revised_cnt}场" if revised_cnt > 0 else " + 红队风控复核通过"
+            print(f"[红队审校完成] 审校 {len(target_keys)} 场，改判 {revised_cnt} 场")
+            return out_map, tag
+        except Exception as e:
+            print(f"[红队审校异常] {type(e).__name__}: {e}")
+            return draft_map, ""
 
     models = discover_best_gemini_models() if GEMINI_API_KEY else []
     if models:
@@ -2513,7 +2611,11 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
         prompt = base_rules + strat_rules + f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
         parsed, mode, last_err = _run_llm(prompt, models, deadline)
         if parsed is not None:
-            return parsed, mode
+            critic_deadline = max(deadline, time.monotonic() + 120.0)
+            hit_m = mode.split("(")[0].split(" ")[0]
+            c_models = ([hit_m] + [x for x in models if x != hit_m]) if hit_m in models else list(models)
+            parsed, critic_tag = _run_red_team_critic(parsed, c_models, critic_deadline)
+            return parsed, f"{mode}{critic_tag}"
         return {}, f"AI 暂不可用({last_err})，已使用结构化规则分析"
 
     merged: dict = {}
@@ -2586,7 +2688,9 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
                 print(f"[策略终审异常] 未识别到 _strategies 键，实际键={list(res_s.keys())[:8]}")
         elif err_s:
             print(f"[策略终审失败] {err_s}")
-    return merged, used_mode or "智能体分批深度研判"
+    critic_deadline = max(deadline, time.monotonic() + 120.0)
+    merged, critic_tag = _run_red_team_critic(merged, cur_models, critic_deadline)
+    return merged, f"{used_mode or '智能体分批深度研判'}{critic_tag}"
 
 
 # ================= 主流程 =================
