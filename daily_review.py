@@ -151,11 +151,27 @@ def extract_pred_and_eval(r: dict) -> dict:
         # 剥离“由XXX转”旧观点前缀，以及“主胜不追/客胜不单博”等否定表述，防止误截胡
         clean_head = re.sub(r"由[^，,；;。转]{1,12}转", "", head)
         clean_head = re.sub(r"(?:主胜|客胜|平局|主|客)不(?:追|单博|重注|重|博)", "", clean_head)
-        # 优先识别双选不败表达（兼容 胜/平、主/平、平/主、平/负、客/平、平/客、队名不败）
-        if any(k in clean_head for k in ("主不败", f"{home}不败", "胜/平", "平/胜", "胜平", "主/平", "平/主")):
-            pred_1x2 = "主不败"
-        elif any(k in clean_head for k in ("客不败", f"{away}不败", "平/负", "负/平", "平负", "客/平", "平/客")):
+        # 优先识别显式主/客双选（先判长词“客胜、平/主胜、平”，避免“客胜、平”被短词“胜、平”误截胡）
+        explicit_away_dc = (
+            "客不败", f"{away}不败",
+            "客胜/平", "平/客胜", "客胜、平", "平、客胜",
+            "客胜/平局", "平局/客胜", "客胜、平局", "平局、客胜",
+            "客/平", "平/客", "客、平", "平、客",
+            "平/负", "负/平", "平负", "平、负", "负、平",
+            "平局/负", "负/平局", "平局、负", "负、平局",
+        )
+        explicit_home_dc = (
+            "主不败", f"{home}不败",
+            "主胜/平", "平/主胜", "主胜、平", "平、主胜",
+            "主胜/平局", "平局/主胜", "主胜、平局", "平局、主胜",
+            "主/平", "平/主", "主、平", "平、主",
+            "胜/平", "平/胜", "胜平", "胜、平", "平、胜",
+            "平局/胜", "胜/平局", "平局、胜", "胜、平局",
+        )
+        if any(k in clean_head for k in explicit_away_dc):
             pred_1x2 = "客不败"
+        elif any(k in clean_head for k in explicit_home_dc):
+            pred_1x2 = "主不败"
         else:
             if any(k in clean_head for k in ("主胜", f"{home}胜", f"{home}赢")):
                 pred_1x2 = "主胜"
@@ -186,25 +202,34 @@ def extract_pred_and_eval(r: dict) -> dict:
     else:
         hit_1x2_html = _badge("-", "#e2e8f0", "#64748b")
 
-    # 2. 让球方向与判定（剥离“防让平/让负”等次要防备词，避免误把主让判成客让）
+    # 2. 让球方向与判定（优先截取“亚指...”子句避免被竞彩让球+1干扰，再剥离“防xxx”次要防备词）
     line = _parse_asian_home_line(r.get("asian") or "")
     hc_side = ""  # "主" 或 "客"
     if head:
         hc_head = re.sub(r"防[^，,；;。]+", "", head)
         home_short = home[:2] if len(home) >= 2 else home
         away_short = away[:2] if len(away) >= 2 else away
-        if any(k in hc_head for k in ("让胜", "主让", f"{home}让", f"{home}受让", f"{home}+", f"{home}-", f"{home}(+", f"{home}(-")):
-            hc_side = "主"
-        elif any(k in hc_head for k in ("让负", "客让", f"{away}让", f"{away}受让", f"{away}+", f"{away}-", f"{away}(+", f"{away}(-")):
-            hc_side = "客"
-        elif home_short and re.search(rf"{re.escape(home_short)}[^\s，,；;。]{{0,4}}(?:受让|平手|[+-]\d|\([+-]?0)", hc_head):
-            hc_side = "主"
-        elif away_short and re.search(rf"{re.escape(away_short)}[^\s，,；;。]{{0,4}}(?:受让|平手|[+-]\d|\([+-]?0)", hc_head):
-            hc_side = "客"
-        elif "上盘" in hc_head and line is not None:
-            hc_side = "主" if line < 0 else ("客" if line > 0 else "")
-        elif "下盘" in hc_head and line is not None:
-            hc_side = "客" if line < 0 else ("主" if line > 0 else "")
+
+        def _match_hc_clause(clause: str) -> str:
+            if any(k in clause for k in ("让胜", "主让", f"{home}让", f"{home}受让", f"{home}+", f"{home}-", f"{home}(+", f"{home}(-")):
+                return "主"
+            if any(k in clause for k in ("让负", "客让", f"{away}让", f"{away}受让", f"{away}+", f"{away}-", f"{away}(+", f"{away}(-")):
+                return "客"
+            if home_short and re.search(rf"{re.escape(home_short)}[^\s，,；;。]{{0,4}}(?:受让|平手|[+-]\d|\([+-]?0)", clause):
+                return "主"
+            if away_short and re.search(rf"{re.escape(away_short)}[^\s，,；;。]{{0,4}}(?:受让|平手|[+-]\d|\([+-]?0)", clause):
+                return "客"
+            if "上盘" in clause and line is not None:
+                return "主" if line < 0 else ("客" if line > 0 else "")
+            if "下盘" in clause and line is not None:
+                return "客" if line < 0 else ("主" if line > 0 else "")
+            return ""
+
+        m_az = re.search(r"亚指([^。；;]+)", hc_head)
+        if m_az:
+            hc_side = _match_hc_clause(m_az.group(1))
+        if not hc_side:
+            hc_side = _match_hc_clause(hc_head)
     if not hc_side and line is not None:
         hc_side = "主" if line < 0 else ("客" if line > 0 else "")
 
