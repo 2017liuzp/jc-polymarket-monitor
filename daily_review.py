@@ -28,6 +28,8 @@ PROXY_500_URL = os.getenv("PROXY_500_URL", "").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
 RECORDS_FILE = "records.csv"
+# V2 精算+红队+P0-P3 新版战绩分界线（不删 V1 历史数据，但主看板/ROI/CLV/AI复盘从该日期起独立记分）
+V2_START_DATE = os.getenv("V2_START_DATE", "2026-12-14").strip()
 
 CSV_FIELDS = [
     "biz_date", "match_num", "league", "home", "away", "kickoff",
@@ -687,8 +689,17 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
 # ================= 6. 生成 HTML 邮件 =================
 def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     now_str = datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M")
-    overall, tag_stats, odds_stats, league_stats = calc_analytics(all_settled)
-    ai_html, ai_mode = fetch_gemini_review(newly_settled, all_settled, overall, tag_stats, odds_stats)
+    v2_settled = [r for r in all_settled if (r.get("biz_date") or "") >= V2_START_DATE] if V2_START_DATE else list(all_settled)
+    v1_count = len(all_settled) - len(v2_settled)
+    eval_settled = v2_settled if v2_settled else all_settled
+    cohort_note = (
+        f"V2新版起算({V2_START_DATE})：<strong>{len(v2_settled)}</strong> 场（V1历史归档 {v1_count} 场已隔离）"
+        if v2_settled
+        else f"V2新版起算({V2_START_DATE})：待首批完赛（当前暂沿用全量 {len(all_settled)} 场）"
+    )
+
+    overall, tag_stats, odds_stats, league_stats = calc_analytics(eval_settled)
+    ai_html, ai_mode = fetch_gemini_review(newly_settled, eval_settled, overall, tag_stats, odds_stats)
 
     fav_rate = (overall["fav"] / overall["total"] * 100) if overall["total"] else 0.0
     upset_rate = (overall["upset"] / overall["total"] * 100) if overall["total"] else 0.0
@@ -825,8 +836,9 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
       <div style="max-width:860px;margin:0 auto;background:#fff;border-radius:10px;padding:18px;border:1px solid #cbd5e1;">
         <div style="background:#0f172a;color:#fff;border-radius:8px;padding:14px 16px;margin-bottom:14px;">
           <div style="font-size:17px;font-weight:700;">📊 绿茵风向标 · 每日量化复盘与诊断</div>
-          <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">
-            复盘时间：{now_str} &nbsp;|&nbsp; 本次新结算：<strong>{len(newly_settled)}</strong> 场 &nbsp;|&nbsp; 累计结算：<strong>{len(all_settled)}</strong> 场 &nbsp;|&nbsp; 引擎：{ai_mode}
+          <div style="font-size:12px;color:#cbd5e1;margin-top:4px;line-height:1.6;">
+            复盘时间：{now_str} &nbsp;|&nbsp; 本次新结算：<strong>{len(newly_settled)}</strong> 场 &nbsp;|&nbsp; 引擎：{ai_mode}<br/>
+            统计口径：{cohort_note}
           </div>
           <table style="width:100%;border-collapse:separate;border-spacing:6px 0;margin-top:10px;">
             <tr>
@@ -841,7 +853,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
           <div style="font-weight:700;color:#92400e;margin-bottom:4px;">🤖 量化复盘诊断</div>
           {ai_html}
         </div>
-        {build_evaluation_html(evaluate_settled_records(all_settled))}
+        {build_evaluation_html(evaluate_settled_records(eval_settled))}
 
         <h3 style="margin:14px 0 6px;color:#1e3a8a;font-size:14px;">{sec1_title}</h3>
         {detail_html}

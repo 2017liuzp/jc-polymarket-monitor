@@ -7,6 +7,12 @@ on:
     paths:
       - "bfindex_data/*.csv"
   workflow_dispatch:
+    inputs:
+      confirm_send:
+        description: "确认手动发送赛前分析邮件（防外部定时API误触发）"
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
   group: jc-polymarket-monitor
@@ -17,6 +23,7 @@ permissions:
 
 jobs:
   run-monitor:
+    if: github.event_name == 'push' || inputs.confirm_send == true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
