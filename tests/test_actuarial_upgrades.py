@@ -320,6 +320,33 @@ class TestActuarialUpgrades(unittest.TestCase):
         self.assertIn("联网伤停/大名单风险", q_html)
         self.assertIn("主队主力中卫停赛", q_html)
 
+    def test_conditional_scoreline_recommendations(self) -> None:
+        from modeling.signal_engine import derive_conditional_scorelines
+
+        # 1. Clean favorite + Over 2.5 (>=60%) + BTTS
+        rs_over = derive_conditional_scorelines(
+            lambda_home=2.15,
+            lambda_away=1.05,
+            blended_1x2={"home": 0.62, "draw": 0.21, "away": 0.17},
+            upset_score=10,
+        )
+        self.assertGreaterEqual(rs_over["over_25_prob"], 0.60)
+        self.assertTrue(rs_over["is_clean_fav"])
+        scores_over = [x["score"] for x in rs_over["picks"]]
+        self.assertTrue(any(s in scores_over for s in ("2:1", "3:1", "3:2")))
+
+        # 2. Under regime + Draw/Upset risk must include draw & underdog coverage
+        rs_upset = derive_conditional_scorelines(
+            lambda_home=1.10,
+            lambda_away=0.95,
+            blended_1x2={"home": 0.40, "draw": 0.31, "away": 0.29},
+            upset_score=42,
+        )
+        self.assertFalse(rs_upset["is_clean_fav"])
+        scores_upset = [x["score"] for x in rs_upset["picks"]]
+        self.assertTrue(any(s in scores_upset for s in ("1:1", "0:0")))
+        self.assertTrue(any(int(s.split(":")[1]) > int(s.split(":")[0]) for s in scores_upset))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

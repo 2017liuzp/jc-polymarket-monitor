@@ -504,6 +504,16 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
             )
 
     row2_html = f"<div style='margin-top:4px;color:#334155;'>{' &nbsp;|&nbsp; '.join(row2_parts)}</div>" if row2_parts else ""
+    rs = (g or {}).get("recommended_scores") or {}
+    rs_picks = rs.get("picks") or []
+    score_html = ""
+    if rs_picks:
+        rs_str = " / ".join(f"<b>{html_lib.escape(str(x['score']))}</b>({float(x['prob'])*100:.1f}%)" for x in rs_picks)
+        rs_reg = html_lib.escape(str(rs.get("regime") or ""))
+        score_html = (
+            "<div style='margin-top:4px;color:#1e293b;font-size:12px;'>"
+            f"<strong>🎯 条件推演比分</strong> <span style='color:#64748b;'>[{rs_reg}]</span>：{rs_str}</div>"
+        )
 
     ev_info = quant.get("evidence") or {}
     ev_grade = str(ev_info.get("grade") or "")
@@ -599,7 +609,7 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
         f"<div style='font-weight:700;color:#0369a1;font-size:13px;margin-bottom:4px;'>📐 赛前量化底模 "
         f"<span style='font-weight:400;color:#64748b;font-size:11.5px;'>[{mode_str}]</span>{u_pill}{ev_pill}</div>"
         f"<div>{row1}</div>"
-        f"{row2_html}{coh_html}{micro_html}{lu_html}{badge_html}{guide_html}{legend_html}</div>"
+        f"{row2_html}{score_html}{coh_html}{micro_html}{lu_html}{badge_html}{guide_html}{legend_html}</div>"
     )
 
 

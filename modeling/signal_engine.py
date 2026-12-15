@@ -22,6 +22,8 @@ from modeling.devig import (
     parse_asian_line_str,
 )
 from modeling.dixon_coles import (
+    build_score_matrix,
+    derive_over_under_from_matrix,
     diagnose_market_coherence,
     fit_dixon_coles_from_history,
     infer_lambdas_from_markets,
@@ -72,6 +74,123 @@ def log_opinion_pool(
         raw[k] = (pf ** w_fund) * (ps ** w_s)
     tot = sum(raw.values()) or 1.0
     return {k: round(v / tot, 6) for k, v in raw.items()}
+
+
+def derive_conditional_scorelines(
+    lambda_home: float,
+    lambda_away: float,
+    blended_1x2: dict[str, float] | None,
+    upset_score: int = 0,
+    btts_prob: float | None = None,
+) -> dict[str, Any]:
+    """
+    Derive top 3-4 exact scorelines conditioned on O/U 2.5 regime, BTTS, Draw risk, and Upset risk.
+    """
+    mat = build_score_matrix(lambda_home, lambda_away, max_goals=7)
+    ou25 = derive_over_under_from_matrix(mat, total_line=2.5)
+    over_25 = float(ou25.get("over_prob") or 0.5)
+    if btts_prob is None:
+        btts_prob = sum(mat[i][j] for i in range(1, 8) for j in range(1, 8))
+
+    probs_1x2 = blended_1x2 or {"home": 1 / 3, "draw": 1 / 3, "away": 1 / 3}
+    h_p = float(probs_1x2.get("home") or 0.33)
+    d_p = float(probs_1x2.get("draw") or 0.33)
+    a_p = float(probs_1x2.get("away") or 0.33)
+    fav_side = "home" if h_p >= a_p else "away"
+    fav_p = max(h_p, a_p)
+    is_clean_fav = (upset_score < 30) and (fav_p >= 0.48)
+
+    tags: list[str] = []
+    if over_25 >= 0.60:
+        tags.append(f"大2.5球({over_25*100:.0f}%)")
+    elif over_25 <= 0.42:
+        tags.append(f"小球({(1.0-over_25)*100:.0f}%)")
+    if btts_prob >= 0.56:
+        tags.append(f"双方进球({btts_prob*100:.0f}%)")
+    elif btts_prob <= 0.44:
+        tags.append(f"零封倾向({(1.0-btts_prob)*100:.0f}%)")
+    if d_p >= 0.28:
+        tags.append(f"防平({d_p*100:.0f}%)")
+    tags.append("热门正路" if is_clean_fav else "防冷/胶着")
+
+    scored: list[tuple[float, float, int, int]] = []
+    for i in range(6):
+        for j in range(6):
+            p = float(mat[i][j])
+            w = 1.0
+            if is_clean_fav:
+                is_fav_win = (i > j) if fav_side == "home" else (j > i)
+                if is_fav_win:
+                    w *= 1.50
+                elif i == j:
+                    w *= 1.05 if d_p >= 0.28 else 0.70
+                else:
+                    w *= 0.38
+            else:
+                is_dog_win = (j > i) if fav_side == "home" else (i > j)
+                if i == j:
+                    w *= 1.30 if d_p >= 0.26 else 1.05
+                elif is_dog_win:
+                    w *= 1.25
+
+            tot = i + j
+            if over_25 >= 0.60:
+                w *= 1.45 if tot >= 3 else 0.60
+            elif over_25 <= 0.42:
+                w *= 1.45 if tot <= 2 else 0.55
+
+            if btts_prob >= 0.56:
+                w *= 1.35 if (i >= 1 and j >= 1) else 0.70
+            elif btts_prob <= 0.44:
+                w *= 1.35 if (i == 0 or j == 0) else 0.75
+
+            scored.append((p * w, p, i, j))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    picks: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for _, p, i, j in scored[:3]:
+        s = f"{i}:{j}"
+        seen.add(s)
+        picks.append({"score": s, "prob": round(p, 4)})
+
+    # 若平局概率 >= 28% 且前3名未覆盖平局，补1个最高概率平局比分
+    if d_p >= 0.28 and not any(x["score"].split(":")[0] == x["score"].split(":")[1] for x in picks):
+        best_draw = max((x for x in scored if x[2] == x[3]), key=lambda x: x[0], default=None)
+        if best_draw:
+            s = f"{best_draw[2]}:{best_draw[3]}"
+            if s not in seen:
+                seen.add(s)
+                picks.append({"score": s, "prob": round(best_draw[1], 4)})
+
+    # 若有冷门风险 (>=30) 且前3名未覆盖客/弱队爆冷比分，补1个最高概率防冷比分
+    if not is_clean_fav and upset_score >= 30:
+        has_dog = any(
+            (int(x["score"].split(":")[1]) > int(x["score"].split(":")[0]))
+            if fav_side == "home"
+            else (int(x["score"].split(":")[0]) > int(x["score"].split(":")[1]))
+            for x in picks
+        )
+        if not has_dog:
+            best_dog = max(
+                (x for x in scored if ((x[3] > x[2]) if fav_side == "home" else (x[2] > x[3]))),
+                key=lambda x: x[0],
+                default=None,
+            )
+            if best_dog:
+                s = f"{best_dog[2]}:{best_dog[3]}"
+                if s not in seen:
+                    seen.add(s)
+                    picks.append({"score": s, "prob": round(best_dog[1], 4)})
+
+    return {
+        "regime": " · ".join(tags),
+        "over_25_prob": round(over_25, 4),
+        "btts_prob": round(float(btts_prob), 4),
+        "draw_prob": round(d_p, 4),
+        "is_clean_fav": is_clean_fav,
+        "picks": picks[:4],
+    }
 
 
 def compute_upset_score(
@@ -474,6 +593,17 @@ def analyze_match(
     )
 
     goals_src = dc_pred or market_implied
+    rec_scores = (
+        derive_conditional_scorelines(
+            lambda_home=float(goals_src["lambda_home"]),
+            lambda_away=float(goals_src["lambda_away"]),
+            blended_1x2=blended_1x2,
+            upset_score=int(upset.get("score") or 0),
+            btts_prob=goals_src.get("btts_prob"),
+        )
+        if goals_src
+        else None
+    )
     return {
         "match": {"league": inp.league, "home": inp.home, "away": inp.away, "tier": tier},
         "model_mode": dc_mode,
@@ -490,6 +620,7 @@ def analyze_match(
                 "btts_prob": goals_src.get("btts_prob"),
                 "over_under": goals_src["over_under"],
                 "asian_handicap": goals_src.get("asian_handicap"),
+                "recommended_scores": rec_scores,
             }
             if goals_src
             else None
@@ -613,6 +744,10 @@ def format_brief_for_ai(result: dict[str, Any]) -> str:
         lines.append(
             f"  预期进球: {g['lambda_home']:.2f} - {g['lambda_away']:.2f} (总{g['expected_total']:.2f} | 大{ou['total_line']}球 {ou['over_prob']*100:.1f}%{btts_str})"
         )
+        rs = g.get("recommended_scores") or {}
+        if rs.get("picks"):
+            p_str = " / ".join(f"{x['score']}({x['prob']*100:.1f}%)" for x in rs["picks"])
+            lines.append(f"  条件推演比分[{rs.get('regime', '')}]: {p_str}")
         if g.get("asian_handicap"):
             ah = g["asian_handicap"]
             fair_str = (
