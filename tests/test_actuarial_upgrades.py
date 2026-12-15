@@ -288,8 +288,26 @@ class TestActuarialUpgrades(unittest.TestCase):
         self.assertIn("[冷-凯利分歧]", tags)
         self.assertIn("[冷-庄家承压]", tags)
 
-        # 2. Offline / empty API key safety for Gemini Search injury fallback
+        # 2. Offline / empty API key safety for Gemini Search injury fallback + bf_arb + quant HTML rendering
         self.assertEqual(fetch_gemini_injury_intel([{"jc": {"key": "k1", "home": "A", "away": "B"}}], api_key=""), 0)
+        arb_jc = {
+            "bf_arb": {
+                "total_vol": 10000,
+                "sides": [
+                    {"pct": 70.0, "vol": 7000, "odd": 1.80},
+                    {"pct": 20.0, "vol": 2000, "odd": 3.50},
+                    {"pct": 10.0, "vol": 1000, "odd": 5.00},
+                ],
+            }
+        }
+        self.assertAlmostEqual(calc_bf_net_loss_ratio(arb_jc) or 0.0, 0.26, places=3)
+        from modeling.monitor_adapter import build_quant_html
+        q_html = build_quant_html(
+            {"probs": {"blended_1x2": {"home": 0.5, "draw": 0.25, "away": 0.25}}, "context": {}},
+            web_injury_note="主队主力中卫停赛",
+        )
+        self.assertIn("联网伤停检索", q_html)
+        self.assertIn("主队主力中卫停赛", q_html)
 
 
 if __name__ == "__main__":

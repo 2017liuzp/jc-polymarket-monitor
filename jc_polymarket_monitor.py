@@ -2588,9 +2588,12 @@ def fetch_gemini_injury_intel(
             if not m:
                 continue
             mk, note = m.group(1).strip(), m.group(2).strip()
-            if mk in key_map and note and "无重大伤停" not in note and "暂无" not in note[:4]:
-                key_map[mk]["web_injury_note"] = note[:120]
-                filled += 1
+            if mk in key_map and note:
+                if "无重大伤停" in note or "暂无" in note[:4]:
+                    key_map[mk]["web_injury_status"] = "未见重大伤停/停赛公告"
+                else:
+                    key_map[mk]["web_injury_note"] = note[:120]
+                    filled += 1
         if filled:
             print(f"[伤停联网兜底] Gemini Search 补充了 {filled}/{len(targets)} 场赛前伤停/轮换情报")
         return filled
@@ -3089,6 +3092,10 @@ def main():
     eligible_items = [x for x in items if x["jc"].get("phase") == "临场"]
     eligible_nums = {x["jc"]["match_num"] for x in eligible_items if x["jc"].get("match_num")}
     ai_map, ai_mode = fetch_gemini_batch_analysis(items, strategy_eligible_nums=eligible_nums)
+    for it_q in items:
+        w_note = it_q["jc"].get("web_injury_note") or it_q["jc"].get("web_injury_status")
+        if w_note and it_q.get("quant"):
+            it_q["quant_html"] = build_quant_html(it_q["quant"], web_injury_note=w_note)
 
     item_by_key = {x["jc"]["key"]: x for x in items}
     for k, v in ai_map.items():

@@ -51,7 +51,7 @@ def calc_bf_net_loss_ratio(jc: dict[str, Any] | None) -> float | None:
         if pnls and min(pnls) < 0:
             return round(abs(min(pnls)) / tot, 4)
 
-    arb = jc.get("arb")
+    arb = jc.get("bf_arb") or jc.get("arb")
     if isinstance(arb, dict) and (arb.get("total_vol") or 0) > 0 and arb.get("sides"):
         tot = float(arb["total_vol"])
         pnls = []
@@ -439,7 +439,7 @@ def _build_quant_plain_guide(
     )
 
 
-def build_quant_html(quant: dict[str, Any] | None) -> str:
+def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None = None) -> str:
     """Render a clean, balanced HTML card (readable on desktop + fits mobile portrait) with always-visible Upset Index."""
     if not isinstance(quant, dict):
         return ""
@@ -526,12 +526,19 @@ def build_quant_html(quant: dict[str, Any] | None) -> str:
     )
     lu = ((quant.get("context") or {}).get("lineup_injury")) or {}
     lu_note = str(lu.get("summary_note") or "").strip()
-    lu_html = (
-        "<div style='margin-top:4px;color:#0f766e;font-size:12px;'>"
-        f"<strong>🏥 伤停/首发：</strong>{html_lib.escape(lu_note)}</div>"
-        if lu_note
-        else ""
-    )
+    web_lu_note = str(web_injury_note or (quant.get("context") or {}).get("web_injury_note") or "").strip()
+    if lu_note:
+        lu_html = (
+            "<div style='margin-top:4px;color:#0f766e;font-size:12px;'>"
+            f"<strong>🏥 伤停/首发：</strong>{html_lib.escape(lu_note)}</div>"
+        )
+    elif web_lu_note:
+        lu_html = (
+            "<div style='margin-top:4px;color:#0f766e;font-size:12px;'>"
+            f"<strong>🏥 联网伤停检索：</strong>{html_lib.escape(web_lu_note)}</div>"
+        )
+    else:
+        lu_html = ""
 
     vb_conflict = _detect_vb_micro_conflict(vb, micro)
     badges: list[str] = []
