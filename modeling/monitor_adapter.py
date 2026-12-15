@@ -62,6 +62,21 @@ def calc_bf_net_loss_ratio(jc: dict[str, Any] | None) -> float | None:
                 continue
         if pnls and min(pnls) < 0:
             return round(abs(min(pnls)) / tot, 4)
+
+    bfi = jc.get("bfindex")
+    if isinstance(bfi, dict) and (bfi.get("total_vol") or 0) >= 5000 and len(bfi.get("sides") or []) >= 3:
+        tot = float(bfi["total_vol"])
+        pnls = []
+        for s in bfi["sides"][:3]:
+            try:
+                v = float(s.get("vol") or 0)
+                p = float(s.get("price") or s.get("bid_price") or 0)
+                if v > 0 and p > 1.0:
+                    pnls.append(tot - v * p)
+            except (TypeError, ValueError):
+                continue
+        if len(pnls) == 3 and min(pnls) < 0:
+            return round(abs(min(pnls)) / tot, 4)
     return None
 
 

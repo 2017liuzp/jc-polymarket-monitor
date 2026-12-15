@@ -301,6 +301,17 @@ class TestActuarialUpgrades(unittest.TestCase):
             }
         }
         self.assertAlmostEqual(calc_bf_net_loss_ratio(arb_jc) or 0.0, 0.26, places=3)
+        bfi_jc = {
+            "bfindex": {
+                "total_vol": 28392,
+                "sides": [
+                    {"key": "主", "vol": 15990, "price": 2.24},
+                    {"key": "平", "vol": 5052, "price": 3.60},
+                    {"key": "客", "vol": 7350, "price": 3.20},
+                ],
+            }
+        }
+        self.assertAlmostEqual(calc_bf_net_loss_ratio(bfi_jc) or 0.0, 0.2615, places=3)
         from modeling.monitor_adapter import build_quant_html
         q_html = build_quant_html(
             {"probs": {"blended_1x2": {"home": 0.5, "draw": 0.25, "away": 0.25}}, "context": {}},
