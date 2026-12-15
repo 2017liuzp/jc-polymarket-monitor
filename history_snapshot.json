@@ -1,5 +1,5 @@
 {
-  "_updated_at": "2026-12-15 11:09",
+  "_updated_at": "2026-12-15 11:15",
   "_odds_cache": {
     "leagues": {
       "soccer_france_ligue_two": {
@@ -98067,12 +98067,12 @@
         "jqs": {
           "0球": 21.0,
           "1球": 7.0,
-          "2球": 4.25,
-          "3球": 3.7,
+          "2球": 4.4,
+          "3球": 3.8,
           "4球": 4.3,
-          "5球": 6.55,
-          "6球": 10.5,
-          "7+球": 13.0
+          "5球": 6.35,
+          "6球": 10.0,
+          "7+球": 12.0
         },
         "bf": {
           "0:0": 21.0,
@@ -98106,7 +98106,7 @@
         },
         "bf_big_trades": null,
         "pm": {
-          "total_vol": 12660.0,
+          "total_vol": 13968.0,
           "1x2": {
             "Adelaide United FC": {
               "prob": 42.0,
@@ -98114,7 +98114,7 @@
               "best_bid": 0.41,
               "best_ask": 0.43,
               "vol": 943.0,
-              "bid": 2455.0,
+              "bid": 2480.0,
               "obi": -0.4
             },
             "平局": {
@@ -98123,17 +98123,17 @@
               "best_bid": 0.25,
               "best_ask": 0.26,
               "vol": 315.0,
-              "bid": 1615.0,
-              "obi": -0.31
+              "bid": 1536.0,
+              "obi": -0.34
             },
             "Brisbane Roar FC": {
               "prob": 32.5,
               "price": 0.325,
               "best_bid": 0.32,
               "best_ask": 0.33,
-              "vol": 3077.0,
-              "bid": 2702.0,
-              "obi": -0.11
+              "vol": 3465.0,
+              "bid": 2642.0,
+              "obi": -0.09
             }
           },
           "totals": {
@@ -98210,21 +98210,21 @@
               "vol": 519.0
             },
             "半场 3.5球": {
-              "over_prob": 10.0,
-              "under_prob": 90.0,
-              "prob": 90.0,
+              "over_prob": 25.5,
+              "under_prob": 74.5,
+              "prob": 74.5,
               "vol": 64.0
             },
             "半场 4.5球": {
-              "over_prob": 46.0,
-              "under_prob": 54.0,
-              "prob": 54.0,
+              "over_prob": 35.0,
+              "under_prob": 65.0,
+              "prob": 65.0,
               "vol": 0.0
             },
             "AdelaideUnitedFC 0.5球": {
-              "over_prob": 77.5,
-              "under_prob": 22.5,
-              "prob": 77.5,
+              "over_prob": 78.5,
+              "under_prob": 21.5,
+              "prob": 78.5,
               "vol": 133.0
             },
             "AdelaideUnitedFC 1.5球": {
@@ -98234,15 +98234,15 @@
               "vol": 0.0
             },
             "AdelaideUnitedFC 2.5球": {
-              "over_prob": 29.5,
-              "under_prob": 70.5,
-              "prob": 70.5,
+              "over_prob": 28.5,
+              "under_prob": 71.5,
+              "prob": 71.5,
               "vol": 0.0
             },
             "AdelaideUnitedFC 3.5球": {
-              "over_prob": 47.0,
-              "under_prob": 53.0,
-              "prob": 53.0,
+              "over_prob": 46.0,
+              "under_prob": 54.0,
+              "prob": 54.0,
               "vol": 0.0
             },
             "AdelaideUnitedFC 4.5球": {
@@ -98258,9 +98258,9 @@
               "vol": 0.0
             },
             "BrisbaneRoarFC 0.5球": {
-              "over_prob": 76.0,
-              "under_prob": 24.0,
-              "prob": 76.0,
+              "over_prob": 77.0,
+              "under_prob": 23.0,
+              "prob": 77.0,
               "vol": 0.0
             },
             "BrisbaneRoarFC 1.5球": {
@@ -98270,27 +98270,27 @@
               "vol": 0.0
             },
             "BrisbaneRoarFC 2.5球": {
-              "over_prob": 16.0,
-              "under_prob": 84.0,
-              "prob": 84.0,
+              "over_prob": 22.0,
+              "under_prob": 78.0,
+              "prob": 78.0,
               "vol": 0.0
             },
             "BrisbaneRoarFC 3.5球": {
-              "over_prob": 23.5,
-              "under_prob": 76.5,
-              "prob": 76.5,
+              "over_prob": 33.5,
+              "under_prob": 66.5,
+              "prob": 66.5,
               "vol": 0.0
             },
             "BrisbaneRoarFC 4.5球": {
-              "over_prob": 47.0,
-              "under_prob": 53.0,
-              "prob": 53.0,
+              "over_prob": 48.0,
+              "under_prob": 52.0,
+              "prob": 52.0,
               "vol": 0.0
             },
             "BrisbaneRoarFC 5.5球": {
-              "over_prob": 46.0,
-              "under_prob": 54.0,
-              "prob": 54.0,
+              "over_prob": 47.0,
+              "under_prob": 53.0,
+              "prob": 53.0,
               "vol": 0.0
             },
             "半场 AdelaideUnitedFC 0.5球": {
@@ -98300,21 +98300,21 @@
               "vol": 8.0
             },
             "半场 AdelaideUnitedFC 1.5球": {
-              "over_prob": 37.5,
-              "under_prob": 62.5,
-              "prob": 62.5,
+              "over_prob": 36.5,
+              "under_prob": 63.5,
+              "prob": 63.5,
               "vol": 0.0
             },
             "半场 AdelaideUnitedFC 2.5球": {
-              "over_prob": 27.0,
-              "under_prob": 73.0,
-              "prob": 73.0,
+              "over_prob": 22.0,
+              "under_prob": 78.0,
+              "prob": 78.0,
               "vol": 0.0
             },
             "半场 AdelaideUnitedFC 3.5球": {
-              "over_prob": 46.5,
-              "under_prob": 53.5,
-              "prob": 53.5,
+              "over_prob": 40.0,
+              "under_prob": 60.0,
+              "prob": 60.0,
               "vol": 0.0
             },
             "半场 BrisbaneRoarFC 0.5球": {
@@ -98330,15 +98330,15 @@
               "vol": 0.0
             },
             "半场 BrisbaneRoarFC 2.5球": {
-              "over_prob": 47.0,
-              "under_prob": 53.0,
-              "prob": 53.0,
+              "over_prob": 22.0,
+              "under_prob": 78.0,
+              "prob": 78.0,
               "vol": 0.0
             },
             "半场 BrisbaneRoarFC 3.5球": {
-              "over_prob": 46.5,
-              "under_prob": 53.5,
-              "prob": 53.5,
+              "over_prob": 40.0,
+              "under_prob": 60.0,
+              "prob": 60.0,
               "vol": 0.0
             }
           },
@@ -98348,7 +98348,7 @@
               "opp_prob": 79.0,
               "price": 0.21,
               "line": -1.5,
-              "vol": 4.0
+              "vol": 129.0
             },
             "Brisbane Roar FC (-1.5)": {
               "prob": 14.5,
@@ -98362,7 +98362,7 @@
               "opp_prob": 91.5,
               "price": 0.085,
               "line": -2.5,
-              "vol": 68.0
+              "vol": 286.0
             },
             "Brisbane Roar FC (-2.5)": {
               "prob": 5.5,
@@ -98396,7 +98396,7 @@
             "1:1": {
               "prob": 11.5,
               "price": 0.115,
-              "vol": 1250.0
+              "vol": 1483.0
             },
             "2:0": {
               "prob": 5.5,
@@ -98436,7 +98436,7 @@
             "2:2": {
               "prob": 7.0,
               "price": 0.07,
-              "vol": 26.0
+              "vol": 371.0
             },
             "3:1": {
               "prob": 5.1,
@@ -98504,8 +98504,8 @@
               "vol": 0.0
             },
             "2:5": {
-              "prob": 0.6,
-              "price": 0.006,
+              "prob": 0.5,
+              "price": 0.005,
               "vol": 0.0
             },
             "4:3": {
@@ -98519,8 +98519,8 @@
               "vol": 0.0
             },
             "3:5": {
-              "prob": 5.5,
-              "price": 0.055,
+              "prob": 4.5,
+              "price": 0.045,
               "vol": 0.0
             },
             "5:3": {
@@ -98529,23 +98529,23 @@
               "vol": 0.0
             },
             "4:5": {
-              "prob": 5.5,
-              "price": 0.055,
+              "prob": 4.5,
+              "price": 0.045,
               "vol": 0.0
             },
             "5:4": {
-              "prob": 5.5,
-              "price": 0.055,
+              "prob": 4.5,
+              "price": 0.045,
               "vol": 0.0
             },
             "5:5": {
-              "prob": 5.5,
-              "price": 0.055,
+              "prob": 4.5,
+              "price": 0.045,
               "vol": 0.0
             },
             "其它比分": {
-              "prob": 23.0,
-              "price": 0.23,
+              "prob": 18.5,
+              "price": 0.185,
               "vol": 0.0
             }
           }
@@ -98556,6 +98556,14 @@
       "history": [
         {
           "t": "11:09",
+          "had": [
+            2.01,
+            3.52,
+            2.8
+          ]
+        },
+        {
+          "t": "11:15",
           "had": [
             2.01,
             3.52,
