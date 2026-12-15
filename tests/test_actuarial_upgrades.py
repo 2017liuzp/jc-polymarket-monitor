@@ -243,6 +243,54 @@ class TestActuarialUpgrades(unittest.TestCase):
         strat2 = build_quant_fallback_strategies([item_no_hhad])
         self.assertNotIn("稳胆", strat2)
 
+    def test_three_way_kelly_dispersion_and_net_loss_ratio(self) -> None:
+        from jc_polymarket_monitor import evaluate_signal_tags, fetch_gemini_injury_intel
+        from modeling.microstructure_factors import evaluate_microstructure_factors
+        from modeling.monitor_adapter import calc_bf_net_loss_ratio
+        from modeling.signal_engine import compute_upset_score
+
+        # 1. Away Kelly variance = 0.23 (std ~0.048) with low fav variance (0.04) must trigger [冷-凯利分歧]
+        jc = {
+            "had": [1.38, 4.35, 6.20],
+            "kelly_var": [0.04, 0.08, 0.23],
+            "bf500": {
+                "total_vol": 100000,
+                "sides": [
+                    {"key": "主", "vol": 80000, "pnl": "-28000", "hot_num": 32},
+                    {"key": "平", "vol": 12000, "pnl": "35000", "hot_num": -10},
+                    {"key": "客", "vol": 8000, "pnl": "40000", "hot_num": -15},
+                ],
+            },
+        }
+        nlr = calc_bf_net_loss_ratio(jc)
+        self.assertAlmostEqual(nlr or 0.0, 0.28, places=3)
+
+        micro = evaluate_microstructure_factors(
+            sharp_1x2={"home": 0.68, "draw": 0.20, "away": 0.12},
+            bf_net_loss_ratio=nlr,
+        )
+        self.assertTrue(any("20%下盘警报" in h for h in micro["highlights"]))
+
+        upset = compute_upset_score(
+            sharp_1x2={"home": 0.68, "draw": 0.20, "away": 0.12},
+            fund_1x2=None,
+            tactical={},
+            dynamic={},
+            weather={},
+            microstructure=micro,
+            kelly_var=(0.04, 0.08, 0.23),
+            bf_net_loss_ratio=nlr,
+        )
+        self.assertTrue(any("三项凯利分歧" in r for r in upset["reasons"]))
+        self.assertTrue(any("必发庄家净亏占比28.0%" in r for r in upset["reasons"]))
+
+        tags = evaluate_signal_tags(jc, {}, None, False, quant={"microstructure": micro})
+        self.assertIn("[冷-凯利分歧]", tags)
+        self.assertIn("[冷-庄家承压]", tags)
+
+        # 2. Offline / empty API key safety for Gemini Search injury fallback
+        self.assertEqual(fetch_gemini_injury_intel([{"jc": {"key": "k1", "home": "A", "away": "B"}}], api_key=""), 0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

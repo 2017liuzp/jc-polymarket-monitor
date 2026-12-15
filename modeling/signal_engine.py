@@ -52,6 +52,8 @@ class MatchInput:
     bf_sides: list[dict[str, Any]] | None = None
     soft_odds: tuple[float, float, float] | None = None
     ah_water_split: float | None = None
+    kelly_var: tuple[float, float, float] | None = None
+    bf_net_loss_ratio: float | None = None
     espn_event_id: str | None = None
     extra_tags: list[str] = field(default_factory=list)
 
@@ -83,6 +85,8 @@ def compute_upset_score(
     bf_fav_hot_index: float | None = None,
     bf_big_trade_std: dict[str, dict[str, Any]] | None = None,
     microstructure: dict[str, Any] | None = None,
+    kelly_var: tuple[float, float, float] | None = None,
+    bf_net_loss_ratio: float | None = None,
     tier: int = 2,
 ) -> dict[str, Any]:
     """
@@ -199,6 +203,29 @@ def compute_upset_score(
             score += 10.0 * bf_mult
             suffix = "(薄市降权)" if bf_mult < 1.0 else ""
             reasons.append(f"必发LOB卖压({comp_fav:+.2f}){suffix}")
+    else:
+        bf_mult = 1.0
+
+    # 5. Three-way Kelly Dispersion & Betfair Net-Loss Ratio (>=20% threshold)
+    if kelly_var and len(kelly_var) >= 3:
+        kv = [float(x) for x in kelly_var[:3]]
+        fav_kv = kv[0] if fav_side == "home" else kv[2]
+        max_kv = max(kv)
+        spread_kv = max_kv - min(kv)
+        if fav_kv >= 0.15:
+            score += min(10.0, (fav_kv / 0.30) * 10.0)
+            reasons.append(f"强队凯利方差偏高({fav_kv:.2f})")
+        elif max_kv >= 0.22 or spread_kv >= 0.12:
+            max_idx = kv.index(max_kv)
+            side_lbl = ("主", "平", "客")[max_idx]
+            score += min(9.0, (max(max_kv, spread_kv) / 0.30) * 9.0)
+            reasons.append(f"三项凯利分歧({side_lbl}项方差{max_kv:.2f}/极差{spread_kv:.2f})")
+
+    if bf_net_loss_ratio is not None and float(bf_net_loss_ratio) >= 0.20:
+        nlr = float(bf_net_loss_ratio)
+        score += min(14.0, (nlr / 0.35) * 14.0) * bf_mult
+        suffix = "(薄市降权)" if bf_mult < 1.0 else ""
+        reasons.append(f"必发庄家净亏占比{nlr*100:.1f}%(≥20%阈值){suffix}")
 
     final_score = int(round(min(100.0, score)))
     level = "HIGH" if final_score >= 55 else ("MEDIUM" if final_score >= 30 else "LOW")
@@ -415,6 +442,7 @@ def analyze_match(
         euro_odds=inp.euro_odds,
         soft_odds=inp.soft_odds,
         ah_water_split=inp.ah_water_split,
+        bf_net_loss_ratio=inp.bf_net_loss_ratio,
     )
     liq_guard = microstructure.get("liquidity_guard") or {}
     evidence = compute_evidence_grade(
@@ -440,6 +468,8 @@ def analyze_match(
         bf_fav_hot_index=inp.bf_fav_hot_index,
         bf_big_trade_std=inp.bf_big_trade_std,
         microstructure=microstructure,
+        kelly_var=inp.kelly_var,
+        bf_net_loss_ratio=inp.bf_net_loss_ratio,
         tier=tier,
     )
 

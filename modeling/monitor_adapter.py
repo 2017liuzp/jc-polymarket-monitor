@@ -23,6 +23,48 @@ def _parse_odds_triple(raw: Any) -> tuple[float, float, float] | None:
     return None
 
 
+def _parse_float_triple(raw: Any) -> tuple[float, float, float] | None:
+    if isinstance(raw, (list, tuple)) and len(raw) >= 3:
+        try:
+            vals = (float(raw[0]), float(raw[1]), float(raw[2]))
+            if all(v >= 0.0 for v in vals):
+                return vals
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def calc_bf_net_loss_ratio(jc: dict[str, Any] | None) -> float | None:
+    """Compute Betfair bookmaker worst-case net loss divided by total matched volume (currency-based)."""
+    if not isinstance(jc, dict):
+        return None
+    bf500 = jc.get("bf500")
+    if isinstance(bf500, dict) and (bf500.get("total_vol") or 0) > 0 and bf500.get("sides"):
+        tot = float(bf500["total_vol"])
+        pnls: list[float] = []
+        for s in bf500["sides"]:
+            raw_pnl = str(s.get("pnl") or "").replace(",", "").strip()
+            try:
+                pnls.append(float(raw_pnl))
+            except ValueError:
+                continue
+        if pnls and min(pnls) < 0:
+            return round(abs(min(pnls)) / tot, 4)
+
+    arb = jc.get("arb")
+    if isinstance(arb, dict) and (arb.get("total_vol") or 0) > 0 and arb.get("sides"):
+        tot = float(arb["total_vol"])
+        pnls = []
+        for s in arb["sides"]:
+            try:
+                pnls.append(tot - float(s["vol"]) * float(s["odd"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+        if pnls and min(pnls) < 0:
+            return round(abs(min(pnls)) / tot, 4)
+    return None
+
+
 def _extract_pm_signals(pm_data: dict[str, Any] | None, home_name: str, away_name: str) -> tuple[dict[str, float] | None, float | None, float]:
     if not isinstance(pm_data, dict):
         return None, None, 0.0
@@ -169,6 +211,8 @@ def run_prematch_quant(
         total_line, total_odds = _extract_total_line_and_odds(jc, pm_data)
         soft_odds = _parse_odds_triple(jc.get("euro_soft"))
         ah_split = jc.get("ah_water_split")
+        kelly_var = _parse_float_triple(jc.get("kelly_var"))
+        bf_net_loss_ratio = calc_bf_net_loss_ratio(jc)
         espn_event_id = str(jc.get("espn_event_id") or "").strip() or None
 
         inp = MatchInput(
@@ -190,6 +234,8 @@ def run_prematch_quant(
             bf_sides=bf_sides,
             soft_odds=soft_odds,
             ah_water_split=float(ah_split) if ah_split is not None else None,
+            kelly_var=kelly_var,
+            bf_net_loss_ratio=bf_net_loss_ratio,
             espn_event_id=espn_event_id,
         )
         return analyze_match(inp, cache=cache, enable_network=enable_network)

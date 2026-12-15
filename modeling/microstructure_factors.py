@@ -414,6 +414,7 @@ def evaluate_microstructure_factors(
     euro_odds: tuple[float, float, float] | None = None,
     soft_odds: tuple[float, float, float] | None = None,
     ah_water_split: float | None = None,
+    bf_net_loss_ratio: float | None = None,
 ) -> dict[str, Any]:
     """Compute all microstructure factors, liquidity guard, commission parity, turnover, and sharp-vs-soft divergence."""
     kaunitz = calc_kaunitz_factor(sharp_1x2, jc_odds=jc_odds, pm_probs=pm_probs)
@@ -432,6 +433,12 @@ def evaluate_microstructure_factors(
         )
     if sharp_soft and sharp_soft.get("note"):
         highlights.append(sharp_soft["note"])
+    if bf_net_loss_ratio is not None:
+        nlr = float(bf_net_loss_ratio)
+        if nlr >= 0.20:
+            highlights.append(f"必发庄家净亏占比{nlr*100:.1f}%(≥20%下盘警报)")
+        elif nlr >= 0.10:
+            highlights.append(f"必发庄家净亏占比{nlr*100:.1f}%(10%~20%观察区)")
     if is_thin and liq_guard:
         highlights.append(f"必发低流动性降权({liq_guard['reason']})")
     else:
@@ -461,5 +468,6 @@ def evaluate_microstructure_factors(
         "commission_parity": parity,
         "turnover_signals": turnover_signals,
         "sharp_soft_divergence": sharp_soft,
+        "bf_net_loss_ratio": round(float(bf_net_loss_ratio), 4) if bf_net_loss_ratio is not None else None,
         "highlights": highlights,
     }

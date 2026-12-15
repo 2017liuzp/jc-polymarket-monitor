@@ -1271,13 +1271,23 @@ def evaluate_signal_tags(
     has_valid_had = bool(jc["had"] and len(jc["had"]) >= 3 and all(x is not None for x in jc["had"][:3]))
     fav_idx = min(range(3), key=lambda i: jc["had"][i]) if has_valid_had else None
 
-    if fav_idx is not None and jc.get("kelly_var") and jc["kelly_var"][fav_idx] >= 0.15:
-        cold_tags.append("[冷-凯利分歧]")
+    kv = jc.get("kelly_var")
+    if fav_idx is not None and kv and len(kv) >= 3:
+        fav_kv = kv[fav_idx]
+        max_kv = max(kv)
+        spread_kv = max_kv - min(kv)
+        fav_odd = float(jc["had"][fav_idx])
+        if fav_kv >= 0.15 or max_kv >= 0.22 or (spread_kv >= 0.12 and fav_odd <= 1.85):
+            cold_tags.append("[冷-凯利分歧]")
 
     bf500 = jc.get("bf500")
     if fav_idx is not None and bf500 and bf500.get("total_vol", 0) >= 30000 and len(bf500.get("sides", [])) == 3:
         if bf500["sides"][fav_idx]["hot_num"] >= 40:
             cold_tags.append("[冷-必发过热]")
+
+    nlr = ((quant or {}).get("microstructure") or {}).get("bf_net_loss_ratio")
+    if nlr is not None and float(nlr) >= 0.20:
+        cold_tags.append("[冷-庄家承压]")
 
     pm_top_obi = None
     if pm and pm.get("1x2") and pm.get("total_vol", 0) >= 2000:
@@ -2504,6 +2514,7 @@ def _build_match_brief(it: dict) -> dict:
         "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
         "nowscore_euro": jc.get("ns_euro") or None, "nowscore_asian": jc.get("ns_asian") or None,
         "cross_validation": it["cross_data"], "signal_tags": it["signal_tags"],
+        "web_injury_note": jc.get("web_injury_note") or None,
         "prev_ai_verdict": it["prev"].get("ai_verdict") or None,
         "ai_history": hist_brief,
         "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_1x2": pm_1x2, "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
@@ -2511,10 +2522,87 @@ def _build_match_brief(it: dict) -> dict:
     }
 
 
+def fetch_gemini_injury_intel(
+    items: list,
+    max_matches: int = 5,
+    api_key: str | None = None,
+    timeout: tuple[int, int] = (8, 22),
+) -> int:
+    """Fallback Google Search grounding via Gemini Flash for matches lacking ESPN injury/lineup data."""
+    key_tok = api_key if api_key is not None else GEMINI_API_KEY
+    if not key_tok or not items:
+        return 0
+
+    targets: list[dict] = []
+    for it in items:
+        jc = it.get("jc") or {}
+        if jc.get("web_injury_note"):
+            continue
+        q_ctx = (it.get("quant") or {}).get("context") or {}
+        lu = q_ctx.get("lineup_injury") or {}
+        if lu.get("available"):
+            continue
+        targets.append(it)
+
+    # 优先临场场次，最多查 max_matches 场以控制延迟
+    targets.sort(key=lambda x: (0 if (x.get("jc") or {}).get("phase") == "临场" else 1))
+    targets = targets[:max_matches]
+    if not targets:
+        return 0
+
+    match_lines = []
+    key_map = {}
+    for it in targets:
+        jc = it["jc"]
+        k = jc.get("key") or f"{jc.get('home','')}_{jc.get('away','')}"
+        key_map[k] = jc
+        match_lines.append(f"- {k} | {jc.get('league','')} | {jc.get('home','')} vs {jc.get('away','')}")
+
+    prompt = (
+        "请联网检索以下足球比赛赛前最新伤停、停赛、核心缺阵或轮换情报（仅限真实检索到的信息，严禁编造）。\n"
+        "严格按如下格式每场输出一行：`[比赛key] 伤停/轮换摘要`（不超过50字；若未检索到明确重要缺阵则输出 `[比赛key] 无重大伤停情报`）：\n"
+        + "\n".join(match_lines)
+    )
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key_tok}"
+    try:
+        resp = requests.post(
+            url,
+            json={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "tools": [{"google_search": {}}],
+                "generationConfig": {"temperature": 0.1},
+            },
+            timeout=timeout,
+        )
+        if resp.status_code != 200:
+            return 0
+        payload = resp.json()
+        cands = (payload.get("candidates") or []) if isinstance(payload, dict) else []
+        parts = ((cands[0].get("content") or {}).get("parts") or []) if cands and isinstance(cands[0], dict) else []
+        raw_txt = "\n".join(str(p.get("text") or "") for p in parts if isinstance(p, dict) and p.get("text"))
+        if not raw_txt.strip():
+            return 0
+        filled = 0
+        for line in raw_txt.splitlines():
+            m = re.match(r"^\s*\[([^\]]+)\]\s*(.+?)\s*$", line)
+            if not m:
+                continue
+            mk, note = m.group(1).strip(), m.group(2).strip()
+            if mk in key_map and note and "无重大伤停" not in note and "暂无" not in note[:4]:
+                key_map[mk]["web_injury_note"] = note[:120]
+                filled += 1
+        if filled:
+            print(f"[伤停联网兜底] Gemini Search 补充了 {filled}/{len(targets)} 场赛前伤停/轮换情报")
+        return filled
+    except Exception:
+        return 0
+
+
 def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = None) -> tuple[dict, str]:
     if not GEMINI_API_KEY or not items:
         return {}, "内置量化规则"
 
+    fetch_gemini_injury_intel(items[:15], max_matches=5)
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items[:15]]
 
@@ -2619,6 +2707,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
                 "bfindex_vip": b.get("bfindex_vip"),
                 "pm_1x2": b.get("pm_1x2"),
                 "signal_tags": b.get("signal_tags"),
+                "web_injury_note": b.get("web_injury_note"),
                 "quant_prematch_model": b.get("quant_prematch_model"),
                 "draft_verdict": draft_map.get(k),
             })
