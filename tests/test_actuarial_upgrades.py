@@ -235,7 +235,13 @@ class TestActuarialUpgrades(unittest.TestCase):
             },
         }
         strat = build_quant_fallback_strategies([item])
-        self.assertNotIn("稳胆", strat)
+        # Must never pick the 2.65 underdog "负" as 稳胆; if 稳胆 exists it can only be low-odds 让负(1.55)
+        if "稳胆" in strat:
+            self.assertNotEqual(strat["稳胆"]["legs"][0]["pick"], "负")
+        # Without hhad, no steady favorite exists -> 稳胆 must stay empty
+        item_no_hhad = dict(item, jc={k: v for k, v in item["jc"].items() if k != "hhad"})
+        strat2 = build_quant_fallback_strategies([item_no_hhad])
+        self.assertNotIn("稳胆", strat2)
 
 
 if __name__ == "__main__":
