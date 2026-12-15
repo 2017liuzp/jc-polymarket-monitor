@@ -412,11 +412,15 @@ def predict_from_summary_stats(
     af = away_stats.get("npxg_for") or away_stats.get("xg_for") or away_stats.get("goals_for") or avg
     aa = away_stats.get("npxg_against") or away_stats.get("xg_against") or away_stats.get("goals_against") or avg
 
-    # Mild shrinkage toward league average
-    att_h = 0.75 * (hf / avg) + 0.25
-    def_h = 0.75 * (ha / avg) + 0.25
-    att_a = 0.75 * (af / avg) + 0.25
-    def_a = 0.75 * (aa / avg) + 0.25
+    # Sample-size-aware Empirical-Bayes shrinkage toward league average (prevents 2-5 game early-season extremes)
+    n_h = float(home_stats.get("matches_played") or 12)
+    n_a = float(away_stats.get("matches_played") or 12)
+    w_h = min(0.78, max(0.20, n_h / (n_h + 6.0)))
+    w_a = min(0.78, max(0.20, n_a / (n_a + 6.0)))
+    att_h = w_h * (hf / avg) + (1.0 - w_h)
+    def_h = w_h * (ha / avg) + (1.0 - w_h)
+    att_a = w_a * (af / avg) + (1.0 - w_a)
+    def_a = w_a * (aa / avg) + (1.0 - w_a)
 
     lam_h = max(0.15, avg * math.sqrt(home_adv) * att_h * def_a * lam_h_mult)
     lam_a = max(0.15, avg / math.sqrt(home_adv) * att_a * def_h * lam_a_mult)

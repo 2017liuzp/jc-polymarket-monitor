@@ -2667,16 +2667,55 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             print(f"[红队审校异常] {type(e).__name__}: {e}")
             return draft_map, ""
 
+    def _normalize_ai_match_keys(raw_map: dict) -> dict:
+        """将模型可能返回的各种变体键名（如 '[周二001]澳超 主 vs 客' / '周二001'）归一化回精确 jc['key']。"""
+        if not isinstance(raw_map, dict):
+            return {}
+        out: dict = {}
+        if isinstance(raw_map.get("_strategies"), dict):
+            out["_strategies"] = raw_map["_strategies"]
+        valid_keys = {it["jc"]["key"] for it in items}
+        for k, v in raw_map.items():
+            if k == "_strategies" or not isinstance(v, str) or not v.strip():
+                continue
+            ks = str(k).strip()
+            if ks in valid_keys:
+                out[ks] = v
+                continue
+            # 模糊匹配 match_num 或 主客队名
+            for it in items:
+                jc_i = it["jc"]
+                jk = jc_i["key"]
+                mn = jc_i.get("match_num") or ""
+                if (mn and mn in ks) or (jc_i["home"] in ks and jc_i["away"] in ks):
+                    out.setdefault(jk, v)
+                    break
+        return out
+
     models = discover_best_gemini_models() if GEMINI_API_KEY else []
     if models:
         print(f"[Gemini] 候选模型顺序: {models}")
     deadline = time.monotonic() + 540.0
+
+    batch_prompt_tail = "严格返回单个纯 JSON 对象（不要返回 JSON 数组），键为每场比赛的 key 字段，值为分析内容，例如 {\"主队_客队\": \"分析内容\"}，不要包含 markdown 代码块。\n"
 
     # 场次 <= 7 时单次深度推理完成；场次 > 7 时自动按 6 场拆批精析，避免单次上下文过载导致 Pro 超时降级
     if len(brief_list) <= 7:
         prompt = base_rules + strat_rules + f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
         parsed, mode, last_err = _run_llm(prompt, models, deadline)
         if parsed is not None:
+            parsed = _normalize_ai_match_keys(parsed)
+            has_any_match = any(k != "_strategies" for k in parsed)
+            if not has_any_match:
+                # 若模型只吐了 _strategies 而漏了单场研判，立即用纯单场格式补拉一次
+                p_only = base_rules + batch_prompt_tail + f"数据：{json.dumps(brief_list, ensure_ascii=False)}"
+                res_m, mode_m, _ = _run_llm(p_only, models, max(deadline, time.monotonic() + 90.0))
+                if isinstance(res_m, dict):
+                    norm_m = _normalize_ai_match_keys(res_m)
+                    for mk, mv in norm_m.items():
+                        if mk != "_strategies":
+                            parsed[mk] = mv
+                    mode = mode_m or mode
             critic_deadline = max(deadline, time.monotonic() + 120.0)
             hit_m = mode.split("(")[0].split(" ")[0]
             c_models = ([hit_m] + [x for x in models if x != hit_m]) if hit_m in models else list(models)
@@ -2687,7 +2726,6 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
     merged: dict = {}
     used_mode = ""
     last_err = ""
-    batch_prompt_tail = "严格返回单个纯 JSON 对象（不要返回 JSON 数组），键为每场比赛的 key 字段，值为分析内容，例如 {\"主队_客队\": \"分析内容\"}，不要包含 markdown 代码块。\n"
     cur_models = list(models)
     for i in range(0, len(brief_list), 6):
         chunk = brief_list[i:i + 6]

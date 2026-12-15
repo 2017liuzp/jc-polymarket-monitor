@@ -24,9 +24,10 @@ from modeling.data_fetchers.lineup_fatigue import (
     parse_espn_summary_injuries_and_lineups,
 )
 from modeling.data_fetchers.tactical_fetcher import parse_espn_scoreboard_history
+from modeling.dixon_coles import predict_from_summary_stats
 from modeling.evaluator import evaluate_settled_records
 from modeling.microstructure_factors import calc_sharp_vs_soft_divergence, evaluate_microstructure_factors
-from modeling.monitor_adapter import build_quant_html, run_prematch_quant
+from modeling.monitor_adapter import build_quant_fallback_strategies, build_quant_html, run_prematch_quant
 from modeling.signal_engine import MatchInput, analyze_match, compute_upset_score
 
 
@@ -210,6 +211,31 @@ class TestActuarialUpgrades(unittest.TestCase):
             res["context"]["lineup_injury"] = {"summary_note": "双方首发已公布(4-3-3 vs 4-2-3-1)"}
             html = build_quant_html(res)
             self.assertIn("伤停/首发", html)
+
+    def test_early_season_shrinkage_and_steady_pick_guard(self) -> None:
+        # 2-game early-season extreme stats (like Adelaide GA=2.5 vs Brisbane GA=0.6) should be shrunk strongly
+        pred_small = predict_from_summary_stats(
+            {"goals_for": 1.0, "goals_against": 2.5, "matches_played": 2},
+            {"goals_for": 1.2, "goals_against": 0.6, "matches_played": 2},
+        )
+        self.assertLess(pred_small["probs_1x2"]["away"], 0.45)
+
+        # Fallback steady pick must NEVER put a 2.65 underdog into 稳胆
+        item = {
+            "jc": {
+                "match_num": "周二001",
+                "home": "阿德莱德",
+                "away": "布里斯班",
+                "had": [2.09, 3.52, 2.65],
+                "hhad": [4.05, 4.05, 1.55],
+            },
+            "quant": {
+                "probs": {"blended_1x2": {"home": 0.415, "draw": 0.253, "away": 0.332}},
+                "upset_alert": {"score": 10},
+            },
+        }
+        strat = build_quant_fallback_strategies([item])
+        self.assertNotIn("稳胆", strat)
 
 
 if __name__ == "__main__":

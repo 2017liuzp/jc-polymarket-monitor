@@ -162,6 +162,9 @@ def run_prematch_quant(
             bf_prices = _parse_odds_triple(jc.get("bf_back"))
         if bf_lay_prices is None:
             bf_lay_prices = _parse_odds_triple(jc.get("bf_lay"))
+        # 若 Odds API 缺该联赛/额度耗尽，以必发标盘赔率作为 sharp 市场锚，避免完全裸奔于小样本历史均值
+        if euro_odds is None and bf_prices is not None:
+            euro_odds = bf_prices
 
         total_line, total_odds = _extract_total_line_and_odds(jc, pm_data)
         soft_odds = _parse_odds_triple(jc.get("euro_soft"))
@@ -621,12 +624,13 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
     # Best leg per match for steady / value combos
     strategies: dict[str, Any] = {}
 
-    # Tier 1: 稳胆 (1 leg, low risk, high probability, odd >= 1.18)
-    steady_cands = [lg for lg in all_legs if lg["odd"] >= 1.18 and lg["prob"] >= 0.48 and lg["risk"] < 40]
-    if not steady_cands:
-        steady_cands = [lg for lg in all_legs if lg["odd"] >= 1.15]
+    # Tier 1: 稳胆 (1 leg, MUST be a genuine low-odds steady favorite: odd in [1.18, 1.85], prob >= 54%, low upset risk)
+    steady_cands = [
+        lg for lg in all_legs
+        if 1.18 <= lg["odd"] <= 1.85 and lg["prob"] >= 0.54 and lg["risk"] < 35
+    ]
     if steady_cands:
-        best_s = max(steady_cands, key=lambda x: x["prob"] * (1.0 + max(x["ev"], -0.18)) - x["risk"] * 0.003)
+        best_s = max(steady_cands, key=lambda x: x["prob"] * (1.0 + max(min(x["ev"], 0.15), -0.18)) - x["risk"] * 0.003)
         strategies["稳胆"] = {
             "legs": [{"match_num": best_s["match_num"], "pick": best_s["pick"]}],
             "reason": f"量化兜底精选：融合概率{best_s['prob']*100:.1f}%，赔率{best_s['odd']:.2f}（EV {best_s['ev']*100:+.1f}%），冷门风险低",
