@@ -548,9 +548,15 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
             f"<strong>🏥 伤停/首发：</strong>{html_lib.escape(lu_note)}</div>"
         )
     elif web_lu_note:
+        is_risk = any(
+            kw in web_lu_note
+            for kw in ("缺阵", "伤停", "停赛", "未入", "无缘", "缺席", "前锋", "中锋", "主力", "核心", "门将", "轮换", "out", "injured", "suspended")
+        ) and "未见重大" not in web_lu_note
+        w_color = "#b45309" if is_risk else "#0f766e"
+        w_prefix = "⚠️ 联网伤停/大名单风险：" if is_risk else "🏥 联网伤停检索："
         lu_html = (
-            "<div style='margin-top:4px;color:#0f766e;font-size:12px;'>"
-            f"<strong>🏥 联网伤停检索：</strong>{html_lib.escape(web_lu_note)}</div>"
+            f"<div style='margin-top:4px;color:{w_color};font-size:12px;font-weight:{'700' if is_risk else '400'};'>"
+            f"<strong>{w_prefix}</strong>{html_lib.escape(web_lu_note)}</div>"
         )
     else:
         lu_html = ""

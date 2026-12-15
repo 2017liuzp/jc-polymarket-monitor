@@ -2550,17 +2550,23 @@ def fetch_gemini_injury_intel(
     if not targets:
         return 0
 
+    from modeling.entity_mapper import cn_to_en_key
+
     match_lines = []
     key_map = {}
     for it in targets:
         jc = it["jc"]
         k = jc.get("key") or f"{jc.get('home','')}_{jc.get('away','')}"
         key_map[k] = jc
-        match_lines.append(f"- {k} | {jc.get('league','')} | {jc.get('home','')} vs {jc.get('away','')}")
+        h_cn, a_cn = jc.get("home", ""), jc.get("away", "")
+        h_en, a_en = cn_to_en_key(h_cn), cn_to_en_key(a_cn)
+        en_tag = f" ({h_en} vs {a_en})" if (h_en and a_en) else ""
+        ko = jc.get("kickoff_str") or ""
+        match_lines.append(f"- {k} | {jc.get('league','')} | {h_cn} vs {a_cn}{en_tag} | {ko}")
 
     prompt = (
-        "请联网检索以下足球比赛赛前最新伤停、停赛、核心缺阵或轮换情报（仅限真实检索到的信息，严禁编造）。\n"
-        "严格按如下格式每场输出一行：`[比赛key] 伤停/轮换摘要`（不超过50字；若未检索到明确重要缺阵则输出 `[比赛key] 无重大伤停情报`）：\n"
+        "请使用英文与中文双语联网检索以下足球比赛赛前最新伤停、停赛、轮换以及【临场大名单/首发缺阵】（如主力前锋、中锋、门将、核心中卫未入大名单/ruled out/missing/team news/lineups，仅限真实检索到的信息，严禁编造）。\n"
+        "重点关注赛前1小时公布的官方大名单与伤停名单。严格按如下格式每场输出一行：`[比赛key] 伤停/大名单缺阵摘要`（不超过60字；若未检索到明确重要缺阵则输出 `[比赛key] 无重大伤停情报`）：\n"
         + "\n".join(match_lines)
     )
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key_tok}"

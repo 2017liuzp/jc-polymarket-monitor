@@ -317,7 +317,7 @@ class TestActuarialUpgrades(unittest.TestCase):
             {"probs": {"blended_1x2": {"home": 0.5, "draw": 0.25, "away": 0.25}}, "context": {}},
             web_injury_note="主队主力中卫停赛",
         )
-        self.assertIn("联网伤停检索", q_html)
+        self.assertIn("联网伤停/大名单风险", q_html)
         self.assertIn("主队主力中卫停赛", q_html)
 
 
