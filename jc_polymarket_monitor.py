@@ -2565,8 +2565,9 @@ def fetch_gemini_injury_intel(
         match_lines.append(f"- {k} | {jc.get('league','')} | {h_cn} vs {a_cn}{en_tag} | {ko}")
 
     prompt = (
-        "请使用英文与中文双语联网检索以下足球比赛赛前最新伤停、停赛、轮换以及【临场大名单/首发缺阵】（如主力前锋、中锋、门将、核心中卫未入大名单/ruled out/missing/team news/lineups，仅限真实检索到的信息，严禁编造）。\n"
-        "重点关注赛前1小时公布的官方大名单与伤停名单。严格按如下格式每场输出一行：`[比赛key] 伤停/大名单缺阵摘要`（不超过60字；若未检索到明确重要缺阵则输出 `[比赛key] 无重大伤停情报`）：\n"
+        "请使用英文与中文双语联网检索以下足球比赛的【官方公告】与【权威体育媒体】赛前情报（优先俱乐部官网/官方社媒、联赛官方大名单、ESPN、BBC Sport、Sky Sports、Kicker、Gazzetta、Marca、L'Équipe、Transfermarkt、A-Leagues官网等权威信源，严禁采信自媒体谣言或编造）。\n"
+        "重点排查：1) 头号射手/核心前锋/中锋/主力门将/核心中卫的伤病或停赛；2) 赛前1小时公布的官方大名单/首发名单中重要球员缺席（ruled out / not in squad / suspended / injured）。\n"
+        "严格按如下格式每场输出一行：`[比赛key] 伤停/大名单缺阵摘要(信源)`（不超过70字；若权威信源均未见重要缺阵则输出 `[比赛key] 无重大伤停情报`）：\n"
         + "\n".join(match_lines)
     )
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key_tok}"
