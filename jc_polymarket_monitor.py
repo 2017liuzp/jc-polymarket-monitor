@@ -49,6 +49,7 @@ CN_TEAM_ALIASES = {
     "维拉": "阿斯顿维拉", "纽卡": "纽卡斯尔", "热刺": "托特纳姆热刺",
     "狼队": "伍尔弗汉普顿", "诺丁汉": "诺丁汉森林", "布伦特": "布伦特福德",
     "葡体": "葡萄牙体育", "米堡": "米德尔斯堡", "谢菲联": "谢菲尔德联",
+    "马姆洛迪": "马梅洛迪", "马姆洛迪日落": "马梅洛迪日落", "维迪斯": "维特斯",
 }
 
 
@@ -313,7 +314,8 @@ TEAM_NAME_MAP = {
     "阿罗卡": "arouca", "博阿维斯": "boavista", "博阿维斯塔": "boavista",
     "马德拉": "nacional", "阿马多拉": "amadora", "阿尔维卡": "alverca",
     "莫尔德": "molde", "维京": "viking", "博德闪耀": "bodo/glimt", "布兰": "brann", "罗森博格": "rosenborg", "奥勒松": "aalesund",
-    "帕梅拉斯": "palmeiras", "格雷米奥": "gremio", "托卢卡": "toluca", "马姆洛迪": "mamelodi sundowns", "马姆洛迪日落": "mamelodi sundowns",
+    "帕梅拉斯": "palmeiras", "格雷米奥": "gremio", "托卢卡": "toluca", "马姆洛迪": "mamelodi sundowns", "马姆洛迪日落": "mamelodi sundowns", "马梅洛迪": "mamelodi sundowns",
+    "维迪斯": "vitesse", "维特斯": "vitesse",
     "弗拉门戈": "flamengo", "博塔弗戈": "botafogo", "河床": "river plate", "博卡青年": "boca juniors",
     "墨西哥美洲": "club america", "美洲队": "club america", "蓝十字": "cruz azul", "蒙特雷": "monterrey", "帕丘卡": "pachuca",
     # 欧冠 / 欧联 / 欧协联高频球队
