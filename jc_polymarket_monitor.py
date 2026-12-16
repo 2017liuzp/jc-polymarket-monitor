@@ -2536,11 +2536,12 @@ def fetch_gemini_injury_intel(
     targets: list[dict] = []
     for it in items:
         jc = it.get("jc") or {}
-        if jc.get("web_injury_note"):
+        if jc.get("web_injury_note") or jc.get("web_injury_status"):
             continue
         q_ctx = (it.get("quant") or {}).get("context") or {}
         lu = q_ctx.get("lineup_injury") or {}
-        if lu.get("available"):
+        has_espn_injuries = bool(lu.get("home_injuries") or lu.get("away_injuries"))
+        if has_espn_injuries:
             continue
         targets.append(it)
 
@@ -2582,29 +2583,33 @@ def fetch_gemini_injury_intel(
             timeout=timeout,
         )
         if resp.status_code != 200:
+            print(f"[伤停联网兜底] Gemini Search HTTP {resp.status_code}，跳过 ({len(targets)}场)")
             return 0
         payload = resp.json()
         cands = (payload.get("candidates") or []) if isinstance(payload, dict) else []
         parts = ((cands[0].get("content") or {}).get("parts") or []) if cands and isinstance(cands[0], dict) else []
         raw_txt = "\n".join(str(p.get("text") or "") for p in parts if isinstance(p, dict) and p.get("text"))
         if not raw_txt.strip():
+            print(f"[伤停联网兜底] Gemini Search 返回空文本 ({len(targets)}场)")
             return 0
         filled = 0
+        checked = 0
         for line in raw_txt.splitlines():
-            m = re.match(r"^\s*\[([^\]]+)\]\s*(.+?)\s*$", line)
+            m = re.match(r"^\s*(?:[-*•]\s*)?[`*]*\[([^\]]+)\][`*]*\s*[:：\-]?\s*(.+?)\s*$", line)
             if not m:
                 continue
             mk, note = m.group(1).strip(), m.group(2).strip()
             if mk in key_map and note:
+                checked += 1
                 if "无重大伤停" in note or "暂无" in note[:4]:
                     key_map[mk]["web_injury_status"] = "未见重大伤停/停赛公告"
                 else:
                     key_map[mk]["web_injury_note"] = note[:120]
                     filled += 1
-        if filled:
-            print(f"[伤停联网兜底] Gemini Search 补充了 {filled}/{len(targets)} 场赛前伤停/轮换情报")
+        print(f"[伤停联网兜底] Gemini Search 核查 {checked}/{len(targets)} 场，补充伤停/轮换风险 {filled} 场")
         return filled
-    except Exception:
+    except Exception as e:
+        print(f"[伤停联网兜底] Gemini Search 异常: {e}")
         return 0
 
 
@@ -2612,7 +2617,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
     if not GEMINI_API_KEY or not items:
         return {}, "内置量化规则"
 
-    fetch_gemini_injury_intel(items[:15], max_matches=5)
+    fetch_gemini_injury_intel(items[:15], max_matches=12, timeout=(8, 35))
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items[:15]]
 

@@ -347,6 +347,64 @@ class TestActuarialUpgrades(unittest.TestCase):
         self.assertTrue(any(s in scores_upset for s in ("1:1", "0:0")))
         self.assertTrue(any(int(s.split(":")[1]) > int(s.split(":")[0]) for s in scores_upset))
 
+    def test_lineup_only_still_triggers_web_injury_and_renders_both(self) -> None:
+        from unittest.mock import MagicMock, patch
+
+        import jc_polymarket_monitor as mon
+        from modeling.monitor_adapter import build_quant_html
+
+        # 1. ESPN has confirmed lineups (available=True) but empty injuries -> must still query Gemini Search
+        item_lineup_only = {
+            "jc": {"key": "k_machida", "league": "日职", "home": "町田泽维亚", "away": "神户胜利船", "phase": "临场"},
+            "quant": {
+                "probs": {"blended_1x2": {"home": 0.24, "draw": 0.25, "away": 0.51}},
+                "context": {
+                    "lineup_injury": {
+                        "available": True,
+                        "lineups_confirmed": True,
+                        "home_injuries": [],
+                        "away_injuries": [],
+                        "summary_note": "双方首发已公布(4-2-3-1 vs 3-4-2-1)",
+                    }
+                },
+            },
+        }
+        # ESPN already has injuries -> must be skipped
+        item_with_espn_inj = {
+            "jc": {"key": "k_arsenal", "league": "英超", "home": "阿森纳", "away": "切尔西", "phase": "临场"},
+            "quant": {
+                "context": {
+                    "lineup_injury": {
+                        "available": True,
+                        "lineups_confirmed": True,
+                        "home_injuries": ["Saka(F/缺)"],
+                        "away_injuries": [],
+                        "summary_note": "双方首发已公布(4-3-3 vs 4-2-3-1) | 主缺阵(1): Saka(F/缺)",
+                    }
+                }
+            },
+        }
+        fake_resp = MagicMock(status_code=200)
+        fake_resp.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": "[k_machida] 町田主力前锋伤缺(日职官网)"}]}}]
+        }
+        with patch.object(mon.requests, "post", return_value=fake_resp) as mock_post:
+            filled = mon.fetch_gemini_injury_intel([item_lineup_only, item_with_espn_inj], api_key="test-key")
+        self.assertEqual(filled, 1)
+        sent_prompt = mock_post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"]
+        self.assertIn("k_machida", sent_prompt)
+        self.assertNotIn("k_arsenal", sent_prompt)
+        self.assertEqual(item_lineup_only["jc"].get("web_injury_note"), "町田主力前锋伤缺(日职官网)")
+
+        # 2. Both ESPN lineup summary_note and web_injury_note must render together
+        html = build_quant_html(
+            item_lineup_only["quant"],
+            web_injury_note=item_lineup_only["jc"]["web_injury_note"],
+        )
+        self.assertIn("双方首发已公布(4-2-3-1 vs 3-4-2-1)", html)
+        self.assertIn("联网伤停/大名单风险", html)
+        self.assertIn("町田主力前锋伤缺(日职官网)", html)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
