@@ -2524,11 +2524,12 @@ def _build_match_brief(it: dict) -> dict:
 
 def fetch_gemini_injury_intel(
     items: list,
-    max_matches: int = 5,
+    max_matches: int = 12,
     api_key: str | None = None,
-    timeout: tuple[int, int] = (8, 22),
+    timeout: tuple[int, int] = (8, 30),
+    chunk_size: int = 4,
 ) -> int:
-    """Fallback Google Search grounding via Gemini Flash for matches lacking ESPN injury/lineup data."""
+    """Fallback Google Search grounding via Gemini Flash for matches lacking ESPN injury data."""
     key_tok = api_key if api_key is not None else GEMINI_API_KEY
     if not key_tok or not items:
         return 0
@@ -2545,72 +2546,110 @@ def fetch_gemini_injury_intel(
             continue
         targets.append(it)
 
-    # 优先临场场次，最多查 max_matches 场以控制延迟
+    # 优先临场场次，最多查 max_matches 场
     targets.sort(key=lambda x: (0 if (x.get("jc") or {}).get("phase") == "临场" else 1))
     targets = targets[:max_matches]
     if not targets:
         return 0
 
+    from concurrent.futures import ThreadPoolExecutor
     from modeling.entity_mapper import cn_to_en_key
 
-    match_lines = []
-    key_map = {}
-    for it in targets:
-        jc = it["jc"]
-        k = jc.get("key") or f"{jc.get('home','')}_{jc.get('away','')}"
-        key_map[k] = jc
-        h_cn, a_cn = jc.get("home", ""), jc.get("away", "")
-        h_en, a_en = cn_to_en_key(h_cn), cn_to_en_key(a_cn)
-        en_tag = f" ({h_en} vs {a_en})" if (h_en and a_en) else ""
-        ko = jc.get("kickoff_str") or ""
-        match_lines.append(f"- {k} | {jc.get('league','')} | {h_cn} vs {a_cn}{en_tag} | {ko}")
+    def _query_chunk(chunk_items: list[dict]) -> tuple[int, int]:
+        match_lines: list[str] = []
+        id_map: dict[str, dict] = {}
+        key_map: dict[str, dict] = {}
+        for idx, it in enumerate(chunk_items, start=1):
+            jc = it["jc"]
+            k = jc.get("key") or f"{jc.get('home','')}_{jc.get('away','')}"
+            id_map[str(idx)] = jc
+            key_map[k] = jc
+            h_cn, a_cn = jc.get("home", ""), jc.get("away", "")
+            h_en, a_en = cn_to_en_key(h_cn), cn_to_en_key(a_cn)
+            en_tag = f" ({h_en} vs {a_en})" if (h_en and a_en) else ""
+            ko = jc.get("kickoff_str") or ""
+            match_lines.append(f"[{idx}] {k} | {jc.get('league','')} | {h_cn} vs {a_cn}{en_tag} | {ko}")
 
-    prompt = (
-        "请使用英文与中文双语联网检索以下足球比赛的【官方公告】与【权威体育媒体】赛前情报（优先俱乐部官网/官方社媒、联赛官方大名单、ESPN、BBC Sport、Sky Sports、Kicker、Gazzetta、Marca、L'Équipe、Transfermarkt、A-Leagues官网等权威信源，严禁采信自媒体谣言或编造）。\n"
-        "重点排查：1) 头号射手/核心前锋/中锋/主力门将/核心中卫的伤病或停赛；2) 赛前1小时公布的官方大名单/首发名单中重要球员缺席（ruled out / not in squad / suspended / injured）。\n"
-        "严格按如下格式每场输出一行：`[比赛key] 伤停/大名单缺阵摘要(信源)`（不超过70字；若权威信源均未见重要缺阵则输出 `[比赛key] 无重大伤停情报`）：\n"
-        + "\n".join(match_lines)
-    )
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key_tok}"
-    try:
-        resp = requests.post(
-            url,
-            json={
-                "contents": [{"parts": [{"text": prompt}]}],
-                "tools": [{"google_search": {}}],
-                "generationConfig": {"temperature": 0.1},
-            },
-            timeout=timeout,
+        prompt = (
+            "请联网检索以下足球比赛的官方公告与权威体育媒体赛前伤停/停赛/大名单情报（优先俱乐部官网、联赛官方、ESPN、BBC、Sky Sports、L'Équipe、Transfermarkt等，严禁编造）。\n"
+            "重点排查：核心前锋/射手/主力门将/主力中卫的伤病、停赛、国家队征召或未入大名单（ruled out / injured / suspended / not in squad）。\n"
+            "严格按如下格式每场只输出一行：`[编号] 伤停摘要(信源)`（不超过70字；若未见重要缺阵则输出 `[编号] 无重大伤停情报`）：\n"
+            + "\n".join(match_lines)
         )
-        if resp.status_code != 200:
-            print(f"[伤停联网兜底] Gemini Search HTTP {resp.status_code}，跳过 ({len(targets)}场)")
-            return 0
-        payload = resp.json()
-        cands = (payload.get("candidates") or []) if isinstance(payload, dict) else []
-        parts = ((cands[0].get("content") or {}).get("parts") or []) if cands and isinstance(cands[0], dict) else []
-        raw_txt = "\n".join(str(p.get("text") or "") for p in parts if isinstance(p, dict) and p.get("text"))
+
+        models_to_try = [
+            ("gemini-2.5-flash", {"temperature": 0.1, "thinkingConfig": {"thinkingBudget": 0}}),
+            ("gemini-2.0-flash", {"temperature": 0.1}),
+        ]
+        raw_txt = ""
+        last_err = ""
+        for model_name, gen_cfg in models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key_tok}"
+            try:
+                resp = requests.post(
+                    url,
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "tools": [{"google_search": {}}],
+                        "generationConfig": gen_cfg,
+                    },
+                    timeout=timeout,
+                )
+                if resp.status_code != 200:
+                    last_err = f"{model_name} HTTP {resp.status_code}: {resp.text[:140]}"
+                    continue
+                payload = resp.json()
+                cands = (payload.get("candidates") or []) if isinstance(payload, dict) else []
+                parts = ((cands[0].get("content") or {}).get("parts") or []) if cands and isinstance(cands[0], dict) else []
+                raw_txt = "\n".join(str(p.get("text") or "") for p in parts if isinstance(p, dict) and p.get("text"))
+                if raw_txt.strip():
+                    break
+                last_err = f"{model_name} 返回空文本"
+            except Exception as e:
+                last_err = f"{model_name} 异常: {e}"
+
         if not raw_txt.strip():
-            print(f"[伤停联网兜底] Gemini Search 返回空文本 ({len(targets)}场)")
-            return 0
-        filled = 0
-        checked = 0
+            print(f"[伤停联网兜底] 分批失败({len(chunk_items)}场): {last_err}")
+            return 0, 0
+
+        c_filled = 0
+        c_checked = 0
         for line in raw_txt.splitlines():
             m = re.match(r"^\s*(?:[-*•]\s*)?[`*]*\[([^\]]+)\][`*]*\s*[:：\-]?\s*(.+?)\s*$", line)
             if not m:
                 continue
-            mk, note = m.group(1).strip(), m.group(2).strip()
-            if mk in key_map and note:
-                checked += 1
+            tag_id, note = m.group(1).strip(), m.group(2).strip()
+            jc_target = id_map.get(tag_id) or key_map.get(tag_id)
+            if not jc_target:
+                # Fallback: match by home & away team name mentioned in tag_id or line
+                for jc_cand in id_map.values():
+                    h_c, a_c = jc_cand.get("home", ""), jc_cand.get("away", "")
+                    if h_c and a_c and (h_c in tag_id or (h_c in line and a_c in line)):
+                        jc_target = jc_cand
+                        break
+            if jc_target and note:
+                c_checked += 1
                 if "无重大伤停" in note or "暂无" in note[:4]:
-                    key_map[mk]["web_injury_status"] = "未见重大伤停/停赛公告"
+                    jc_target["web_injury_status"] = "未见重大伤停/停赛公告"
                 else:
-                    key_map[mk]["web_injury_note"] = note[:120]
-                    filled += 1
-        print(f"[伤停联网兜底] Gemini Search 核查 {checked}/{len(targets)} 场，补充伤停/轮换风险 {filled} 场")
-        return filled
-    except Exception as e:
-        print(f"[伤停联网兜底] Gemini Search 异常: {e}")
-        return 0
+                    jc_target["web_injury_note"] = note[:120]
+                    c_filled += 1
+        if c_checked == 0:
+            print(f"[伤停联网兜底] 解析0场，原文片段: {raw_txt[:160]!r}")
+        return c_checked, c_filled
+
+    chunks = [targets[i : i + max(1, chunk_size)] for i in range(0, len(targets), max(1, chunk_size))]
+    total_checked = 0
+    total_filled = 0
+    if len(chunks) == 1:
+        total_checked, total_filled = _query_chunk(chunks[0])
+    else:
+        with ThreadPoolExecutor(max_workers=min(3, len(chunks))) as ex:
+            for ch, fi in ex.map(_query_chunk, chunks):
+                total_checked += ch
+                total_filled += fi
+    print(f"[伤停联网兜底] Gemini Search 核查 {total_checked}/{len(targets)} 场，补充伤停/轮换风险 {total_filled} 场")
+    return total_filled
 
 
 def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = None) -> tuple[dict, str]:
@@ -2736,8 +2775,8 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
         )
         critic_prompt = (
             "请对以下主分析师的初版研判（draft_verdict）及策略组合（draft_strategies）逐场执行 5 项红队硬核审计：\n"
-            "1. 【资金冲突排雷】是否盲信静态底模高EV而无视 `资金反向冲突预警` / `必发重度卖压` / `扣佣倒挂真热`？\n"
-            "2. 【逢热必反排雷】是否仅凭竞彩正常抽水(EV -12%~-17%)或强队常态PM负OBI就把稳健正路强队误判为防冷？\n"
+            "1. 【资金冲突与双冷门硬刹车】若 signal_tags 命中 ≥2 个 `[冷-*]` 标签（如 `[冷-庄家承压]`+`[冷-比分异动]`），或必发庄家净亏占比 ≥25% 且叠加亚盘防下盘/比分异动，严禁改判或保留正路单博结论，必须强制降级为 ★★防冷 并剔出稳胆/二串正路！同时核查是否盲信静态底模高EV而无视 `资金反向冲突预警` / `必发重度卖压`。\n"
+            "2. 【逢热必反排雷】仅在无双冷门标签且无 ≥20% 庄家净亏警报时，才排查是否仅凭竞彩正常抽水(EV -12%~-17%)或强队常态PM负OBI把稳健正路强队误判为防冷。\n"
             "3. 【方向自洽审计】竞彩1X2与让球/亚盘方向是否左右互搏（如写主/平却推客受让）？有矛盾必须强制统一！\n"
             "4. 【中盘、伤停与领头庄审计】1.60~2.10中盘热门过热、核心伤停/轮换、尖庄领动/散户庄偏热、或上盘低位换手(防小胜难穿盘)是否遗漏？\n"
             "5. 【策略组合审计】若 draft_strategies 存在，检查稳胆/二串是否混入证据C/D级、冷门分>=30或被你改判降星的场次，若有则修正。\n"
