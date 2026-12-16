@@ -2526,8 +2526,10 @@ def fetch_gemini_injury_intel(
     items: list,
     max_matches: int = 12,
     api_key: str | None = None,
-    timeout: tuple[int, int] = (8, 30),
-    chunk_size: int = 4,
+    timeout: tuple[int, int] = (8, 40),
+    chunk_size: int = 3,
+    models: list[str] | None = None,
+    diag_out: list[str] | None = None,
 ) -> int:
     """Fallback Google Search grounding via Gemini Flash for matches lacking ESPN injury data."""
     key_tok = api_key if api_key is not None else GEMINI_API_KEY
@@ -2555,7 +2557,15 @@ def fetch_gemini_injury_intel(
     from concurrent.futures import ThreadPoolExecutor
     from modeling.entity_mapper import cn_to_en_key
 
-    def _query_chunk(chunk_items: list[dict]) -> tuple[int, int]:
+    # Prefer discovered Flash models (faster & higher quota for Google Search grounding), then fallback
+    raw_models = list(models) if models else discover_best_gemini_models()
+    flash_first = [m for m in raw_models if "flash" in m.lower()] + [m for m in raw_models if "flash" not in m.lower()]
+    for fb in ("gemini-2.5-flash", "gemini-2.0-flash"):
+        if fb not in flash_first:
+            flash_first.append(fb)
+    search_models = flash_first[:4]
+
+    def _query_chunk(chunk_items: list[dict]) -> tuple[int, int, str]:
         match_lines: list[str] = []
         id_map: dict[str, dict] = {}
         key_map: dict[str, dict] = {}
@@ -2577,13 +2587,9 @@ def fetch_gemini_injury_intel(
             + "\n".join(match_lines)
         )
 
-        models_to_try = [
-            ("gemini-2.5-flash", {"temperature": 0.1, "thinkingConfig": {"thinkingBudget": 0}}),
-            ("gemini-2.0-flash", {"temperature": 0.1}),
-        ]
         raw_txt = ""
         last_err = ""
-        for model_name, gen_cfg in models_to_try:
+        for model_name in search_models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key_tok}"
             try:
                 resp = requests.post(
@@ -2591,17 +2597,22 @@ def fetch_gemini_injury_intel(
                     json={
                         "contents": [{"parts": [{"text": prompt}]}],
                         "tools": [{"google_search": {}}],
-                        "generationConfig": gen_cfg,
+                        "generationConfig": {"temperature": 0.1},
                     },
                     timeout=timeout,
                 )
                 if resp.status_code != 200:
-                    last_err = f"{model_name} HTTP {resp.status_code}: {resp.text[:140]}"
+                    last_err = f"{model_name} HTTP {resp.status_code}: {resp.text[:100]}"
                     continue
                 payload = resp.json()
                 cands = (payload.get("candidates") or []) if isinstance(payload, dict) else []
                 parts = ((cands[0].get("content") or {}).get("parts") or []) if cands and isinstance(cands[0], dict) else []
-                raw_txt = "\n".join(str(p.get("text") or "") for p in parts if isinstance(p, dict) and p.get("text"))
+                # Skip thought parts if any; join actual text parts
+                raw_txt = "\n".join(
+                    str(p.get("text") or "")
+                    for p in parts
+                    if isinstance(p, dict) and not p.get("thought") and p.get("text")
+                )
                 if raw_txt.strip():
                     break
                 last_err = f"{model_name} 返回空文本"
@@ -2610,7 +2621,7 @@ def fetch_gemini_injury_intel(
 
         if not raw_txt.strip():
             print(f"[伤停联网兜底] 分批失败({len(chunk_items)}场): {last_err}")
-            return 0, 0
+            return 0, 0, last_err
 
         c_filled = 0
         c_checked = 0
@@ -2621,7 +2632,6 @@ def fetch_gemini_injury_intel(
             tag_id, note = m.group(1).strip(), m.group(2).strip()
             jc_target = id_map.get(tag_id) or key_map.get(tag_id)
             if not jc_target:
-                # Fallback: match by home & away team name mentioned in tag_id or line
                 for jc_cand in id_map.values():
                     h_c, a_c = jc_cand.get("home", ""), jc_cand.get("away", "")
                     if h_c and a_c and (h_c in tag_id or (h_c in line and a_c in line)):
@@ -2635,20 +2645,33 @@ def fetch_gemini_injury_intel(
                     jc_target["web_injury_note"] = note[:120]
                     c_filled += 1
         if c_checked == 0:
-            print(f"[伤停联网兜底] 解析0场，原文片段: {raw_txt[:160]!r}")
-        return c_checked, c_filled
+            err_msg = f"解析0场({raw_txt[:80]!r})"
+            print(f"[伤停联网兜底] {err_msg}")
+            return 0, 0, err_msg
+        return c_checked, c_filled, ""
 
     chunks = [targets[i : i + max(1, chunk_size)] for i in range(0, len(targets), max(1, chunk_size))]
     total_checked = 0
     total_filled = 0
+    chunk_errs: list[str] = []
     if len(chunks) == 1:
-        total_checked, total_filled = _query_chunk(chunks[0])
+        ch, fi, err = _query_chunk(chunks[0])
+        total_checked, total_filled = ch, fi
+        if err:
+            chunk_errs.append(err)
     else:
         with ThreadPoolExecutor(max_workers=min(3, len(chunks))) as ex:
-            for ch, fi in ex.map(_query_chunk, chunks):
+            for ch, fi, err in ex.map(_query_chunk, chunks):
                 total_checked += ch
                 total_filled += fi
+                if err:
+                    chunk_errs.append(err)
     print(f"[伤停联网兜底] Gemini Search 核查 {total_checked}/{len(targets)} 场，补充伤停/轮换风险 {total_filled} 场")
+    if diag_out is not None:
+        if total_checked == 0 and chunk_errs:
+            diag_out.append(f"伤停检索失败({chunk_errs[0][:60]})")
+        else:
+            diag_out.append(f"伤停核查{total_checked}/{len(targets)}场")
     return total_filled
 
 
@@ -2656,7 +2679,10 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
     if not GEMINI_API_KEY or not items:
         return {}, "内置量化规则"
 
-    fetch_gemini_injury_intel(items[:15], max_matches=12, timeout=(8, 35))
+    models = discover_best_gemini_models()
+    inj_diag: list[str] = []
+    fetch_gemini_injury_intel(items[:15], max_matches=12, timeout=(8, 40), models=models, diag_out=inj_diag)
+    inj_suffix = f" | {inj_diag[0]}" if inj_diag else ""
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items[:15]]
 
@@ -2837,7 +2863,6 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
                     break
         return out
 
-    models = discover_best_gemini_models() if GEMINI_API_KEY else []
     if models:
         print(f"[Gemini] 候选模型顺序: {models}")
     deadline = time.monotonic() + 540.0
@@ -2865,8 +2890,8 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             hit_m = mode.split("(")[0].split(" ")[0]
             c_models = ([hit_m] + [x for x in models if x != hit_m]) if hit_m in models else list(models)
             parsed, critic_tag = _run_red_team_critic(parsed, c_models, critic_deadline)
-            return parsed, f"{mode}{critic_tag}"
-        return {}, f"AI 暂不可用({last_err})，已使用结构化规则分析"
+            return parsed, f"{mode}{critic_tag}{inj_suffix}"
+        return {}, f"AI 暂不可用({last_err})，已使用结构化规则分析{inj_suffix}"
 
     merged: dict = {}
     used_mode = ""
@@ -2887,7 +2912,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             last_err = err
 
     if not merged:
-        return {}, f"AI 暂不可用({last_err})，已使用结构化规则分析"
+        return {}, f"AI 暂不可用({last_err})，已使用结构化规则分析{inj_suffix}"
 
     if eligible_nums:
         elig_compact = []
@@ -2939,7 +2964,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             print(f"[策略终审失败] {err_s}")
     critic_deadline = max(deadline, time.monotonic() + 120.0)
     merged, critic_tag = _run_red_team_critic(merged, cur_models, critic_deadline)
-    return merged, f"{used_mode or '智能体分批深度研判'}{critic_tag}"
+    return merged, f"{used_mode or '智能体分批深度研判'}{critic_tag}{inj_suffix}"
 
 
 # ================= 主流程 =================

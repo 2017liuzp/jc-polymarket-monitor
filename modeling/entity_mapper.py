@@ -66,6 +66,14 @@ LEAGUE_REGISTRY: dict[str, LeagueInfo] = {
     "美职": LeagueInfo("MLS", "美职", None, 130, "usa.1", tier=2),
     "美职联": LeagueInfo("MLS", "美职", None, 130, "usa.1", tier=2),
     "巴甲": LeagueInfo("BRASILEIRAO", "巴甲", None, 268, "bra.1", tier=2),
+    "英联杯": LeagueInfo("EFL_CUP", "英联杯", None, None, "eng.league_cup", tier=2),
+    "联赛杯": LeagueInfo("EFL_CUP", "英联杯", None, None, "eng.league_cup", tier=2),
+    "足总杯": LeagueInfo("FA_CUP", "足总杯", None, None, "eng.fa", tier=2),
+    "国王杯": LeagueInfo("COPA_DEL_REY", "国王杯", None, None, "esp.copa_del_rey", tier=2),
+    "德国杯": LeagueInfo("DFB_POKAL", "德国杯", None, None, "ger.dfb_pokal", tier=2),
+    "意杯": LeagueInfo("COPPA_ITALIA", "意杯", None, None, "ita.coppa_italia", tier=2),
+    "意大利杯": LeagueInfo("COPPA_ITALIA", "意杯", None, None, "ita.coppa_italia", tier=2),
+    "法国杯": LeagueInfo("COUPE_DE_FRANCE", "法国杯", None, None, "fra.coupe_de_france", tier=2),
 }
 
 _LATIN_TRANS = str.maketrans(
