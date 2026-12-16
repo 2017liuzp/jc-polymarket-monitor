@@ -216,8 +216,11 @@ def compute_upset_score(
         return {"score": 0, "level": "NONE", "favorite": None, "reasons": []}
 
     fav_side = "home" if sharp_1x2["home"] >= sharp_1x2["away"] else "away"
+    dog_side = "away" if fav_side == "home" else "home"
     fav_prob = sharp_1x2[fav_side]
-    if fav_prob < 0.55:
+    prob_edge = fav_prob - sharp_1x2[dog_side]
+    has_high_nlr = bf_net_loss_ratio is not None and float(bf_net_loss_ratio) >= 0.20
+    if fav_prob < 0.40 or (fav_prob < 0.50 and prob_edge < 0.08 and not has_high_nlr):
         return {"score": 0, "level": "NONE", "favorite": None, "reasons": []}
 
     score = 0.0
@@ -342,7 +345,10 @@ def compute_upset_score(
 
     if bf_net_loss_ratio is not None and float(bf_net_loss_ratio) >= 0.20:
         nlr = float(bf_net_loss_ratio)
-        score += min(14.0, (nlr / 0.35) * 14.0) * bf_mult
+        pts = min(14.0, (nlr / 0.35) * 14.0)
+        if nlr >= 0.45:
+            pts += min(10.0, ((nlr - 0.45) / 0.35) * 10.0)
+        score += pts * bf_mult
         suffix = "(薄市降权)" if bf_mult < 1.0 else ""
         reasons.append(f"必发庄家净亏占比{nlr*100:.1f}%(≥20%阈值){suffix}")
 

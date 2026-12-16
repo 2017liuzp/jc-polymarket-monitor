@@ -98,12 +98,45 @@ class TestMicrostructureFactors(unittest.TestCase):
         self.assertAlmostEqual(guard["fav_rel_spread"], 0.10, places=3)
 
     def test_betfair_commission_parity(self) -> None:
-        # Ukraine example from PDF p.54: bf=1.93 vs euro=1.89 => net=1+0.93*0.95=1.8835 <= 1.89 (true hot)
-        # Away bf=4.00 vs euro=3.50 (ignored >3.50), draw bf=3.50 vs euro=3.20 => net=3.375 vs 3.20 (+5.47% lay pressure)
-        res = calc_betfair_commission_parity(bf_prices=(1.93, 3.50, 4.00), euro_odds=(1.89, 3.20, 3.50))
+        # True inversion: raw bf=1.85 <= euro=1.89 * 0.99 (true hot)
+        # Equal/slightly higher bf=2.04 vs euro=2.04 must NOT falsely trigger true_hot_sides
+        # Draw bf=3.50 vs euro=3.20 => net=3.375 vs 3.20 (+5.47% lay pressure)
+        res = calc_betfair_commission_parity(bf_prices=(1.85, 3.50, 4.00), euro_odds=(1.89, 3.20, 3.50))
         self.assertIsNotNone(res)
         self.assertIn("home", res["true_hot_sides"])
         self.assertIn("draw", res["lay_pressure_sides"])
+
+        res_eq = calc_betfair_commission_parity(bf_prices=(3.40, 3.30, 2.04), euro_odds=(3.40, 3.30, 2.04))
+        self.assertIsNotNone(res_eq)
+        self.assertEqual(res_eq["true_hot_sides"], [])
+
+        # High Betfair net-loss ratio (>=20%) must suppress "true hot" label in evaluate_microstructure_factors
+        from modeling.microstructure_factors import evaluate_microstructure_factors
+        from modeling.signal_engine import compute_upset_score
+
+        micro = evaluate_microstructure_factors(
+            sharp_1x2={"home": 0.30, "draw": 0.284, "away": 0.416},
+            bf_prices=(3.50, 3.30, 1.85),
+            euro_odds=(3.40, 3.30, 1.95),
+            bf_net_loss_ratio=0.798,
+        )
+        self.assertEqual((micro.get("commission_parity") or {}).get("true_hot_sides"), [])
+        self.assertTrue(any("79.8%" in h for h in micro["highlights"]))
+        self.assertFalse(any("真热" in h for h in micro["highlights"]))
+
+        # Mid-range favorite (41.6% / -0.25) with extreme 79.8% net-loss ratio must NOT return 0 upset score
+        upset = compute_upset_score(
+            sharp_1x2={"home": 0.30, "draw": 0.284, "away": 0.416},
+            fund_1x2=None,
+            tactical={},
+            dynamic={},
+            weather={},
+            pm_fav_obi=-0.37,
+            microstructure=micro,
+            bf_net_loss_ratio=0.798,
+        )
+        self.assertGreaterEqual(upset["score"], 30)
+        self.assertIn(upset["level"], ("MEDIUM", "HIGH"))
 
     def test_big_trade_major_pct_and_turnover_signals(self) -> None:
         trades = [
