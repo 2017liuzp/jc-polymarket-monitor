@@ -426,7 +426,7 @@ def build_bfindex_ai_brief(bfi: dict | None) -> dict | None:
             if h is None:
                 return ""
             if h <= 3.0:
-                return "[临场实锤]"
+                return "[赛前3小时内]"
             if h > 12.0:
                 return "[早盘]"
             return ""
@@ -547,8 +547,12 @@ def load_latest_bfindex_big_trades(max_age_hours: float = 36.0) -> tuple[list[di
                 if r["kickoff_ts"] is None or (now_ts - 3 * 3600) <= r["kickoff_ts"] <= (now_ts + 72 * 3600)
             ]
             if fresh:
-                all_rows.extend(fresh)
-                loaded_mkts.append(f"{mkt}{len(fresh)}笔")
+                fresh = list({big_trade_uid(t):t for t in fresh if t.get("record_ts")
+                              and t["record_ts"] <= min(now_ts+300,t.get("kickoff_ts") or now_ts)}.values())
+                if fresh:
+                    all_rows.extend(fresh)
+                    age = max(0,int((now_ts-max(t["record_ts"] for t in fresh))/60))
+                    loaded_mkts.append(f"{mkt}{len(fresh)}笔·最新距今{age}分")
         except Exception as e:
             print(f"[BFindex大单] 解析 {fp} 异常: {type(e).__name__}: {e}")
     all_rows.sort(key=lambda x: x["amount"], reverse=True)
@@ -665,9 +669,14 @@ def summarize_std_big_trades(trades: list[dict]) -> dict[str, dict[str, int | fl
     return summary
 
 
-def big_trade_uid(t: dict) -> str:
+def _legacy_uid(t: dict) -> str:
     """单笔大额交易唯一指纹，用于跨轮对比识别本轮新出现的大单。"""
     return f"{t.get('market','')}|{t.get('option','')}|{t.get('side','')}|{t.get('amount',0)}|{t.get('record_time','')}"
+
+
+def big_trade_uid(t: dict) -> str:
+    return "|".join(str(t.get(k) or "") for k in
+                    ("kickoff_ts","home","away","record_ts","price")) + "|" + _legacy_uid(t)
 
 
 def annotate_big_trades_delta(
@@ -676,9 +685,13 @@ def annotate_big_trades_delta(
 ) -> tuple[list[dict], dict]:
     """
     对比上一轮快照，给本轮新冒出的大单打上 is_new=True 标记，
-    并计算标盘主/平/客净买卖额较上轮的增量变化。
+    只计算新观察到的交易，限量窗口中消失的记录不代表反向成交。
     """
-    prev_uids = set((prev_snap or {}).get("uids") or [])
+    history = (prev_snap or {}).get("uids") or []
+    prev_uids = set(history)
+    latest = (prev_snap or {}).get("latest") or {}
+    seen = set()
+    next_latest = dict(latest)
     prev_net = (prev_snap or {}).get("std_net") if isinstance((prev_snap or {}).get("std_net"), dict) else None
     has_prev = bool(prev_uids) or (prev_net is not None)
 
@@ -687,8 +700,15 @@ def annotate_big_trades_delta(
     new_count = 0
     for t in trades:
         uid = big_trade_uid(t)
+        if uid in seen:
+            continue
+        seen.add(uid)
         cur_uids.append(uid)
-        is_new = has_prev and (uid not in prev_uids)
+        market = t.get("market","")
+        stamp = t.get("record_ts") or 0
+        next_latest[market] = max(stamp,next_latest.get(market,0))
+        is_new = bool(has_prev and uid not in prev_uids and _legacy_uid(t) not in prev_uids
+                      and stamp and stamp >= latest.get(market,0))
         if is_new:
             new_count += 1
         item = dict(t)
@@ -702,21 +722,23 @@ def annotate_big_trades_delta(
     }
 
     delta_parts: list[str] = []
-    if prev_net is not None:
+    if new_count:
+        delta_parts.append(f"新见{new_count}笔（限量样本）")
+        added = summarize_std_big_trades([t for t in annotated if t["is_new"]])
         side_cn = {"home": "主胜", "draw": "平局", "away": "客胜"}
         for k in ("home", "draw", "away"):
-            diff = cur_net[k] - int(prev_net.get(k) or 0)
+            diff = added[k]["buy"] - added[k]["sell"]
             if abs(diff) >= 1000:
                 if diff > 0:
                     delta_parts.append(f"{side_cn[k]}净买+${diff/1000:.1f}k")
                 else:
                     delta_parts.append(f"{side_cn[k]}净卖+${abs(diff)/1000:.1f}k")
-    elif new_count > 0:
-        delta_parts.append(f"新增{new_count}笔大单")
+
 
     delta_summary = " / ".join(delta_parts)
     snap_payload = {
-        "uids": cur_uids[:40],
+        "uids": list(dict.fromkeys(cur_uids + list(history)))[:512],
+        "latest": next_latest,
         "std_net": cur_net,
         "new_count": new_count,
         "delta_summary": delta_summary,
