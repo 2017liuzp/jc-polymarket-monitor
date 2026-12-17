@@ -26,54 +26,93 @@ def pinnacle(rows, fixture_id, now):
     return None
 
 
-def supplement(matches, primary, names, normalize):
+def supplement(matches, primary, names, normalize, history=None):
     key = env("API_FOOTBALL_KEY")
     budget = limit("ODDS_BACKUP_CALLS", 5, 20)
-    if not key or not budget:
-        return "API-Football未启用"
+    if not key:
+        return "API-Football未配置 API_FOOTBALL_KEY"
+    if not budget:
+        return "API-Football补采上限为0"
     now = time.time()
     fixtures = {}
-    calls = hits = 0
+    calls = hits = reused = missing = unmatched = invalid = deferred = 0
+    history = history if history is not None else {}
+    failure = "接口或格式异常"
 
     def fetch(resource, **params):
-        nonlocal calls
+        nonlocal calls, failure
         calls += 1
         r = requests.get("https://v3.football.api-sports.io/" + resource,
                          headers={"x-apisports-key": key}, params=params,
                          timeout=(5, 12), allow_redirects=False)
         if r.status_code != 200:
+            failure = f"HTTP {r.status_code}"
             raise ValueError
         obj = r.json()
-        if obj.get("errors") or not isinstance(obj["response"], list):
+        if obj.get("errors"):
+            failure = "接口或格式异常（额度或权限等）"
+            raise ValueError
+        if not isinstance(obj["response"], list):
             raise ValueError
         return obj["response"]
 
+    active = [j for j in matches if 1800 < (j.get("kickoff_ts") or 0) - now <= 27000]
+    if not active:
+        return "API-Football等待补采窗口（赛前7.5小时至30分钟）"
+    pending = []
+    for jc in active:
+        if triple(primary(jc).get("euro_pin")):
+            continue
+        home, away = map(normalize, names(jc))
+        if not home or not away or home == away:
+            missing += 1
+            continue
+        ts = jc["kickoff_ts"]
+        ident = f"{ts}|{home}|{away}"
+        state = history.setdefault(ident, {})
+        if triple(state.get("prices")) and now < state.get("until", 0):
+            jc["backup_pin"], jc["pin_updated"] = state["prices"], state["updated"]
+            reused += 1
+            continue
+        pending.append((ts, home, away, jc, state))
+    if not pending and not missing and not reused:
+        return "API-Football无需补采（主源已覆盖）"
     try:
-        for jc in sorted(matches, key=lambda j: j.get("kickoff_ts") or 0):
-            ts = jc.get("kickoff_ts") or 0
-            if not 1800 < ts - now <= 27000 or triple(primary(jc).get("euro_pin")):
-                continue
-            home, away = map(normalize, names(jc))
-            if not home or not away or home == away:
-                continue
+        for index, (ts, home, away, jc, state) in enumerate(sorted(
+                pending, key=lambda item: (item[4].get("attempt", 0), item[0]))):
             day = datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
             if calls >= budget:
+                deferred = len(pending) - index
                 break
             if day not in fixtures:
                 if calls + 2 > budget:
-                    break
+                    deferred += 1
+                    continue
                 fixtures[day] = fetch("fixtures", date=day, timezone="UTC")
+            state["attempt"] = now
             ids = [f["fixture"]["id"] for f in fixtures[day]
                    if f["fixture"]["status"]["short"] == "NS"
                    and abs(f["fixture"]["timestamp"] - ts) <= 900
                    and normalize(f["teams"]["home"]["name"]) == home
                    and normalize(f["teams"]["away"]["name"]) == away]
             if len(ids) != 1:
+                unmatched += 1
                 continue
-            quote = pinnacle(fetch("odds", fixture=ids[0], bookmaker=4, bet=1), ids[0], now)
+            rows = fetch("odds", fixture=ids[0], bookmaker=4, bet=1)
+            try:
+                quote = pinnacle(rows, ids[0], time.time())
+            except (ValueError, LookupError, TypeError, AttributeError, OverflowError):
+                quote = None
             if quote and ts > time.time() + 1800:
                 jc["backup_pin"], jc["pin_updated"] = quote
                 hits += 1
+                updated = datetime.fromisoformat(quote[1].replace("Z", "+00:00")).timestamp()
+                state.update(prices=quote[0], updated=quote[1], until=min(updated+10800, now+900))
+            else:
+                invalid += 1
     except (requests.RequestException, ValueError, LookupError, TypeError, AttributeError, OverflowError):
-        return f"API-Football补齐{hits}场，接口或格式异常，已停止补采"
-    return f"API-Football补齐平博{hits}场（{calls}次请求）"
+        return f"API-Football补齐{hits}场，{failure}，已停止补采"
+    stats = [(reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
+             (invalid,"缺有效报价"), (deferred,"额度轮候")]
+    detail = "".join(f"，{name}{count}场" for count, name in stats if count)
+    return f"API-Football补齐平博{hits}场（{calls}次请求）{detail}"
