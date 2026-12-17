@@ -1,4 +1,5 @@
-name: Manual JC & Polymarket Monitor
+name: 绿茵风向标 · 赛前采集
+run-name: ${{ github.event_name == 'push' && 'BFindex 更新 · 自动采集并发送邮件' || inputs.mode }}
 
 on:
   push:
@@ -8,11 +9,15 @@ on:
       - "bfindex_data/*.csv"
   workflow_dispatch:
     inputs:
-      confirm_send:
-        description: "确认手动发送赛前分析邮件（防外部定时API误触发）"
+      mode:
+        description: "选择操作（仅采集会更新台账和网页，不写入 Google 表格）"
         required: true
-        type: boolean
-        default: false
+        type: choice
+        default: "请选择操作（不执行）"
+        options:
+          - "请选择操作（不执行）"
+          - "仅采集"
+          - "采集并发送邮件"
 
 concurrency:
   group: jc-polymarket-monitor
@@ -23,7 +28,11 @@ permissions:
 
 jobs:
   run-monitor:
-    if: github.event_name == 'push' || inputs.confirm_send == true
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' &&
+        (inputs.mode == '仅采集' || inputs.mode == '采集并发送邮件')))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -40,11 +49,12 @@ jobs:
       - name: Run monitor script
         id: monitor
         env:
-          GOOGLE_SHEETS_CREDENTIALS: ${{ secrets.GOOGLE_SHEETS_CREDENTIALS }}
-          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
-          QQ_EMAIL: ${{ secrets.QQ_EMAIL }}
-          QQ_AUTH_CODE: ${{ secrets.QQ_AUTH_CODE }}
-          TO_EMAIL: ${{ secrets.TO_EMAIL }}
+          MONITOR_MODE: ${{ github.event_name == 'push' && '采集并发送邮件' || inputs.mode }}
+          GOOGLE_SHEETS_CREDENTIALS: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.GOOGLE_SHEETS_CREDENTIALS || '' }}
+          GOOGLE_SHEET_ID: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.GOOGLE_SHEET_ID || '' }}
+          QQ_EMAIL: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.QQ_EMAIL || '' }}
+          QQ_AUTH_CODE: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.QQ_AUTH_CODE || '' }}
+          TO_EMAIL: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.TO_EMAIL || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           PROXY_500_URL: ${{ secrets.PROXY_500_URL }}

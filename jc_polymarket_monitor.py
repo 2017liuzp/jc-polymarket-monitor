@@ -2958,6 +2958,13 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
 
 # ================= 主流程 =================
 def main():
+    # Dispatch must explicitly choose a mode. Preserve direct CLI behavior.
+    default_mode = "" if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" else "采集并发送邮件"
+    mode = os.getenv("MONITOR_MODE", default_mode)
+    if mode not in ("仅采集", "采集并发送邮件"):
+        print("未选择有效操作，跳过赛前任务")
+        return
+    send_report = mode == "采集并发送邮件"
     now_bj = datetime.now(BJ_TZ)
     now_str, now_hm = now_bj.strftime("%Y-%m-%d %H:%M"), now_bj.strftime("%H:%M")
     prev_snap = load_snapshot()
@@ -3536,7 +3543,7 @@ def main():
             if raw_strat:
                 ai_map["_strategies"] = raw_strat
         validated_strategies, st_html = validate_and_build_strategies(eligible_items, raw_strat)
-        if validated_strategies:
+        if send_report and validated_strategies:
             upsert_strategies_to_sheet(biz_date, validated_strategies)
 
         # The dashboard must display the same validated legs as the email.
@@ -3558,7 +3565,7 @@ def main():
     elif st_html:
         combos_html = f"""
         <div style="background:#ffffff;border:1px solid #93c5fd;border-left:4px solid #2563eb;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#1e293b;line-height:1.75;">
-          <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日四档量化策略（临场成熟场次 {len(eligible_items)}/{len(items)} · 已同步谷歌实盘库）</div>
+          <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日四档量化策略（临场成熟场次 {len(eligible_items)}/{len(items)}）</div>
           {st_html}
         </div>"""
     if generate_dashboard_html is not None:
@@ -3578,6 +3585,12 @@ def main():
             print(f"[Dashboard] 金融终端网页已生成 -> {dash_path}")
         except Exception as e:
             print(f"[Dashboard] 生成异常(已忽略): {type(e).__name__}: {e}")
+
+    if not send_report:
+        if jc_err:
+            raise RuntimeError(jc_err)
+        print(f"仅采集完成，共 {len(items)} 场。未发送邮件，未写入 Google 表格。")
+        return
 
     err_banner = f"<div style='background:#fef2f2;color:#b91c1c;padding:8px 12px;border-radius:6px;font-size:12px;margin-bottom:12px;'>⚠ {jc_err}</div>" if jc_err else ""
     empty_msg = f"<div style='background:#fff;padding:20px;border-radius:8px;text-align:center;color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</div>"
