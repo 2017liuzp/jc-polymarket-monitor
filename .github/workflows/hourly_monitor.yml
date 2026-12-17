@@ -18,6 +18,8 @@ on:
           - "请选择操作（不执行）"
           - "仅采集"
           - "采集并发送邮件"
+          - "实时采集BFindex＋全数据分析"
+          - "实时采集BFindex＋全数据分析＋发送邮件"
 
 concurrency:
   group: jc-polymarket-monitor
@@ -32,11 +34,13 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' ||
        (github.event_name == 'workflow_dispatch' &&
-        (inputs.mode == '仅采集' || inputs.mode == '采集并发送邮件')))
+        (inputs.mode == '仅采集' || inputs.mode == '实时采集BFindex＋全数据分析' || inputs.mode == '采集并发送邮件' || inputs.mode == '实时采集BFindex＋全数据分析＋发送邮件')))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -46,15 +50,21 @@ jobs:
       - name: Install dependencies
         run: pip install requests gspread google-auth
 
+      - name: 等待阿里云本次 BFindex 导出并验证四份文件
+        if: github.event_name == 'workflow_dispatch' && startsWith(inputs.mode, '实时采集BFindex')
+        timeout-minutes: 15
+        run: python -m collector.refresh
+
       - name: Run monitor script
         id: monitor
         env:
-          MONITOR_MODE: ${{ github.event_name == 'push' && '采集并发送邮件' || inputs.mode }}
-          GOOGLE_SHEETS_CREDENTIALS: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.GOOGLE_SHEETS_CREDENTIALS || '' }}
-          GOOGLE_SHEET_ID: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.GOOGLE_SHEET_ID || '' }}
-          QQ_EMAIL: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.QQ_EMAIL || '' }}
-          QQ_AUTH_CODE: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.QQ_AUTH_CODE || '' }}
-          TO_EMAIL: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.TO_EMAIL || '' }}
+          BF45_TRIGGER: ${{ github.event_name }}
+          MONITOR_MODE: ${{ github.event_name == 'push' && '采集并发送邮件' || inputs.mode == '实时采集BFindex＋全数据分析＋发送邮件' && '采集并发送邮件' || inputs.mode == '实时采集BFindex＋全数据分析' && '仅采集' || inputs.mode }}
+          GOOGLE_SHEETS_CREDENTIALS: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件' || inputs.mode == '实时采集BFindex＋全数据分析＋发送邮件') && secrets.GOOGLE_SHEETS_CREDENTIALS || '' }}
+          GOOGLE_SHEET_ID: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件' || inputs.mode == '实时采集BFindex＋全数据分析＋发送邮件') && secrets.GOOGLE_SHEET_ID || '' }}
+          QQ_EMAIL: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件' || inputs.mode == '实时采集BFindex＋全数据分析＋发送邮件') && secrets.QQ_EMAIL || '' }}
+          QQ_AUTH_CODE: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件' || inputs.mode == '实时采集BFindex＋全数据分析＋发送邮件') && secrets.QQ_AUTH_CODE || '' }}
+          TO_EMAIL: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件' || inputs.mode == '实时采集BFindex＋全数据分析＋发送邮件') && secrets.TO_EMAIL || '' }}
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
           DASHSCOPE_WORKSPACE: ${{ vars.DASHSCOPE_WORKSPACE }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

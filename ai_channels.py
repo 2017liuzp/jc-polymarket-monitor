@@ -138,6 +138,8 @@ class Channels:
             candidates = [model]
             if name == "QWEN" and system and self.routes[name][2] != model:
                 candidates.append(self.routes[name][2])
+                if getattr(self, "prefer_review_backup", False):
+                    candidates.reverse()
             for candidate in candidates:
                 if name in self.disabled:
                     break
@@ -169,10 +171,12 @@ class Channels:
                                 return value, label, ""
                     except (LookupError, TypeError, AttributeError, ValueError):
                         err = "响应结构异常"
-                if system and err == "输出截断":
+                if system and err in ("输出截断", "JSON解析失败", "字段或比赛标识不合格"):
+                    if name == "QWEN" and candidate == "qwen4-max":
+                        self.prefer_review_backup = True
                     # Keep the configured hard limit and retry only via existing fallback routes.
                     body["messages"] = [dict(role="system",content=spec+
-                        "上次输出超限。只给必要改判，保留结构化字段，text最多90字。"), body["messages"][1]]
+                        "上次格式或长度不合格。严格输出合法JSON。只给必要改判，保留结构化字段，text最多90字。"), body["messages"][1]]
                 stage = "复核" if system else "分析"
                 reason = f"{candidate} {stage} {err}"
                 print("[AI通道]", reason)

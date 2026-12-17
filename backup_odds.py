@@ -1,29 +1,58 @@
 """Optional API-Football v3 pre-match Pinnacle 1X2 fallback."""
 from datetime import datetime, timezone
 import time
+from statistics import median
 import requests
 from ai_channels import env, limit
 from market_v4 import triple
 
 
-def pinnacle(rows, fixture_id, now):
+def diagnose(errors, status):
+    # Never include provider messages, URLs or credentials in the report.
+    msg = str(errors).lower()
+    if status == 429 or any(k in msg for k in ("rate limit","per minute","too many")):
+        return "请求频率或配额受限"
+    if any(k in msg for k in ("quota","requests limit","daily limit","request limit","reached the limit")):
+        return "请求额度已用尽"
+    if "ip address" in msg or "allowed ip" in msg:
+        return "出口IP受限"
+    if status==401 or any(k in msg for k in ("api key","apikey","api-key","token","invalid key")):
+        return "请检查密钥及直连接口"
+    if "plan" in msg or "subscription" in msg:
+        return "套餐限制" + ("（日期或赛季）" if "date" in msg or "season" in msg else "")
+    if status==403 or "access" in msg:
+        return "访问被拒绝"
+    return "接口错误，原因未确认"
+
+
+def quotes(rows, fixture_id, now):
+    books = {}
+    pin = None
     for row in rows:
         if row["fixture"]["id"] != fixture_id:
             continue
         stamp = datetime.fromisoformat(row["update"].replace("Z", "+00:00"))
-        if not stamp.tzinfo or not 0 <= now - stamp.timestamp() <= 3 * 3600:
+        if not stamp.tzinfo or not 0 <= now-stamp.timestamp() <= 10800:
             continue
         for book in row["bookmakers"]:
-            if book["id"] != 4 or book["name"].casefold() != "pinnacle":
-                continue
             for bet in book["bets"]:
                 if bet["id"] != 1 or bet["name"] != "Match Winner" or len(bet["values"]) != 3:
                     continue
-                odds = {v["value"]: v["odd"] for v in bet["values"]}
-                result = triple([odds.get(k) for k in ("Home", "Draw", "Away")])
-                if result:
-                    return list(result), row["update"]
-    return None
+                prices = {v["value"]: v["odd"] for v in bet["values"]}
+                result = triple([prices.get(k) for k in ("Home","Draw","Away")])
+                if not result:
+                    continue
+                name = book["name"].strip().casefold()
+                if book["id"]==4 and name=="pinnacle":
+                    pin = list(result),row["update"]
+                elif name and name!="pinnacle" and book["id"]!=4:
+                    books[book["id"]] = result
+    consensus = [round(median(col),3) for col in zip(*books.values())] if len(books)>=3 else None
+    return pin, consensus
+
+
+def pinnacle(rows, fixture_id, now):
+    return quotes(rows,fixture_id,now)[0]
 
 
 # Exact aliases only. No inference from a single team or kickoff alone.
@@ -53,22 +82,24 @@ def supplement(matches, primary, names, normalize, history=None):
     fixtures = {}
     calls = hits = reused = missing = unmatched = invalid = deferred = 0
     history = history if history is not None else {}
+    composites = 0
     failure = "接口或格式异常"
 
     def fetch(resource, **params):
         nonlocal calls, failure
         calls += 1
+        failure = resource+" 网络连接异常"
         r = requests.get("https://v3.football.api-sports.io/" + resource,
                          headers={"x-apisports-key": key}, params=params,
                          timeout=(5, 12), allow_redirects=False)
-        if r.status_code != 200:
-            failure = f"HTTP {r.status_code}"
-            raise ValueError
-        obj = r.json()
-        if obj.get("errors"):
-            codes = str(obj["errors"]).lower()
-            failure = ("额度或频率受限" if any(k in codes for k in ("limit","quota","requests")) else
-                       "套餐或权限不足" if any(k in codes for k in ("access","plan","key")) else "接口返回错误")
+        failure = f"{resource} HTTP {r.status_code}"
+        try:
+            obj = r.json()
+        except ValueError:
+            failure += "，非JSON响应"
+            raise
+        if r.status_code != 200 or obj.get("errors"):
+            failure += "，" + diagnose(obj.get("errors"),r.status_code)
             raise ValueError
         if not isinstance(obj["response"], list):
             raise ValueError
@@ -79,7 +110,8 @@ def supplement(matches, primary, names, normalize, history=None):
         return "API-Football等待补采窗口（赛前7.5小时至30分钟）"
     pending = []
     for jc in active:
-        if triple(primary(jc).get("euro_pin")):
+        source = primary(jc) or {}
+        if triple(source.get("euro_pin")):
             continue
         h,a = names(jc)
         home = team_keys(jc.get("home"),h,normalize)
@@ -94,11 +126,11 @@ def supplement(matches, primary, names, normalize, history=None):
             jc["backup_pin"], jc["pin_updated"] = state["prices"], state["updated"]
             reused += 1
             continue
-        pending.append((ts, home, away, jc, state))
+        pending.append((ts, home, away, jc, state, not triple(source.get("euro"))))
     if not pending and not missing and not reused:
         return "API-Football无需补采（主源已覆盖）"
     try:
-        for index, (ts, home, away, jc, state) in enumerate(sorted(
+        for index, (ts, home, away, jc, state, need_euro) in enumerate(sorted(
                 pending, key=lambda item: (item[4].get("attempt", 0), item[0]))):
             day = datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
             if calls >= budget:
@@ -118,11 +150,14 @@ def supplement(matches, primary, names, normalize, history=None):
             if len(ids) != 1:
                 unmatched += 1
                 continue
-            rows = fetch("odds", fixture=ids[0], bookmaker=4, bet=1)
+            rows = fetch("odds", fixture=ids[0], bet=1)
             try:
-                quote = pinnacle(rows, ids[0], time.time())
+                quote, composite = quotes(rows, ids[0], time.time())
             except (ValueError, LookupError, TypeError, AttributeError, OverflowError):
-                quote = None
+                quote, composite = None, None
+            if need_euro and composite and ts>time.time()+1800 and not quote:
+                jc["backup_euro"] = composite
+                composites += 1
             if quote and ts > time.time() + 1800:
                 jc["backup_pin"], jc["pin_updated"] = quote
                 hits += 1
@@ -131,8 +166,8 @@ def supplement(matches, primary, names, normalize, history=None):
             else:
                 invalid += 1
     except (requests.RequestException, ValueError, LookupError, TypeError, AttributeError, OverflowError):
-        return f"API-Football补齐{hits}场，补采异常（{failure}），已停止补采"
-    stats = [(reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
-             (invalid,"缺有效报价"), (deferred,"额度轮候")]
+        return f"API-Football补齐平博{hits}场，综合补充{composites}场（{calls}次请求），补采异常（{failure}），已停止补采"
+    stats = [(composites,"另补综合欧赔"), (reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
+             (invalid,"缺有效平博报价"), (deferred,"额度轮候")]
     detail = "".join(f"，{name}{count}场" for count, name in stats if count)
     return f"API-Football补齐平博{hits}场（{calls}次请求）{detail}"

@@ -398,7 +398,13 @@ def run_locked(mode,lock):
         from collector.heartbeat import report
         code = "failed"
         try:
-            run_job(mode,pause,status)
+            from collector import refresh
+            try:
+                request = refresh.pending(int(time.time()))
+            except subprocess.SubprocessError:
+                print("读取手机请求失败，保留原定时采集")
+                request = None
+            run_job(mode,pause,status,request)
             last = json.loads(status.read_text()) if status.exists() else {}
             code = "paused" if pause.exists() else "failed" if last.get("failures") else "ok"
         finally:
@@ -410,14 +416,18 @@ def run_locked(mode,lock):
     run_job(mode,pause,status)
 
 
-def run_job(mode,pause,status):
+def run_job(mode,pause,status,request=None):
+    if request:
+        from collector.refresh import respond
     if pause.exists() and mode!="login":
+        if request:
+            respond(request,reason="paused")
         print("已暂停，需手动 login")
         return
     now=time.time()
     bj=datetime.fromtimestamp(now,bf.BJ_TZ)
     previous = json.loads(status.read_text()) if status.exists() else {}
-    if mode=="timer" and (6<=bj.hour<11 or (previous.get("next",0)>now and not (bj.hour==11 and bj.minute<5))):
+    if not request and mode=="timer" and (6<=bj.hour<11 or (previous.get("next",0)>now and not (bj.hour==11 and bj.minute<5))):
         return
     try:
         with tempfile.TemporaryDirectory(dir=STATE) as tmp:
@@ -430,10 +440,17 @@ def run_job(mode,pause,status):
                 return
             future=validate(folder,time.time())
             if not future:
+                if request:
+                    respond(request,reason="empty")
                 print("没有距开赛超过30分钟的场次，不推送")
                 save("status",dict(time=str(bj),message="无可更新场次",next=now+3600))
                 return
-            message="校验通过，未推送" if mode=="test" else publish(folder)
+            if request:
+                respond(request,folder)
+                message = "已回传本次手机请求的四份数据"
+                request = None
+            else:
+                message="校验通过，未推送" if mode=="test" else publish(folder)
             delay=interval((future[0]-time.time())/60)
             due = now + delay*60 - 30
             if due >= future[-1]-1800:
@@ -443,6 +460,11 @@ def run_job(mode,pause,status):
             print(message,len(future),"场")
             save("status",dict(time=str(bj),message=message,next=0 if mode=="test" else due))
     except Exception as exc:
+        if request:
+            try:
+                respond(request,reason="login" if isinstance(exc,LoginRequired) else "failed")
+            except Exception:
+                print("手机请求回执失败")
         failures = previous.get("failures",0)+1
         if isinstance(exc,LoginRequired) or mode=="login" or failures>=3:
             pause.touch()
