@@ -1,0 +1,63 @@
+name: V4 市场观察与周报
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+    - cron: "37 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      task:
+        type: choice
+        description: "不发送邮件，不修改赛前预测"
+        options: ["仅生成周报", "仅采集观察数据"]
+        default: "仅生成周报"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  sample:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'schedule' && github.event.schedule != '37 3 * * 1' && vars.V4_SAMPLING == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.task == '仅采集观察数据'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: v4-observations
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install requests gspread google-auth
+      - run: python v4_sampler.py
+        env:
+          PROXY_500_URL: ${{ secrets.PROXY_500_URL }}
+      - name: Commit observations without overwriting concurrent predictions
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for file in records.csv observations/*.jsonl; do
+            if [ -f "$file" ]; then git add -- "$file"; fi
+          done
+          if ! git diff --staged --quiet; then
+            git commit -m "data: V4 observations and close references"
+            git push origin HEAD:main
+          fi
+  weekly:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '37 3 * * 1') ||
+       (github.event_name == 'workflow_dispatch' && inputs.task == '仅生成周报'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: python v4_report.py > weekly.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v4-weekly
+          path: weekly.json

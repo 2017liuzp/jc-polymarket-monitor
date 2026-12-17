@@ -146,7 +146,7 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
             pass
 
         # Do not substitute the last pre-match snapshot for a closing quote.
-        if r.get("close_source") and r.get("entry_source"):
+        if r.get("close_source") and r.get("close_source") == r.get("entry_source"):
             try:
                 entry = datetime.fromisoformat(r["entry_at"])
                 close = datetime.fromisoformat(r["close_at"])
@@ -154,7 +154,7 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
                 price = float(r["signal_entry_odds"])
                 side = RESULT_TO_SIDE[r["signal_side"]]
                 if (entry.tzinfo and close.tzinfo and entry < close
-                        and 0 <= float(r["kickoff_ts"]) - close.timestamp() <= 300
+                        and 0 < float(r["kickoff_ts"]) - close.timestamp() <= 300
                         and all(math.isfinite(x) and x > 1 for x in odds + [price])):
                     clv_values.append(calc_clv(price, devig_1x2(*odds, method="shin")[side]))
             except (KeyError, TypeError, ValueError, OverflowError):
@@ -163,10 +163,16 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
         # 4. High Upset Alert accuracy
         try:
             u_score = float(r.get("upset_score") or 0)
-            if u_score >= 55 and r.get("upset_hit") in ("0", "1"):
-                upset_high_total += 1
-                if str(r.get("upset_hit") or "").strip() == "1":
-                    upset_high_hits += 1
+            if u_score >= 55:
+                if r.get("model_version") == "v4":
+                    # Settlement is against the actual frozen benchmark, not JC's shortest price.
+                    favorite = str(r.get("risk_favorite") or "").lower()
+                    if favorite in ("home", "away"):
+                        upset_high_total += 1
+                        upset_high_hits += int(favorite != RESULT_TO_SIDE[res])
+                elif r.get("upset_hit") in ("0", "1"):
+                    upset_high_total += 1
+                    upset_high_hits += int(r["upset_hit"] == "1")
         except (TypeError, ValueError):
             pass
 

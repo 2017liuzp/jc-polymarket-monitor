@@ -428,11 +428,6 @@ def evaluate_microstructure_factors(
     sharp_soft = calc_sharp_vs_soft_divergence(euro_odds, soft_odds, ah_water_split=ah_water_split)
     is_thin = bool(liq_guard and liq_guard.get("is_thin_market"))
 
-    nlr_val = float(bf_net_loss_ratio) if bf_net_loss_ratio is not None else None
-    if parity and nlr_val is not None and nlr_val >= 0.20 and parity.get("true_hot_sides"):
-        # Suppress "true hot" label when Betfair bookmaker net-loss ratio is already in >=20% upset alert zone
-        parity = dict(parity, true_hot_sides=[], suppressed_by_net_loss=True)
-
     highlights: list[str] = []
     if kaunitz and kaunitz.get("is_signal"):
         highlights.append(
@@ -440,11 +435,6 @@ def evaluate_microstructure_factors(
         )
     if sharp_soft and sharp_soft.get("note"):
         highlights.append(sharp_soft["note"])
-    if nlr_val is not None:
-        if nlr_val >= 0.20:
-            highlights.append(f"必发庄家净亏占比{nlr_val*100:.1f}%(≥20%下盘警报)")
-        elif nlr_val >= 0.10:
-            highlights.append(f"必发庄家净亏占比{nlr_val*100:.1f}%(10%~20%观察区)")
     if is_thin and liq_guard:
         highlights.append(f"必发低流动性降权({liq_guard['reason']})")
     else:

@@ -79,7 +79,7 @@ def _serialize_item(it: dict[str, Any], ai_text: str, idx: int) -> dict[str, Any
         "pin_factor": {
             "source": pin.get("source", ""),
             "pin_probs": pin.get("pin_probs"),
-            "evs": pin.get("evs"),
+            "evs": pin.get("jc_evs") or pin.get("evs"),
             "best_ev": pin.get("best_ev"),
             "best_side": pin.get("best_side"),
         },
@@ -105,7 +105,7 @@ def _serialize_item(it: dict[str, Any], ai_text: str, idx: int) -> dict[str, Any
         if pm_1x2
         else None,
         "quant": {
-            "mode": quant.get("model_mode", "none"),
+            "mode": quant.get("source_label") or quant.get("model_mode", "none"),
             "probs": quant.get("probs") or {},
             "goals": quant.get("goals"),
             "best_value_bet": vb,
@@ -643,7 +643,7 @@ function renderQuantBox(m) {
   return `
     <div class="quant-strip">
       <div class="q-box">
-        <div class="q-box-title">融合1X2概率 [${esc(q.mode)}]</div>
+        <div class="q-box-title">模型1X2概率 [${esc(q.mode)}]</div>
         <div class="q-box-main">${b ? `主${fmtPct(b.home)} / 平${fmtPct(b.draw)} / 客${fmtPct(b.away)}` : '暂无'}</div>
         <div class="q-box-sub">${f ? `底模: ${fmtPct(f.home)} / ${fmtPct(f.draw)} / ${fmtPct(f.away)}` : '暂无底模概率'}</div>
       </div>
@@ -692,7 +692,7 @@ function renderOdds(m, had, evs) {
     ${comparable ? row('较上次 ' + esc(prev.t), had, delta) : ''}
     ${row('平博', m.euro_pin, fmtOdds)}
     ${row('平均欧赔', m.euro, fmtOdds)}
-    ${row('竞彩 EV（对平博）', evs, formatEV)}
+    ${row('竞彩 EV（' + esc(m.pin_factor?.source || '基准') + '）', evs, formatEV)}
     ${row('凯利方差', m.kelly_var, fixed)}
     ${m.hhad?.length === 3 ? row('竞彩让球（主 ' + esc(m.goal_line || '盘口未知') + '）', m.hhad, fmtOdds) : ''}
     </table>
@@ -727,7 +727,7 @@ function renderMatches() {
 
     const bfTable = bfi ? `
       <table class="term-table">
-        <tr><th>方向</th><th class="num">买挂@价</th><th class="num">卖挂@价</th><th class="num">成交量(占比)</th><th class="num">指数</th><th class="num">庄家盈亏</th></tr>
+        <tr><th>方向</th><th class="num">买挂@价</th><th class="num">卖挂@价</th><th class="num">成交量(占比)</th><th class="num">指数</th><th class="num">来源盈亏</th></tr>
         ${(bfi.sides || []).map(s => `
           <tr>
             <td><strong>${esc(s.key)}(${esc(s.name)})</strong></td>
