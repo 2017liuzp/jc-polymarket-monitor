@@ -83,7 +83,14 @@ class Collector(unittest.TestCase):
             <button onclick="m='亚盘'">亚盘</button><button onclick="m='大小'">大小球</button>
             <button onclick="m='标盘'">标盘</button>
             <select><option>今日赛事</option><option>竞彩赛事</option></select>
-            <button onclick="downloadCSV()">导出数据</button>
+            <button onclick="startExport()">导出数据</button>
+            <dialog>当前会籍只能获取近10笔交易，是否继续？
+            <button onclick="this.parentElement.close();downloadCSV()">继续采集</button></dialog>
+            <script>function startExport(){
+              if(m==='亚盘')return document.querySelector('dialog').showModal();
+              if(m==='大小' && !confirm('当前会籍只能获取近10笔交易，是否继续？'))return;
+              downloadCSV();
+            }</script>
             <script>let m;function downloadCSV(){let a=document.createElement('a');
             a.href=URL.createObjectURL(new Blob([m]));a.download=m+'_'+document.querySelector('select').value+'_1.csv';a.click()}</script>"""))
             c.enter(page,False)
@@ -118,3 +125,10 @@ class Collector(unittest.TestCase):
                 c.enter(page,True)
             self.assertEqual(page.evaluate('window.calls'),1)
             browser.close()
+
+    def test_trade_notice(self):
+        text='当前会籍只能获取近 10 笔交易，是否继续？'
+        self.assertTrue(c.trade_notice(text))
+        self.assertTrue(c.trade_notice('會員僅可取得最近十筆交易'))
+        for msg in [text+'请支付', text.replace('10','110'), '请同意', '会员交易提示']:
+            self.assertFalse(c.trade_notice(msg))
