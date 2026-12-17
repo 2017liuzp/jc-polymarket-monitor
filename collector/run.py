@@ -115,7 +115,7 @@ def click(page, labels):
         trusted(page)
         el = find(page,labels)
         if el:
-            el.click()
+            step("点击"+str(labels[0]),el.click)
             return
         if page.locator('input[type=password]:visible').count() or find(page,["重新登录","重新登入","登录","登入"]):
             raise LoginRequired("登录已失效")
@@ -123,13 +123,30 @@ def click(page, labels):
     raise Stop("未找到控件 " + labels[0])
 
 
+def step(label, operation, *args, **kwargs):
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+    try:
+        return operation(*args, **kwargs)
+    except BrowserTimeout:
+        raise Stop(label + "超时") from None
+
+
+def open_site(page):
+    response = step("打开登录页（60秒）", page.goto, "https://www.tycpzs.com/",
+                    wait_until="domcontentloaded", timeout=60000)
+    trusted(page)
+    if response and response.status >= 400:
+        raise Stop(f"入口 HTTP {response.status}")
+
+
 def enter(page, login):
-    page.goto("https://www.tycpzs.com/",wait_until="domcontentloaded")
+    open_site(page)
     buttons = [re.compile(r"^(?:会员|會員)?\s*(?:登\s*[录錄入])$")]
     pc_labels = [re.compile(r"PC\s*精[细細]版|Professional Desktop Experience")]
     ready = False
+    opened_form = False
     submitted = False
-    deadline = time.monotonic()+15
+    deadline = time.monotonic()+30
     while time.monotonic() < deadline:
         trusted(page)
         if find(page,pc_labels) or (find(page,["大额交易","大額交易"]) and not find(page,buttons)
@@ -139,26 +156,31 @@ def enter(page, login):
         if submitted:
             page.wait_for_timeout(300)
             continue
-        if find(page,buttons) or page.locator("input[type=password]:visible").count():
+        pwd = page.locator("input[type=password]:visible")
+        if not pwd.count() and not opened_form:
+            entry = find(page,buttons)
+            if entry and not pwd.count():
+                if not login:
+                    raise LoginRequired("需要手动登录")
+                step("点击登录入口",entry.click)
+                opened_form = True
+                continue
+        if pwd.count():
             if not login:
                 raise LoginRequired("需要手动登录")
-            if not page.locator("input[type=password]:visible").count():
-                find(page,buttons).click()
-            pwd = page.locator("input[type=password]:visible")
-            pwd.wait_for()
             trusted(page)
             user = page.locator('input[type=text]:visible,input[type=email]:visible,input[type=tel]:visible,input:not([type]):visible')
             if user.count()!=1 or pwd.count()!=1:
                 raise Stop("请核对登录表单")
             account = input("BFindex 用户名：").strip()
             trusted(page)
-            user.fill(account)
+            step("填写用户名",user.fill,account)
             trusted(page)
             secret = getpass.getpass("BFindex 密码（不保存）：")
             trusted(page)
             if not account or not secret:
                 raise Stop("用户名或密码为空，未提交")
-            pwd.fill(secret)
+            step("填写密码",pwd.fill,secret)
             del secret
             trusted(page)
             submit = page.locator('button:visible,[role=button]:visible').filter(
@@ -168,7 +190,7 @@ def enter(page, login):
             if submit.count()!=1:
                 raise Stop("无法唯一定位立即登录按钮，未提交")
             trusted(page)
-            submit.click(timeout=10000)
+            step("点击立即登录",submit.click,timeout=15000)
             submitted = True
             deadline = time.monotonic()+30
             continue
@@ -181,7 +203,7 @@ def enter(page, login):
         raise Stop("未识别登录表单、版本选择或交易导航，请运行 probe")
     pc = find(page,pc_labels)
     if pc:
-        pc.click()
+        step("选择 PC 精细版",pc.click)
     click(page,["足球"])
     click(page,["大额交易","大額交易"])
 
@@ -218,13 +240,13 @@ def collect(mode,folder):
     if not login and not auth.exists():
         raise LoginRequired("请先手动登录")
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True, chromium_sandbox=True, args=["--disable-gpu"])
+        browser = step("启动浏览器",pw.chromium.launch,headless=True, chromium_sandbox=True, args=["--disable-gpu"])
         ctx = browser.new_context(storage_state=None if login else str(auth), timezone_id="Asia/Shanghai",
                                   locale="zh-CN",accept_downloads=True, viewport={"width":1440,"height":960})
         page = ctx.new_page()
         page.set_default_timeout(15000)
         if mode=="probe":
-            page.goto("https://www.tycpzs.com/",wait_until="domcontentloaded")
+            open_site(page)
             page.wait_for_timeout(5000)
             print("域名",urlsplit(page.url).hostname)
             trusted(page)
@@ -233,7 +255,7 @@ def collect(mode,folder):
             print("框架数量",len(page.frames))
             browser.close()
             return
-        enter(page,login)
+        step("识别登录页面",enter,page,login)
         trusted(page)
         save("session.json",ctx.storage_state(indexed_db=True))
         if not login:
