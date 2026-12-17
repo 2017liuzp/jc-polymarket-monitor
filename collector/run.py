@@ -97,8 +97,8 @@ def publish(folder):
 
 def trusted(page):
     u = urlsplit(page.url)
-    if u.scheme != "https" or u.hostname not in {"bfindex.com","www.bfindex.com"}:
-        raise Stop("请核对 BFindex 官方域名")
+    if u.scheme != "https" or u.netloc != "www.tycpzs.com":
+        raise Stop("跳转域名与指定入口不符，已停止")
 
 
 def find(page, labels):
@@ -124,35 +124,48 @@ def click(page, labels):
 
 
 def enter(page, login):
-    page.goto("https://bfindex.com/",wait_until="domcontentloaded")
-    buttons = ["登录","登入","登錄","会员登录","會員登入"]
+    page.goto("https://www.tycpzs.com/",wait_until="domcontentloaded")
+    buttons = [re.compile(r"^(?:会员|會員)?\s*(?:登\s*[录錄入])$")]
+    pc_labels = [re.compile(r"^PC\s*精[细細]版$")]
+    ready = False
     for _ in range(40):
         trusted(page)
-        if find(page,["PC 精细版","PC 精細版","PC精细版","PC精細版"]) or find(page,["大额交易","大額交易"]) and not find(page,buttons):
+        if find(page,pc_labels) or (find(page,["大额交易","大額交易"]) and not find(page,buttons)
+                and not page.locator("input[type=password]:visible").count()):
+            ready = True
             break
         if find(page,buttons) or page.locator("input[type=password]:visible").count():
             if not login:
                 raise LoginRequired("需要手动登录")
             if not page.locator("input[type=password]:visible").count():
-                click(page,buttons)
+                find(page,buttons).click()
             pwd = page.locator("input[type=password]:visible")
             pwd.wait_for()
             trusted(page)
             user = page.locator('input[type=text]:visible,input[type=email]:visible,input[type=tel]:visible,input:not([type]):visible')
             if user.count()!=1 or pwd.count()!=1:
                 raise Stop("请核对登录表单")
-            user.fill(input("BFindex 账号："))
+            account = input("BFindex 账号：")
+            trusted(page)
+            user.fill(account)
             trusted(page)
             secret = getpass.getpass("BFindex 密码（不保存）：")
             trusted(page)
             pwd.fill(secret)
             del secret
-            pwd.press("Enter")
+            trusted(page)
+            submit = page.locator('button[type=submit]:visible,input[type=submit]:visible')
+            if submit.count()==1:
+                submit.click()
+            else:
+                pwd.press("Enter")
             login = False
             page.wait_for_timeout(2000)
             continue
         page.wait_for_timeout(250)
-    pc = find(page,["PC 精细版","PC 精細版","PC精细版","PC精細版"])
+    if not ready:
+        raise Stop("未识别登录表单、版本选择或交易导航，请运行 probe")
+    pc = find(page,pc_labels)
     if pc:
         pc.click()
     click(page,["足球"])
@@ -187,7 +200,7 @@ def export(page, folder):
 def collect(mode,folder):
     from playwright.sync_api import sync_playwright
     auth = STATE/"session.json"
-    login = mode=="login"
+    login = mode in ("login","probe")
     if not login and not auth.exists():
         raise LoginRequired("请先手动登录")
     with sync_playwright() as pw:
@@ -196,6 +209,16 @@ def collect(mode,folder):
                                   locale="zh-CN",accept_downloads=True, viewport={"width":1440,"height":960})
         page = ctx.new_page()
         page.set_default_timeout(15000)
+        if mode=="probe":
+            page.goto("https://www.tycpzs.com/",wait_until="domcontentloaded")
+            page.wait_for_timeout(5000)
+            print("域名",urlsplit(page.url).hostname)
+            trusted(page)
+            print("可见输入框类型",page.locator("input:visible").evaluate_all("els=>els.map(e=>e.type)"))
+            print("按钮", [t.strip()[:24] for t in page.locator("button:visible,[role=button]:visible").all_inner_texts()][:12])
+            print("框架数量",len(page.frames))
+            browser.close()
+            return
         enter(page,login)
         trusted(page)
         save("session.json",ctx.storage_state(indexed_db=True))
@@ -214,7 +237,7 @@ def main():
     os.umask(0o077)
     warnings.simplefilter("error",getpass.GetPassWarning)
     parser=argparse.ArgumentParser()
-    parser.add_argument("mode",choices=["login","test","once","timer","pause","status"])
+    parser.add_argument("mode",choices=["probe","login","test","once","timer","pause","status"])
     mode=parser.parse_args().mode
     STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
     with (STATE/"lock").open("a") as lock:
@@ -237,6 +260,10 @@ def run_locked(mode,lock):
         return
     if mode=="login" and not sys.stdin.isatty():
         raise SystemExit("请使用交互终端登录")
+    if mode=="probe":
+        with tempfile.TemporaryDirectory(dir=STATE) as tmp:
+            collect(mode,Path(tmp))
+        return
     if pause.exists() and mode!="login":
         print("已暂停，需手动 login")
         return
