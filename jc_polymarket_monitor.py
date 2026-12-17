@@ -2957,6 +2957,58 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
 
 
 # ================= 主流程 =================
+
+# Source-specific tables arrive as inline HTML. Keep their text, URLs, chart
+# geometry and data intact even in clients that strip <head> styles.
+def _mail_panel(fragment: str) -> str:
+    if not fragment:
+        return ""
+    tones = {
+        "#fb7185": "dc2626 b91c1c ef4444 be123c 991b1b 9f1239 e11d48 f87171 7f1d1d",
+        "#34d399": "15803d 16a34a 166534 047857 065f46 14532d 059669 0f766e 22c55e",
+        "#fbbf24": "d97706 b45309 f59e0b 92400e c2410c ea580c 9a3412 78350f",
+        "#7dd3fc": "1d4ed8 2563eb 0369a1 1e40af 0c4a6e 0284c7 075985 3730a3 4338ca 7e22ce",
+        "#aabad0": "64748b 475569 94a3b8 6b7280 9ca3af 999 666",
+    }
+    ink = {"#" + code: tone for tone, group in tones.items() for code in group.split()}
+
+    def recolor(match):
+        prop, value = match.group(1).lower(), match.group(2).lower()
+        if prop == "color":
+            return "color:" + ink.get(value, "#e2e8f0")
+        if prop.startswith("border"):
+            return prop + (ink.get(value, "#334663") if "left" in prop else "#334663")
+        if value in ink:  # preserve colored bars and markers
+            return prop + ":" + ink[value]
+        surface = "#0f1624" if value in ("#fff", "#ffffff", "#f8fafc", "#f9fafb") else "#1a263d"
+        return prop + ":" + surface
+
+    def style(match):
+        tag, quote, css = match.groups()
+        css = re.sub(r"(?<![\w-])(color|background(?:-color)?|border(?:-\w+)?\s*:\s*[.\d]+px solid )\s*:?[ ]*(#[a-f\d]{6}\b|#[a-f\d]{3}\b)", recolor, css, flags=re.I)
+        css = re.sub(r"(?:box-shadow|text-shadow):[^;]*;?", "", css)
+        css = re.sub(r"font-size:(?:9|10|11)(?:\.5)?px", "font-size:12px", css)
+        if tag.lower().startswith(("<td ", "<th ")):
+            css = re.sub(r"padding:([\d.]+px) [\d.]+px", r"padding:\1 3px", css)
+        return tag + quote + css + quote
+
+    return re.sub(r"""(<[a-z]+\s+[^<>]*?\bstyle=)(["'])(.*?)\2""", style, fragment, flags=re.I | re.S)
+
+
+def _mail_metric(label: str, value: str, detail: str) -> str:
+    return (
+        '<tr><td style="width:34%;padding:9px 4px;border-bottom:1px solid #23324d;color:#aabad0;font-size:12px;">'
+        f'{label}</td><td style="padding:9px 4px;border-bottom:1px solid #23324d;text-align:right;">'
+        f'<strong style="font-size:15px;">{value}</strong>'
+        f'<div style="font-size:12px;color:#aabad0;">{detail}</div></td></tr>'
+    )
+
+
+def _mail_badge(text: str, tone: str = "#7dd3fc") -> str:
+    return (f'<span style="display:inline-block;color:{tone};background:#0f1624;'
+            f'font-size:12px;padding:2px 6px;margin:2px 4px 2px 0;border-radius:4px;">{text}</span>')
+
+
 def main():
     # Dispatch must explicitly choose a mode. Preserve direct CLI behavior.
     default_mode = "" if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" else "采集并发送邮件"
@@ -3320,57 +3372,36 @@ def main():
         else:
             k3_main, k3_sub = "资金面观察中", "等待必发/PM放量"
 
-        kpi_strip_html = f"""
-        <table style="width:100%;border-collapse:separate;border-spacing:8px 0;margin:0 -8px 12px -8px;">
-          <tr>
-            <td style="width:33.3%;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:8px 10px;vertical-align:top;">
-              <div style="font-size:11.5px;color:#1d4ed8;font-weight:700;margin-bottom:2px;">🎯 价格锚公允概率</div>
-              <div style="font-size:15px;font-weight:800;color:#0f172a;">{k1_main}</div>
-              <div style="font-size:11.5px;color:#475569;margin-top:2px;">{k1_sub}</div>
-            </td>
-            <td style="width:33.3%;background:#faf5ff;border:1px solid #e9d5ff;border-radius:8px;padding:8px 10px;vertical-align:top;">
-              <div style="font-size:11.5px;color:#7e22ce;font-weight:700;margin-bottom:2px;">⚖️ 机构亚指倾向</div>
-              <div style="font-size:15px;font-weight:800;color:#0f172a;">{k2_main}</div>
-              <div style="font-size:11.5px;color:#475569;margin-top:2px;">{k2_sub}</div>
-            </td>
-            <td style="width:33.3%;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:8px 10px;vertical-align:top;">
-              <div style="font-size:11.5px;color:#c2410c;font-weight:700;margin-bottom:2px;">💰 资金面主信号</div>
-              <div style="font-size:15px;font-weight:800;color:#0f172a;">{k3_main}</div>
-              <div style="font-size:11.5px;color:#475569;margin-top:2px;">{k3_sub}</div>
-            </td>
-          </tr>
-        </table>"""
-
-        def _badge_3d(txt: str, bg_top: str, bg_bot: str, fg: str, bd: str, bevel: str) -> str:
-            return (
-                f'<span style="display:inline-block;background:linear-gradient(180deg,{bg_top} 0%,{bg_bot} 100%);'
-                f'color:{fg};border:1px solid {bd};border-bottom:2.5px solid {bevel};'
-                f'box-shadow:0 2px 4px rgba(15,23,42,0.12),inset 0 1px 0 rgba(255,255,255,0.75);'
-                f'font-weight:700;font-size:11.5px;padding:3px 9px;border-radius:7px;margin:2px 6px 2px 0;line-height:1.25;">{txt}</span>'
-            )
+        kpi_strip_html = (
+            '<table role="presentation" style="width:100%;border-collapse:collapse;margin-bottom:12px;">'
+            + _mail_metric("价格锚公允概率", k1_main, _mail_panel(k1_sub))
+            + _mail_metric("机构亚指倾向", _mail_panel(k2_main), k2_sub)
+            + _mail_metric("资金面主信号", k3_main, _mail_panel(k3_sub))
+            + '</table>'
+        )
 
         badges = []
         for tg in it["signal_tags"]:
             if tg.startswith("[冷"):
-                badges.append(_badge_3d(f"🚨 {tg}", "#fff1f2", "#fecdd3", "#be123c", "#fda4af", "#e11d48"))
+                badges.append(_mail_badge(tg, "#fb7185"))
             else:
-                badges.append(_badge_3d(f"✅ {tg}", "#ecfdf5", "#a7f3d0", "#047857", "#6ee7b7", "#059669"))
+                badges.append(_mail_badge(tg, "#34d399"))
         if jc.get("pin_factor") and jc["pin_factor"].get("tags"):
             for ptg in jc["pin_factor"]["tags"]:
                 if "★" in ptg:
-                    badges.append(_badge_3d(ptg, "#f0fdf4", "#bbf7d0", "#15803d", "#86efac", "#16a34a"))
+                    badges.append(_mail_badge(ptg, "#34d399"))
                 elif "⚡" in ptg:
-                    badges.append(_badge_3d(ptg, "#faf5ff", "#e9d5ff", "#7e22ce", "#d8b4fe", "#9333ea"))
+                    badges.append(_mail_badge(ptg))
         if jc.get("jc_official") or jc.get("jc_official_hhad") or jc.get("had") or jc.get("hhad"):
-            badges.append(_badge_3d("⚽ 竞彩", "#eff6ff", "#bfdbfe", "#1e40af", "#60a5fa", "#2563eb"))
+            badges.append(_mail_badge("竞彩"))
         if jc["ns_euro"] or jc["ns_asian"]:
-            badges.append(_badge_3d("📈 捷报", "#f0fdfa", "#99f6e4", "#0f766e", "#2dd4bf", "#0d9488"))
+            badges.append(_mail_badge("捷报"))
         if jc.get("bfindex"):
-            badges.append(_badge_3d("🏦 BFindex必发", "#fff7ed", "#fed7aa", "#c2410c", "#fb923c", "#ea580c"))
+            badges.append(_mail_badge("BFindex必发"))
         elif it["bf500_html"] or jc.get("bf_arb"):
-            badges.append(_badge_3d("🏦 必发", "#fff7ed", "#fed7aa", "#c2410c", "#fb923c", "#ea580c"))
+            badges.append(_mail_badge("必发"))
         if pm:
-            badges.append(_badge_3d("💎 PM", "#eef2ff", "#c7d2fe", "#3730a3", "#818cf8", "#4f46e5"))
+            badges.append(_mail_badge("PM"))
 
         quick_links = ""
 
@@ -3444,36 +3475,19 @@ def main():
         for ln in ai_lines:
             styled = re.sub(
                 r"(【[^】]+】)",
-                r"<span style='display:inline-block;background:#fef3c7;color:#92400e;font-weight:700;padding:1px 6px;border-radius:4px;margin-right:4px;'>\1</span>",
-                ln,
+                r"<strong style='color:#7dd3fc;'>\1</strong>",
+                html_lib.escape(ln),
             )
             ai_paras.append(f"<div style='margin-bottom:6px;'>{styled}</div>")
         ai_html = "".join(ai_paras)
         evo_html = _build_ai_evolution_html(it.get("ai_history") or [], jc, pm)
 
         is_hot = bool(it["anomalies"])
-        border_color = "#f87171" if is_hot else "#cbd5e1"
-        header_bg = "#fef2f2" if is_hot else "#f8fafc"
-        phase_pill = (
-            "<span style='display:inline-block;background:linear-gradient(180deg,#f0fdf4 0%,#bbf7d0 100%);color:#15803d;border:1px solid #86efac;border-bottom:2px solid #16a34a;box-shadow:0 1px 3px rgba(15,23,42,0.1);font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;margin-left:6px;'>🔥 临场</span>"
-            if jc.get("phase") == "临场"
-            else "<span style='display:inline-block;background:linear-gradient(180deg,#fffbeb 0%,#fde68a 100%);color:#b45309;border:1px solid #fcd34d;border-bottom:2px solid #d97706;box-shadow:0 1px 3px rgba(15,23,42,0.1);font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;margin-left:6px;'>⏳ 早盘</span>"
-        )
-
+        border_color = "#fb7185" if is_hot else "#38bdf8"
+        phase_pill = _mail_badge("临场", "#34d399") if jc.get("phase") == "临场" else _mail_badge("早盘", "#fbbf24")
         lg_logo = jc.get("league_logo") or ""
-        if lg_logo:
-            league_pill = (
-                f"<span style='display:inline-block;background:linear-gradient(180deg,#ffffff 0%,#f1f5f9 100%);color:#1e293b;"
-                f"border:1px solid #cbd5e1;border-bottom:2px solid #94a3b8;box-shadow:0 1px 2px rgba(15,23,42,0.08);"
-                f"font-size:12px;font-weight:700;padding:2px 8px 2px 5px;border-radius:6px;margin-right:8px;vertical-align:middle;'>"
-                f"<img src='{lg_logo}' alt='' width='18' height='18' style='width:18px;height:18px;object-fit:contain;vertical-align:-4px;margin-right:4px;'>{jc['league']}</span>"
-            )
-        else:
-            league_pill = (
-                f"<span style='display:inline-block;background:linear-gradient(180deg,#f8fafc 0%,#e2e8f0 100%);color:#334155;"
-                f"border:1px solid #cbd5e1;border-bottom:2px solid #94a3b8;font-size:12px;font-weight:700;"
-                f"padding:2px 8px;border-radius:6px;margin-right:8px;vertical-align:middle;'>{jc['league']}</span>"
-            )
+        league_icon = f"<img src='{lg_logo}' alt='' width='18' height='18' style='vertical-align:middle;margin-right:4px;'/>" if lg_logo else ""
+        league_pill = league_icon + html_lib.escape(jc["league"] or "")
         h_logo_img = (
             f"<img src='{jc['home_logo']}' alt='' width='24' height='24' style='width:24px;height:24px;object-fit:contain;vertical-align:-5px;margin-right:6px;'>"
             if jc.get("home_logo") else ""
@@ -3483,44 +3497,32 @@ def main():
             if jc.get("away_logo") else ""
         )
 
+        details = "".join([
+            it["jc_dist_html"] or "", it["cross_html"] or "", it["charts_html"] or "", it["bf500_html"] or "",
+            it.get("quant_html") or "", pm_html,
+        ])
         cards.append(f"""
-        <div style="border:1.5px solid {border_color};border-radius:12px;overflow:hidden;margin-bottom:22px;background:#ffffff;box-shadow:0 2px 8px rgba(15,23,42,0.06);">
-          <div style="background:{header_bg};padding:10px 12px;border-bottom:1px solid #e2e8f0;">
-            <table style="width:100%;border-collapse:collapse;">
-              <tr>
-                <td style="text-align:left;vertical-align:middle;white-space:nowrap;">
-                  <span style="display:inline-block;background:linear-gradient(180deg,#2563eb 0%,#1e3a8a 100%);color:#ffffff;border-bottom:2px solid #172554;box-shadow:0 1px 3px rgba(30,58,138,0.28);font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:5px;margin-right:5px;vertical-align:middle;">{jc['match_num']}</span>{league_pill}
-                </td>
-                <td style="text-align:right;vertical-align:middle;white-space:nowrap;">
-                  <span style="font-size:11.5px;color:#64748b;vertical-align:middle;">({jc['kickoff_str']})</span>{phase_pill}
-                </td>
-              </tr>
-            </table>
-            <div style="margin-top:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-              <span style="font-size:16.5px;font-weight:800;color:#0f172a;vertical-align:middle;">{h_logo_img}{jc['home']}<span style="color:#94a3b8;font-weight:400;font-size:13px;margin:0 6px;">vs</span>{jc['away']}{a_logo_img}</span>
+        <div style="background:#131c2e;color:#e2e8f0;border-top:3px solid {border_color};border-radius:8px;margin:0 0 24px;">
+          <div style="padding:12px;background:#1a263d;">
+            <div style="color:#aabad0;font-size:12px;line-height:2;">
+              <b style="color:#7dd3fc;">{jc['match_num']}</b>　{league_pill}　{jc['kickoff_str']}　{phase_pill}
             </div>
-            <div style="margin-top:6px;line-height:1.9;text-align:center;">{''.join(badges)}{quick_links}</div>
+            <div style="font-size:18px;font-weight:600;margin:4px 0;">
+              {h_logo_img}{jc['home']} <span style="color:#aabad0;font-size:13px;">vs</span> {jc['away']}{a_logo_img}
+            </div>
+            <div>{_mail_badge("异动预警", "#fb7185") if is_hot else ""}{''.join(badges)}{quick_links}</div>
           </div>
-          <div style="padding:14px 16px;">
+          <div style="padding:0 10px 12px;">
             {kpi_strip_html}
-            <div style="background:#fffbeb;border:1px solid #fcd34d;border-left:5px solid #d97706;border-radius:8px;padding:12px 15px;margin-bottom:14px;font-size:13.5px;color:#451a03;line-height:1.8;">
-              <div style="font-weight:800;color:#92400e;font-size:13.5px;margin-bottom:6px;">🤖 AI 智能体深度研判</div>
-              {evo_html}{ai_html}
+            <div style="max-width:708px;padding:10px 12px;background:#0f1624;border-left:3px solid #38bdf8;margin-bottom:16px;font-size:15px;line-height:1.7;">
+              <div style="font-size:13px;font-weight:700;color:#38bdf8;margin-bottom:6px;">AI 智能体深度研判</div>
+              {_mail_panel(evo_html)}{ai_html}
             </div>
-            <div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;margin-bottom:12px;">
-              <div style="background:#f1f5f9;padding:7px 12px;font-weight:700;color:#334155;font-size:12.5px;border-bottom:1px solid #e2e8f0;">
-                📋 竞彩与欧亚盘口明细
-              </div>
-              <table style="width:100%;border-collapse:collapse;font-size:13px;background:#ffffff;">
-                {''.join(odds_rows)}
-              </table>
-            </div>
-            {it['jc_dist_html']}
-            {it['cross_html']}
-            {it['charts_html']}
-            {it['bf500_html']}
-            {it.get('quant_html', '')}
-            {pm_html}
+            <div style="font-size:14px;font-weight:700;color:#7dd3fc;margin:12px 0 6px;">竞彩与欧亚盘口明细</div>
+            <table style="width:100%;border-collapse:collapse;font-size:13px;">
+              {_mail_panel(''.join(odds_rows))}
+            </table>
+            {_mail_panel(details)}
           </div>
         </div>""")
 
@@ -3596,30 +3598,33 @@ def main():
     empty_msg = f"<div style='background:#fff;padding:20px;border-radius:8px;text-align:center;color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</div>"
 
     html = f"""
-    <html><head><meta name="viewport" content="width=device-width,initial-scale=1.0"></head><body style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei','Segoe UI',Roboto,sans-serif;background:#e2e8f0;padding:10px 6px;margin:0;color:#0f172a;">
+    <html><head><meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <meta name="color-scheme" content="dark"></head>
+    <body style="margin:0;background:#070b14;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;">
+    <div style="background:#070b14;color:#e2e8f0;padding:12px 6px;overflow-wrap:anywhere;word-wrap:break-word;font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums;">
       <div style="max-width:840px;margin:0 auto;">
-        <div style="background:#0f172a;color:#ffffff;border-radius:12px;padding:18px 20px;margin-bottom:14px;box-shadow:0 4px 12px rgba(15,23,42,0.15);">
-          <div style="font-size:20px;font-weight:800;margin-bottom:6px;letter-spacing:0.3px;">⚽ 绿茵风向标 · 【{target_wk}】全维盘口与资金监控</div>
-          <div style="font-size:12.5px;color:#cbd5e1;line-height:1.75;">
-            生成时间：{now_str} &nbsp;|&nbsp; 上次推送：{prev_time} &nbsp;|&nbsp; 已归档 records.csv<br/>
-            欧亚状态：{odds_note} &nbsp;|&nbsp; 捷报：{ns_note}（命中 {ns_matched_cnt} 场）<br/>
-            选号盈亏：{jc_rate_note}（命中 {jc_off_cnt} 场） &nbsp;|&nbsp; 必发：{bf_status} &nbsp;|&nbsp; 引擎：{ai_mode}
-          </div>
-          <table style="width:100%;border-collapse:separate;border-spacing:8px 0;margin:12px -8px 0 -8px;">
+        <div style="padding:12px;margin-bottom:14px;background:#0f1624;border-radius:8px;">
+          <div style="color:#7dd3fc;font-size:12px;font-weight:600;">绿茵风向标　/　{target_wk}赛前快照</div>
+          <div style="font-size:22px;font-weight:600;margin:6px 0;">未开赛 {len(items)} 场　<span style="color:#fb7185;">异动 {anomaly_cnt} 场</span></div>
+          <div style="color:#aabad0;font-size:12px;">{now_str} 北京时间 · 上次推送 {prev_time}</div>
+          <table role="presentation" style="width:100%;border-collapse:collapse;table-layout:fixed;margin-top:12px;text-align:center;background:#1a263d;font-size:12px;color:#aabad0;">
             <tr>
-              <td style="background:#1e293b;border-radius:8px;padding:8px 10px;text-align:center;"><div style="font-size:11.5px;color:#94a3b8;">当期未开赛</div><div style="font-size:17px;font-weight:800;color:#ffffff;margin-top:2px;">{len(items)} 场</div></td>
-              <td style="background:#1e293b;border-radius:8px;padding:8px 10px;text-align:center;"><div style="font-size:11.5px;color:#94a3b8;">🔥 异动预警</div><div style="font-size:17px;font-weight:800;color:#f87171;margin-top:2px;">{anomaly_cnt} 场</div></td>
-              <td style="background:#1e293b;border-radius:8px;padding:8px 10px;text-align:center;"><div style="font-size:11.5px;color:#94a3b8;">欧亚指数</div><div style="font-size:17px;font-weight:800;color:#38bdf8;margin-top:2px;">{euro_cnt} 场</div></td>
-              <td style="background:#1e293b;border-radius:8px;padding:8px 10px;text-align:center;"><div style="font-size:11.5px;color:#94a3b8;">选号/必发</div><div style="font-size:17px;font-weight:800;color:#fb923c;margin-top:2px;">{jc_off_cnt}/{bf_any_cnt} 场</div></td>
-              <td style="background:#1e293b;border-radius:8px;padding:8px 10px;text-align:center;"><div style="font-size:11.5px;color:#94a3b8;">Polymarket</div><div style="font-size:17px;font-weight:800;color:#4ade80;margin-top:2px;">{matched_cnt} 场</div></td>
+              <td style="padding:8px 0;">欧亚指数<br><b style="color:#e2e8f0;font-size:16px;">{euro_cnt} 场</b></td>
+              <td style="padding:8px 0;">选号 / 必发<br><b style="color:#e2e8f0;font-size:16px;">{jc_off_cnt} / {bf_any_cnt} 场</b></td>
+              <td style="padding:8px 0;">Polymarket<br><b style="color:#e2e8f0;font-size:16px;">{matched_cnt} 场</b></td>
             </tr>
           </table>
         </div>
-        {err_banner}
-        {combos_html}
-        {''.join(cards) if cards else empty_msg}
+        {_mail_panel(err_banner)}
+        {_mail_panel(combos_html)}
+        {''.join(cards) if cards else _mail_panel(empty_msg)}
+        <div style="background:#0f1624;padding:12px;font-size:12px;color:#aabad0;line-height:1.8;">
+          <strong style="color:#7dd3fc;">数据来源与引擎</strong>　已归档 records.csv<br/>
+          欧亚状态：{odds_note}<br/>捷报：{ns_note}（命中 {ns_matched_cnt} 场）<br/>
+          选号盈亏：{jc_rate_note}（命中 {jc_off_cnt} 场）<br/>必发：{bf_status}<br/>引擎：{ai_mode}
+        </div>
       </div>
-    </body></html>"""
+    </div></body></html>"""
 
     subject = f"【绿茵风向标】{target_wk}赛事信号 ({now_bj.strftime('%m-%d %H:%M')} | 异动{anomaly_cnt}/{len(items)}场)"
     email_html, inline_imgs = _embed_email_logos_as_cid(html)
