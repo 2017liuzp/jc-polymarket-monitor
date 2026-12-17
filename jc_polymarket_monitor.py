@@ -3615,14 +3615,18 @@ def main():
             </tr>
           </table>
         </div>
+        <div style="background:#0f1624;padding:12px;margin-bottom:14px;border-radius:8px;font-size:13px;color:#e2e8f0;line-height:1.7;overflow-wrap:anywhere;word-break:break-word;">
+          <div style="margin-bottom:6px;"><strong style="color:#7dd3fc;font-size:14px;">数据来源与引擎</strong>　<span style="color:#aabad0;font-size:12px;">已归档 records.csv</span></div>
+          <div><strong style="color:#aabad0;">欧亚状态：</strong>{odds_note}</div>
+          <div><strong style="color:#aabad0;">捷报：</strong>{ns_note}（命中 {ns_matched_cnt} 场）</div>
+          <div><strong style="color:#aabad0;">选号盈亏：</strong>{jc_rate_note}（命中 {jc_off_cnt} 场）</div>
+          <div><strong style="color:#aabad0;">必发：</strong>{bf_status}</div>
+          <div><strong style="color:#aabad0;">Polymarket：</strong>匹配 {matched_cnt} 场</div>
+          <div><strong style="color:#aabad0;">引擎：</strong>{ai_mode}</div>
+        </div>
         {_mail_panel(err_banner)}
         {_mail_panel(combos_html)}
         {''.join(cards) if cards else _mail_panel(empty_msg)}
-        <div style="background:#0f1624;padding:12px;font-size:12px;color:#aabad0;line-height:1.8;">
-          <strong style="color:#7dd3fc;">数据来源与引擎</strong>　已归档 records.csv<br/>
-          欧亚状态：{odds_note}<br/>捷报：{ns_note}（命中 {ns_matched_cnt} 场）<br/>
-          选号盈亏：{jc_rate_note}（命中 {jc_off_cnt} 场）<br/>必发：{bf_status}<br/>引擎：{ai_mode}
-        </div>
       </div>
     </div></body></html>"""
 
