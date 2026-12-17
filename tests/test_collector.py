@@ -139,3 +139,12 @@ class Collector(unittest.TestCase):
         self.assertTrue(c.trade_notice(notice))
         for other in ('是否确认升级？','是否继续支付？','是否继续导出当前数据并授权？'):
             self.assertFalse(c.trade_notice(notice.replace('是否继续导出当前数据？',other)))
+
+    def test_notice_variants(self):
+        msg = ("温馨提示\n\n此级别会籍只能导出最早１０笔数据，要导出更多数据用于ＡＩ助手或其它个人分析程序，"
+               "请联系客服申请升级。是否继续导出当前数据？ \n\n取消\n确认")
+        self.assertTrue(c.trade_notice(msg))
+        self.assertTrue(c.trade_notice(msg.replace('当前','当\u200b前')))
+        for extra in ['需支付费用','立即升级','授权','是否开通','购买会员','扣款','确认升级']:
+            self.assertFalse(c.trade_notice(extra+msg))
+        self.assertFalse(c.trade_notice(msg.replace('１０','１１０')))
