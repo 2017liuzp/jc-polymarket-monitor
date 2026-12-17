@@ -5,6 +5,7 @@ from __future__ import annotations
 import html as html_lib
 import re
 import logging
+import market_v4 as market
 from datetime import datetime, timezone
 from itertools import combinations
 from typing import Any
@@ -37,49 +38,8 @@ def _parse_float_triple(raw: Any) -> tuple[float, float, float] | None:
 
 
 def calc_bf_net_loss_ratio(jc: dict[str, Any] | None) -> float | None:
-    """Compute Betfair bookmaker worst-case net loss divided by total matched volume (currency-based)."""
-    if not isinstance(jc, dict):
-        return None
-    bf500 = jc.get("bf500")
-    if isinstance(bf500, dict) and (bf500.get("total_vol") or 0) > 0 and bf500.get("sides"):
-        tot = float(bf500["total_vol"])
-        pnls: list[float] = []
-        for s in bf500["sides"]:
-            raw_pnl = str(s.get("pnl") or "").replace(",", "").strip()
-            try:
-                pnls.append(float(raw_pnl))
-            except ValueError:
-                continue
-        if pnls and min(pnls) < 0:
-            return round(abs(min(pnls)) / tot, 4)
-
-    arb = jc.get("bf_arb") or jc.get("arb")
-    if isinstance(arb, dict) and (arb.get("total_vol") or 0) > 0 and arb.get("sides"):
-        tot = float(arb["total_vol"])
-        pnls = []
-        for s in arb["sides"]:
-            try:
-                pnls.append(tot - float(s["vol"]) * float(s["odd"]))
-            except (KeyError, TypeError, ValueError):
-                continue
-        if pnls and min(pnls) < 0:
-            return round(abs(min(pnls)) / tot, 4)
-
-    bfi = jc.get("bfindex")
-    if isinstance(bfi, dict) and (bfi.get("total_vol") or 0) >= 5000 and len(bfi.get("sides") or []) >= 3:
-        tot = float(bfi["total_vol"])
-        pnls = []
-        for s in bfi["sides"][:3]:
-            try:
-                v = float(s.get("vol") or 0)
-                p = float(s.get("price") or s.get("bid_price") or 0)
-                if v > 0 and p > 1.0:
-                    pnls.append(tot - v * p)
-            except (TypeError, ValueError):
-                continue
-        if len(pnls) == 3 and min(pnls) < 0:
-            return round(abs(min(pnls)) / tot, 4)
-    return None
+    """Compatibility only. Worst simulated loss, never an alert."""
+    return market.exposure(jc or {}).get("max_loss")
 
 
 def _extract_pm_signals(pm_data):
@@ -102,16 +62,7 @@ def _extract_pm_signals(pm_data):
 
 
 def _extract_bf_hot_index(jc: dict[str, Any]) -> float | None:
-    bf500 = jc.get("bf500") or {}
-    sides = bf500.get("sides") or []
-    hots = []
-    for s in sides:
-        try:
-            h = float(s.get("hot"))
-            hots.append(h)
-        except (TypeError, ValueError):
-            continue
-    return max(hots) if hots else None
+    return market.heat(jc).get(market.favorite(jc))
 
 
 def _extract_total_line_and_odds(
@@ -169,7 +120,7 @@ def run_prematch_quant(
 ) -> dict[str, Any] | None:
     """Safely run pre-match quantitative modeling for a single monitor item."""
     try:
-        euro_odds = _parse_odds_triple(jc.get("euro_pin")) or _parse_odds_triple(jc.get("euro"))
+        source, euro_odds = market.benchmark(jc)
         jc_odds = _parse_odds_triple(jc.get("had"))
         asian_str = str(jc.get("asian") or jc.get("ns_asian") or "").strip() or None
         pm_probs, pm_asks, pm_vol = _extract_pm_signals(pm_data)
@@ -183,7 +134,7 @@ def run_prematch_quant(
                 bf_bt_std = None
 
         bfi = jc.get("bfindex") if isinstance(jc.get("bfindex"), dict) else {}
-        bf_sides = bfi.get("sides") if isinstance(bfi.get("sides"), list) else None
+        bf_sides = market.ordered(bfi.get("sides")) or None
         bf_prices = None
         bf_lay_prices = None
         if bf_sides and len(bf_sides) >= 3:
@@ -193,15 +144,11 @@ def run_prematch_quant(
             bf_prices = _parse_odds_triple(jc.get("bf_back"))
         if bf_lay_prices is None:
             bf_lay_prices = _parse_odds_triple(jc.get("bf_lay"))
-        # 若 Odds API 缺该联赛/额度耗尽，以必发标盘赔率作为 sharp 市场锚，避免完全裸奔于小样本历史均值
-        if euro_odds is None and bf_prices is not None:
-            euro_odds = bf_prices
-
         total_line, total_odds = _extract_total_line_and_odds(jc, pm_data)
         soft_odds = _parse_odds_triple(jc.get("euro_soft"))
         ah_split = jc.get("ah_water_split")
         kelly_var = _parse_float_triple(jc.get("kelly_var"))
-        bf_net_loss_ratio = calc_bf_net_loss_ratio(jc)
+        exposure = market.exposure(jc)
         espn_event_id = str(jc.get("espn_event_id") or "").strip() or None
 
         pm_fav_obi = None
@@ -232,10 +179,13 @@ def run_prematch_quant(
             soft_odds=soft_odds,
             ah_water_split=float(ah_split) if ah_split is not None else None,
             kelly_var=kelly_var,
-            bf_net_loss_ratio=bf_net_loss_ratio,
+            anchor_source=source,
             espn_event_id=espn_event_id,
         )
-        return analyze_match(inp, cache=cache, enable_network=enable_network)
+        result = analyze_match(inp, cache=cache, enable_network=enable_network)
+        if isinstance(result, dict):
+            result["exchange_observation"] = {"exposure": exposure, "heat": market.heat(jc)}
+        return result
     except Exception:
         logging.exception("量化计算失败 %s", jc.get("match_num"))
         return None
@@ -251,7 +201,7 @@ def build_quant_ai_brief(quant: dict[str, Any] | None) -> str | None:
     brief = format_brief_for_ai(quant)
     vb_conflict = _detect_vb_micro_conflict(quant.get("best_value_bet"), quant.get("microstructure"))
     if vb_conflict:
-        brief += f"\n  ⚠ 资金反向冲突预警: 静态底模价值信号与必发真金白银背离（{'、'.join(vb_conflict)}），优先采信必发资金方向，严禁盲信底模高EV"
+        brief += f"\n  ⚠ 资金反向冲突预警: 模型价值信号与必发指标背离（{'、'.join(vb_conflict)}），核对成交与价格，不能单凭挂单反向判断"
     return brief
 
 
@@ -343,8 +293,8 @@ def _build_quant_plain_guide(
 
     h_p = float(b.get("home") or 0.0)
     a_p = float(b.get("away") or 0.0)
-    fav_side = "home" if h_p >= a_p else "away"
-    fav_prob = max(h_p, a_p)
+    fav_side = ua.get("favorite") or ("home" if h_p >= a_p else "away")
+    fav_prob = h_p if fav_side == "home" else a_p
     fav_cn = "主胜" if fav_side == "home" else "客胜"
     dog_no_lose = "客不败（平/负）" if fav_side == "home" else "主不败（胜/平）"
     fav_no_lose = "主不败（胜/平）" if fav_side == "home" else "客不败（平/负）"
@@ -366,7 +316,7 @@ def _build_quant_plain_guide(
         vb_cn = "主队" if vb_side == "home" else "客队"
         opp_no_lose = "客不败（平/负）" if vb_side == "home" else "主不败（胜/平）"
         opp_ah = "客(0)/受让" if vb_side == "home" else "主(0)/受让"
-        explain_parts.append(f"静态历史底模虽偏看好{vb_cn}，但必发真金白银正在反向走弱（{'、'.join(vb_conflict)}），优先信资金、别盲信历史底模")
+        explain_parts.append(f"模型虽偏看好{vb_cn}，但必发指标存在分歧（{'、'.join(vb_conflict)}），需核对成交与价格")
         dir_suggestion = f"避开{vb_cn}单胜，倾向<strong>{opp_no_lose}</strong>（亚盘走{opp_ah}）"
     elif not is_thin and (
         any(float(v) >= 0.50 for v in lob_comp.values())
@@ -396,7 +346,7 @@ def _build_quant_plain_guide(
             explain_parts.append(f"热门有一定防冷压力（{u_score}分），不建议重注单博")
             dir_suggestion = f"倾向<strong>{fav_no_lose}</strong>或轻仓防受让"
         elif fav_prob >= 0.54:
-            explain_parts.append(f"市场与底模对{fav_cn}较为一致，属清晰正路格局")
+            explain_parts.append(f"当前估计中{fav_cn}概率较高，需结合数据覆盖判断")
             dir_suggestion = f"倾向正路<strong>{fav_cn}</strong>"
         else:
             explain_parts.append("双方概率接近，属均势胶着局，无单边压倒优势")
@@ -451,7 +401,7 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
     vb = quant.get("best_value_bet")
     ua = quant.get("upset_alert") or {}
 
-    mode_str = html_lib.escape(str(quant.get("model_mode") or "sharp_only"))
+    mode_str = html_lib.escape(str(quant.get("source_label") or quant.get("model_mode") or "无基准"))
     u_score = int(ua.get("score") or 0)
     u_level = str(ua.get("level") or "NONE")
 
@@ -461,7 +411,7 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
     elif u_score >= 30:
         u_pill = f"<span style='display:inline-block;background:#fef3c7;color:#b45309;border:1px solid #fcd34d;padding:1px 7px;border-radius:10px;font-size:11.5px;font-weight:700;margin-left:6px;'>🟡 中危防冷 {u_score}分</span>"
     else:
-        u_label = "低危正路" if ua.get("favorite") else "均势格局"
+        u_label = "低风险" if ua.get("favorite") else "均势格局"
         u_pill = f"<span style='display:inline-block;background:#dcfce7;color:#15803d;border:1px solid #86efac;padding:1px 7px;border-radius:10px;font-size:11.5px;font-weight:700;margin-left:6px;'>🟢 冷门指数 {u_score}分 · {u_label}</span>"
 
     # Row 1: Blended 1X2 + Base Model 1X2
@@ -595,14 +545,14 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
     guide_html = _build_quant_plain_guide(quant, vb_conflict)
     legend_html = (
         "<div style='margin-top:6px;padding-top:5px;border-top:1px dashed #bae6fd;font-size:11.5px;color:#64748b;line-height:1.5;'>"
-        "注：底模基于攻防统计与 Dixon-Coles 推导；亚盘=亚洲让球盘（主-0.25即主让平半，对应客+0.25受让）；Kaunitz=跨市错价EV，Franck=必发vs欧赔领先差，LOB=必发挂牌与大单失衡度。"
+        "注：市场反演与原始赔率同源，风险分不是概率；亚盘=亚洲让球盘（主-0.25即主让平半，对应客+0.25受让）；Kaunitz=跨市错价EV，Franck=必发vs欧赔领先差，LOB=必发挂牌与大单失衡度。"
         "</div>"
     )
 
     return (
         "<div style='background:#f0f9ff;border:1px solid #bae6fd;border-left:4px solid #0284c7;"
         "border-radius:8px;padding:9px 12px;margin:8px 0;font-size:12.5px;color:#0f172a;line-height:1.65;'>"
-        f"<div style='font-weight:700;color:#0369a1;font-size:13px;margin-bottom:4px;'>📐 赛前量化底模 "
+        f"<div style='font-weight:700;color:#0369a1;font-size:13px;margin-bottom:4px;'>📐 赛前量化模型 "
         f"<span style='font-weight:400;color:#64748b;font-size:11.5px;'>[{mode_str}]</span>{u_pill}{ev_pill}</div>"
         f"<div>{row1}</div>"
         f"{row2_html}{score_html}{coh_html}{micro_html}{lu_html}{badge_html}{guide_html}{legend_html}</div>"
@@ -633,12 +583,15 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
         pin = jc.get("pin_factor") or {}
         pin_probs = pin.get("pin_probs") or []
 
+        favorite = market.favorite(jc)
+        evs = pin.get("jc_evs") or pin.get("evs") or []
+        fav_ev = evs[market.SIDES.index(favorite)] if favorite and len(evs) == 3 else None
         # Collect 风险避坑 candidates
         if u_score >= 30:
             reasons = "；".join((ua.get("reasons") or [])[:2])
             risk_candidates.append((float(u_score), f"{mnum} {jc.get('home')}vs{jc.get('away')}（冷门指数{u_score}分：{reasons}）"))
-        elif pin.get("evs") and min(pin["evs"]) <= -18.0:
-            worst = min(pin["evs"])
+        elif fav_ev is not None and fav_ev <= -18.0:
+            worst = fav_ev
             risk_candidates.append((abs(worst), f"{mnum} {jc.get('home')}vs{jc.get('away')}（热门竞彩EV低至{worst:.1f}%，赔率严重透支）"))
 
         # 1. HAD legs (胜 / 平 / 负)
@@ -660,8 +613,8 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
                     p = (1.0 / odd) / inv_sum
                 p = float(p or 0.0)
                 ev = p * odd - 1.0
-                is_fav = (odd == min(float(x) for x in had[:3]))
-                eff_risk = u_score if is_fav else max(0, 20 - u_score // 3)
+                is_fav = side_key == favorite
+                eff_risk = u_score if is_fav else max(20, u_score)
                 if not ua or ("favorite" in ua and not ua["favorite"]):
                     eff_risk = 100
                 all_legs.append(
@@ -673,7 +626,7 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
                         "odd": odd,
                         "prob": p,
                         "ev": ev,
-                        "risk": eff_risk,
+                        "risk": eff_risk, "is_favorite": is_fav,
                     }
                 )
 
@@ -688,7 +641,7 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
     # Tier 1: 稳胆 (1 leg, MUST be a genuine low-odds steady favorite: odd in [1.18, 1.85], prob >= 54%, low upset risk)
     steady_cands = [
         lg for lg in all_legs
-        if 1.18 <= lg["odd"] <= 1.85 and lg["prob"] >= 0.54 and lg["risk"] < 35
+        if lg["is_favorite"] and 1.18 <= lg["odd"] <= 1.85 and lg["prob"] >= 0.54 and lg["risk"] < 30
     ]
     if steady_cands:
         best_s = max(steady_cands, key=lambda x: x["prob"] * (1.0 + max(min(x["ev"], 0.15), -0.18)) - x["risk"] * 0.003)

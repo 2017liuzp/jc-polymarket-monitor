@@ -59,6 +59,7 @@ class MatchInput:
     bf_net_loss_ratio: float | None = None
     espn_event_id: str | None = None
     extra_tags: list[str] = field(default_factory=list)
+    anchor_source: str = "unknown"
 
 
 def log_opinion_pool(
@@ -212,8 +213,9 @@ def compute_upset_score(
     tier: int = 2,
 ) -> dict[str, Any]:
     """
-    Compute 0-100 Upset Alert Score when there is a clear market favorite (sharp prob >= 55%).
-    Combines 4 independent signals: fundamental gap, xG regression, fatigue/weather, and smart money divergence.
+    Directional risk index, not a probability. Require a unique favorite
+    >=40%, with an eight-point lead over the opponent below 50%.
+    The legacy net-loss argument is ignored, including for eligibility.
     """
     if not sharp_1x2:
         return {"score": 0, "level": "NONE", "favorite": None, "reasons": []}
@@ -222,11 +224,19 @@ def compute_upset_score(
     dog_side = "away" if fav_side == "home" else "home"
     fav_prob = sharp_1x2[fav_side]
     prob_edge = fav_prob - sharp_1x2[dog_side]
-    has_high_nlr = bf_net_loss_ratio is not None and float(bf_net_loss_ratio) >= 0.20
-    if fav_prob < 0.40 or (fav_prob < 0.50 and prob_edge < 0.08 and not has_high_nlr):
+    if (fav_prob <= sharp_1x2["draw"] or prob_edge <= 0 or fav_prob < 0.40
+            or (fav_prob < 0.50 and prob_edge < 0.08)):
         return {"score": 0, "level": "NONE", "favorite": None, "reasons": []}
 
-    score = 0.0
+    groups = {}
+    thin = ((microstructure or {}).get("liquidity_guard") or {}).get("is_thin_market")
+    bf_mult = 0.5 if thin else 1.0
+
+    def add(group, points):
+        if group == "exchange":
+            points *= bf_mult
+        groups[group] = max(groups.get(group, 0.0), points)
+
     reasons: list[str] = []
 
     # 1. Fundamental vs Sharp Market Gap (up to 30 pts)
@@ -234,7 +244,7 @@ def compute_upset_score(
         gap = fav_prob - fund_1x2.get(fav_side, fav_prob)
         if gap >= 0.04:
             pts = min(30.0, (gap / 0.12) * 30.0)
-            score += pts
+            add("fundamental", pts)
             reasons.append(f"基本面看淡强队(底模{fund_1x2[fav_side]*100:.1f}% vs 盘口{fav_prob*100:.1f}%)")
 
     # 2. xG Regression Risk on Favorite (up to 20 pts)
@@ -243,7 +253,7 @@ def compute_upset_score(
         reg_risk = float(fav_tact.get("regression_risk") or 0.0)
         if reg_risk >= 0.25:
             pts = min(20.0, (reg_risk / 0.65) * 20.0)
-            score += pts
+            add("fundamental", pts)
             reasons.append(f"强队近期运气透支(超预期+{reg_risk:.2f}球/场)")
 
     # 3. Fatigue, Injury Depletion & Adverse Weather Disruption (up to 25 pts)
@@ -251,10 +261,10 @@ def compute_upset_score(
     dog_side = "away" if fav_side == "home" else "home"
     dog_fat = dynamic.get(f"{dog_side}_fatigue") or {}
     if fav_fat.get("short_rest") and not dog_fat.get("short_rest"):
-        score += 12.0
+        add("context", 12.0)
         reasons.append(f"强队短休疲劳({fav_fat.get('rest_days', 0):.0f}天)")
     if weather.get("adverse_weather"):
-        score += 8.0
+        add("context", 8.0)
         reasons.append(f"恶劣天气扰动({','.join(weather.get('weather_flags') or [])})")
     lu = dynamic.get("lineup_injury") or {}
     if lu.get("available"):
@@ -262,7 +272,7 @@ def compute_upset_score(
         dog_miss = float(lu.get(f"{dog_side}_missing_share") or 0.0)
         if fav_miss - dog_miss >= 0.10:
             pts = min(12.0, ((fav_miss - dog_miss) / 0.20) * 12.0)
-            score += pts
+            add("context", pts)
             fav_injs = lu.get(f"{fav_side}_injuries") or []
             reasons.append(f"强队伤停减员({len(fav_injs)}人)")
 
@@ -272,18 +282,18 @@ def compute_upset_score(
         # 强队PM挂单常态偏负：仅当PM定价也同步低于欧赔(>=2%)时给满权重，否则大幅降权避免误杀正路
         if pm_gap >= 0.02:
             pts = min(18.0, abs(pm_fav_obi) * 28.0)
-            score += pts
+            add("pm", pts)
             reasons.append(f"PM订单簿卖压(OBI={pm_fav_obi:+.2f})")
         elif pm_fav_obi <= -0.45:
             pts = min(7.0, abs(pm_fav_obi) * 12.0)
-            score += pts
+            add("pm", pts)
             reasons.append(f"PM重度卖挂(OBI={pm_fav_obi:+.2f},价未跌降权)")
     if pm_gap is not None and pm_gap >= 0.03:
         pts = min(12.0, (pm_gap / 0.08) * 12.0)
-        score += pts
+        add("pm", pts)
         reasons.append(f"PM定价低于欧赔({pm_probs[fav_side]*100:.1f}% vs {fav_prob*100:.1f}%)")
     if bf_fav_hot_index is not None and bf_fav_hot_index >= 70.0:
-        score += 10.0
+        add("exchange", 10.0)
         reasons.append(f"必发热门过热(指数{bf_fav_hot_index:.0f})")
     if bf_big_trade_std and fav_side in bf_big_trade_std:
         fav_bt = bf_big_trade_std[fav_side]
@@ -301,64 +311,55 @@ def compute_upset_score(
             pts = min(22.0, (max(net_sell, major_sell) / scale) * 22.0)
             if max_pct >= 10.0:
                 pts = min(24.0, pts + 3.0)
-            score += pts
+            add("exchange", pts)
             pct_tag = f",占比{max_pct:.0f}%" if max_pct >= 5.0 else ""
-            late_tag = ",临场3h实锤" if late_sell >= 8000 else ""
-            reasons.append(f"BF主力卖压(净卖${raw_net_sell/1000:.1f}k{pct_tag}{late_tag})")
+            late_tag = ",距开赛3h内" if late_sell >= 8000 else ""
+            reasons.append(f"BF大单卖压(净卖${raw_net_sell/1000:.1f}k{pct_tag}{late_tag})")
     if microstructure:
-        liq_guard = microstructure.get("liquidity_guard") or {}
-        bf_mult = 0.5 if liq_guard.get("is_thin_market") else 1.0
         fr = microstructure.get("franck_spread") or {}
         if fr.get("fade_side") == fav_side and (fr.get("fade_diff") or 0.0) <= -0.025:
-            score += 10.0 * bf_mult
+            add("exchange", 10.0)
             suffix = "(薄市降权)" if bf_mult < 1.0 else ""
             reasons.append(f"Franck价差看淡({fr['fade_diff']*100:+.1f}%){suffix}")
         ss_div = microstructure.get("sharp_soft_divergence") or {}
         if ss_div.get("signal") == "soft_overheated" and ss_div.get("hot_side") == fav_side:
-            score += 8.0
+            add("odds", 8.0)
             reasons.append(f"散户庄偏热({(ss_div.get('hot_diff') or 0.0)*100:+.1f}%)")
         parity = microstructure.get("commission_parity") or {}
         if fav_side in (parity.get("lay_pressure_sides") or []):
-            score += 6.0 * bf_mult
+            add("exchange", 6.0)
             suffix = "(薄市降权)" if bf_mult < 1.0 else ""
             reasons.append(f"必发高水抛压{suffix}")
         lob = microstructure.get("betfair_lob") or {}
         comp_fav = (lob.get("composite") or {}).get(fav_side)
         if comp_fav is not None and comp_fav <= -0.35:
-            score += 10.0 * bf_mult
+            add("exchange", 10.0)
             suffix = "(薄市降权)" if bf_mult < 1.0 else ""
             reasons.append(f"必发LOB卖压({comp_fav:+.2f}){suffix}")
-    else:
-        bf_mult = 1.0
 
-    # 5. Three-way Kelly Dispersion & Betfair Net-Loss Ratio (>=20% threshold)
+    # 5. Three-way Kelly dispersion
     if kelly_var and len(kelly_var) >= 3:
         kv = [float(x) for x in kelly_var[:3]]
         fav_kv = kv[0] if fav_side == "home" else kv[2]
         max_kv = max(kv)
         spread_kv = max_kv - min(kv)
         if fav_kv >= 0.15:
-            score += min(10.0, (fav_kv / 0.30) * 10.0)
+            add("odds", min(10.0, (fav_kv / 0.30) * 10.0))
             reasons.append(f"强队凯利方差偏高({fav_kv:.2f})")
         elif max_kv >= 0.22 or spread_kv >= 0.12:
             max_idx = kv.index(max_kv)
             side_lbl = ("主", "平", "客")[max_idx]
-            score += min(9.0, (max(max_kv, spread_kv) / 0.30) * 9.0)
+            add("odds", min(9.0, (max(max_kv, spread_kv) / 0.30) * 9.0))
             reasons.append(f"三项凯利分歧({side_lbl}项方差{max_kv:.2f}/极差{spread_kv:.2f})")
 
-    if bf_net_loss_ratio is not None and float(bf_net_loss_ratio) >= 0.20:
-        nlr = float(bf_net_loss_ratio)
-        pts = min(14.0, (nlr / 0.35) * 14.0)
-        if nlr >= 0.45:
-            pts += min(10.0, ((nlr - 0.45) / 0.35) * 10.0)
-        score += pts * bf_mult
-        suffix = "(薄市降权)" if bf_mult < 1.0 else ""
-        reasons.append(f"必发庄家净亏占比{nlr*100:.1f}%(≥20%阈值){suffix}")
-
+    # Keep the largest existing contribution per correlated group.
+    # Log every observation, but never sum repeated views of the same market.
+    score = sum(groups.values())
     final_score = int(round(min(100.0, score)))
     level = "HIGH" if final_score >= 55 else ("MEDIUM" if final_score >= 30 else "LOW")
     return {
         "score": final_score,
+        "components": {k: round(v, 4) for k, v in groups.items()},
         "level": level,
         "favorite": fav_side,
         "reasons": reasons,
@@ -559,15 +560,16 @@ def analyze_match(
     best_bet = _pick_best_value_bet(cross_market, dc_pred, min_ev=0.03)
 
     # 6.5 Academic Market-Microstructure Factors (Kaunitz 2017 / Franck 2010 / Betfair LOB + Sharp-Soft + Commission Parity)
+    bf_anchor = inp.anchor_source == "Betfair"
     microstructure = evaluate_microstructure_factors(
-        sharp_1x2=sharp_1x2,
+        sharp_1x2=None if bf_anchor else sharp_1x2,
         jc_odds=inp.jc_odds,
         pm_probs=inp.pm_asks,
         bf_prices=inp.bf_prices,
         bf_sides=inp.bf_sides,
         bf_big_trade_std=inp.bf_big_trade_std,
         bf_lay_prices=inp.bf_lay_prices,
-        euro_odds=inp.euro_odds,
+        euro_odds=None if bf_anchor else inp.euro_odds,
         soft_odds=inp.soft_odds,
         ah_water_split=inp.ah_water_split,
         bf_net_loss_ratio=inp.bf_net_loss_ratio,
@@ -579,7 +581,7 @@ def analyze_match(
         has_ou=bool(inp.total_odds and inp.total_odds[0] > 1.0 and inp.total_odds[1] > 1.0),
         has_fund_model=has_fund_model,
         has_pm=bool(inp.pm_probs),
-        has_bf=bool(inp.bf_prices or inp.bf_sides),
+        has_bf=not bf_anchor and bool(inp.bf_prices or inp.bf_sides),
         is_thin_bf=bool(liq_guard.get("is_thin_market")),
         coherence=coherence,
     )
@@ -616,6 +618,10 @@ def analyze_match(
     return {
         "match": {"league": inp.league, "home": inp.home, "away": inp.away, "tier": tier},
         "model_mode": dc_mode,
+        "anchor_source": inp.anchor_source,
+        "source_label": (("基本面融合" if sharp_1x2 else "仅基本面") if fund_1x2 else
+                         ("市场反演" if market_implied else "市场基准" if sharp_1x2 else "无基准"))
+                        + " · " + inp.anchor_source,
         "probs": {
             "fundamental_1x2": fund_1x2,
             "sharp_1x2": sharp_1x2,
@@ -740,11 +746,12 @@ def format_brief_for_ai(result: dict[str, Any]) -> str:
     b = probs.get("blended_1x2")
     f = probs.get("fundamental_1x2")
     s = probs.get("sharp_1x2")
+    lines.append(f"  概率来源：{result.get('source_label', '未知')}。同源反演不能重复验证。")
     if b:
-        lines.append(f"  融合1X2: 主{b['home']*100:.1f}% 平{b['draw']*100:.1f}% 客{b['away']*100:.1f}%")
+        lines.append(f"  模型1X2: 主{b['home']*100:.1f}% 平{b['draw']*100:.1f}% 客{b['away']*100:.1f}%")
     if f and s:
         lines.append(
-            f"  底模vs平博: 主{f['home']*100:.1f}%/{s['home']*100:.1f}% | 客{f['away']*100:.1f}%/{s['away']*100:.1f}%"
+            f"  底模vs市场基准: 主{f['home']*100:.1f}%/{s['home']*100:.1f}% | 客{f['away']*100:.1f}%/{s['away']*100:.1f}%"
         )
     if result.get("goals"):
         g = result["goals"]

@@ -14,11 +14,12 @@ FIELDS = ["risk_class", "risk_favorite", "risk_line", "event_id", "kickoff_ts", 
           "asian_side", "asian_line", "confidence", "risk_level", "goal_line",
           "hhad_h", "hhad_d", "hhad_a", "euro_source", "entry_source",
           "entry_at", "close_source", "close_at", "close_h", "close_d", "close_a",
-          "espn_event_id", "phase", "model_version"]
+          "espn_event_id", "phase", "model_version", "hhad_pick"]
 SCHEMA = ('每场比赛的值必须是对象 {"text":"完整中文研判","primary_1x2":"HOME",'
-          '"secondary_1x2":null,"asian_side":"HOME","asian_line":-0.25,'
+          '"secondary_1x2":null,"hhad_pick":null,"asian_side":"HOME","asian_line":-0.25,'
           '"confidence":3,"risk_level":"MEDIUM","risk_class":null}。胜平负仅用HOME/DRAW/AWAY/'
           'HOME_DRAW/DRAW_AWAY，无明确意见填null，不能用让球胜平负代替。'
+          'hhad_pick仅在有明确竞彩让球胜平负研判和整数让球时填HOME让胜、DRAW让平、AWAY让负，否则填null，不从亚盘推算。'
           '亚洲盘方向HOME/AWAY，盘口为主队视角。评级1到5，风险LOW/MEDIUM/HIGH。'
           'risk_class依据市场热门选A热门不胜、B热门赢球未赢盘、C退盘反转热门负、D热门胜，证据不足填null。文字和字段必须一致。保留原始比赛key。')
 
@@ -30,7 +31,7 @@ def unpack(value):
         return "", {}
     data = {}
     for key, allowed in (("risk_class", ("A", "B", "C", "D")), ("primary_1x2", SIDES), ("secondary_1x2", SIDES),
-                         ("asian_side", ("HOME", "AWAY")), ("risk_level", ("LOW", "MEDIUM", "HIGH"))):
+                         ("hhad_pick", ("HOME", "DRAW", "AWAY")), ("asian_side", ("HOME", "AWAY")), ("risk_level", ("LOW", "MEDIUM", "HIGH"))):
         choice = str(value.get(key, "")).upper()
         if choice in allowed:
             data[key] = choice
@@ -151,8 +152,8 @@ def archive(path, row, item):
     inputs = {k: jc.get(k) for k in ("euro_pin", "euro", "bf_back", "bf_lay", "kelly_var",
                                      "ns_asian", "ns_euro", "hours_left", "ah_water_split")}
     quant = item.get("quant") or {}
-    record = {"prediction": row, "inputs": inputs, "pm": (item.get("pm") or {}).get("by_side"),
-              "quant": {k: quant.get(k) for k in ("probs", "goals", "upset_alert", "cross_market_ev")}}
+    record = {"observation_v4": item.get("observation_v4"), "prediction": row, "inputs": inputs, "pm": (item.get("pm") or {}).get("by_side"),
+              "quant": {k: quant.get(k) for k in ("probs", "goals", "upset_alert", "cross_market_ev", "source_label", "exchange_observation")}}
     line = json.dumps(record, ensure_ascii=False, default=str, allow_nan=False)
     with dest.open("a", encoding="utf-8") as out:
         out.write(line + "\n")

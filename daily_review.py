@@ -104,6 +104,12 @@ def norm_team_key(name: str) -> str:
     return s.strip()
 
 
+def _favorite_index(r, odds):
+    if r.get("model_version") == "v4":
+        return {"HOME": 0, "AWAY": 2}.get(r.get("risk_favorite"))
+    return min(range(3), key=lambda i: odds[i]) if odds else None
+
+
 def _parse_had(r: dict) -> list[float] | None:
     try:
         if r.get("had_h") and r.get("had_d") and r.get("had_a"):
@@ -472,8 +478,9 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         res = "主胜" if hg > ag else ("平局" if hg == ag else "客胜")
         fav_hit, upset_hit = "", ""
         odds = _parse_had(r)
-        if odds:
-            fav_dir = ["主胜", "平局", "客胜"][min(range(3), key=lambda i: odds[i])]
+        fav_idx = _favorite_index(r, odds)
+        if fav_idx is not None:
+            fav_dir = ["主胜", "平局", "客胜"][fav_idx]
             fav_hit = "1" if res == fav_dir else "0"
             upset_hit = "0" if res == fav_dir else "1"
         r["score"], r["result"], r["favorite_hit"], r["upset_hit"], r["status"] = sc, res, fav_hit, upset_hit, "settled"
@@ -509,8 +516,8 @@ def calc_analytics(all_settled: list[dict]) -> tuple[dict, dict, dict, dict]:
 
         odds = _parse_had(r)
         fav_odd, dutch_odd = None, None
-        if odds:
-            fav_idx = min(range(3), key=lambda i: odds[i])
+        fav_idx = _favorite_index(r, odds)
+        if odds and fav_idx is not None:
             fav_odd = odds[fav_idx]
             others = [odds[i] for i in range(3) if i != fav_idx]
             dutch_odd = 1.0 / (1.0 / others[0] + 1.0 / others[1])

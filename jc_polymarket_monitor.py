@@ -1,5 +1,6 @@
 import csv
 import audit_records as audit
+import market_v4 as market
 from modeling.devig import parse_asian_line_str
 import html as html_lib
 import json
@@ -463,7 +464,7 @@ def calc_pinnacle_price_discovery(
         if deltas[max_i] >= 3.0:
             steam_dir = labels[max_i]
             steam_delta = deltas[max_i]
-            tags.append(f"[⚡{source}锐利资金→{steam_dir}+{steam_delta:.1f}%]")
+            tags.append(f"[⚡{source}概率上调→{steam_dir}+{steam_delta:.1f}%]")
 
     # 静态层：计算竞彩三向 EV（价值偏离度）
     jc_evs = None
@@ -478,7 +479,7 @@ def calc_pinnacle_price_discovery(
                 tags.append(f"[⚠{labels[i]}负EV {ev:+.1f}%]")
 
     src_prefix = "" if source == "平博" else f"[{source}] "
-    p_str = f"{src_prefix}真概率 主{pin_probs[0]}%/平{pin_probs[1]}%/客{pin_probs[2]}%"
+    p_str = f"{src_prefix}去水概率 主{pin_probs[0]}%/平{pin_probs[1]}%/客{pin_probs[2]}%"
     ev_str = f" | 竞彩EV {'/'.join(ev_parts)}" if ev_parts else ""
     tag_str = f" | {' '.join(tags)}" if tags else ""
     return {
@@ -498,7 +499,7 @@ def fmt_pin_factor_html(pf: dict | None) -> str:
     pp = pf["pin_probs"]
     src = pf.get("source") or "平博"
     src_badge = "" if src == "平博" else f"<span style='background:#f1f5f9;color:#475569;font-size:11px;padding:0 4px;border-radius:3px;margin-right:4px;'>{src}</span>"
-    line1 = f"{src_badge}真概率 主<strong>{pp[0]}%</strong> / 平<strong>{pp[1]}%</strong> / 客<strong>{pp[2]}%</strong>"
+    line1 = f"{src_badge}去水概率 主<strong>{pp[0]}%</strong> / 平<strong>{pp[1]}%</strong> / 客<strong>{pp[2]}%</strong>"
     ev_html = ""
     if pf.get("jc_evs"):
         parts = []
@@ -1178,7 +1179,7 @@ def extract_pm_hda(jc: dict, pm: dict | None) -> list[dict | None]:
 
 def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
     jc_p = norm_probs(jc.get("had"))
-    eu_p = norm_probs(jc.get("euro"))
+    eu_p = norm_probs(jc.get("euro_pin") or jc.get("euro"))
     pm_hda = extract_pm_hda(jc, pm)
     pm_hda = [x if x and x.get("vol", 0) >= 2000 else None for x in pm_hda]
     pm_p = [x["prob"] if x else None for x in pm_hda]
@@ -1220,8 +1221,8 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
 
     verdict = ""
     kv = jc.get("kelly_var")
-    if jc_p:
-        fav_i = max(range(3), key=lambda i: jc_p[i])
+    if jc_p and market.favorite(jc) and market.benchmark(jc)[0] != "Betfair":
+        fav_i = market.SIDES.index(market.favorite(jc))
         fav_name = ["主胜", "平局", "客胜"][fav_i]
         d_eu = (jc_p[fav_i] - eu_p[fav_i]) if eu_p else 0.0
         d_pm = (jc_p[fav_i] - pm_p[fav_i]) if pm_p[fav_i] is not None else 0.0
@@ -1268,10 +1269,11 @@ def evaluate_signal_tags(
 ) -> list[str]:
     cold_tags, steady_tags = [], []
     has_valid_had = bool(jc["had"] and len(jc["had"]) >= 3 and all(x is not None for x in jc["had"][:3]))
-    fav_idx = min(range(3), key=lambda i: jc["had"][i]) if has_valid_had else None
+    favorite = market.favorite(jc)
+    fav_idx = market.SIDES.index(favorite) if favorite else None
 
     kv = jc.get("kelly_var")
-    if fav_idx is not None and kv and len(kv) >= 3:
+    if fav_idx is not None and has_valid_had and kv and len(kv) >= 3:
         fav_kv = kv[fav_idx]
         max_kv = max(kv)
         spread_kv = max_kv - min(kv)
@@ -1280,13 +1282,9 @@ def evaluate_signal_tags(
             cold_tags.append("[冷-凯利分歧]")
 
     bf500 = jc.get("bf500")
-    if fav_idx is not None and bf500 and bf500.get("total_vol", 0) >= 30000 and len(bf500.get("sides", [])) == 3:
-        if bf500["sides"][fav_idx]["hot_num"] >= 40:
-            cold_tags.append("[冷-必发过热]")
-
-    nlr = ((quant or {}).get("microstructure") or {}).get("bf_net_loss_ratio")
-    if nlr is not None and float(nlr) >= 0.20:
-        cold_tags.append("[冷-庄家承压]")
+    hot = market.heat(jc).get(favorite)
+    if hot is not None and (bf500.get("total_vol") or 0) >= 30000 and hot >= 70:
+        cold_tags.append("[冷-必发过热]")
 
     pm_top_obi = None
     if pm and fav_idx is not None:
@@ -1298,30 +1296,20 @@ def evaluate_signal_tags(
                     and pm_top_obi <= -0.30 and ref[fav_idx] - quote["prob"] >= 2.5):
                 cold_tags.append("[冷-PM卖压]")
 
-    if fav_idx in (0, 2) and pm and pm.get("scores"):
-        top_sc = max(pm["scores"].items(), key=lambda x: x[1]["vol"])
-        if top_sc[1]["vol"] >= 300 and ":" in top_sc[0]:
-            try:
-                hg, ag = [int(x) for x in top_sc[0].split(":")]
-                if (fav_idx == 0 and hg <= ag) or (fav_idx == 2 and ag <= hg):
-                    cold_tags.append("[冷-比分异动]")
-            except Exception:
-                pass
-
-    # 重构 [稳] 标签：严禁竞彩单边压赔/重度负EV/PM卖压/量化高冷门分误打稳标签
-    if not cold_tags and fav_idx is not None:
+    # Score-contract turnover alone has no directional interpretation.
+    if not cold_tags and fav_idx is not None and has_valid_had:
         alert = (quant or {}).get("upset_alert") or {}
         if not alert or ("favorite" in alert and not alert["favorite"]):
             return []
         u_score = int(alert.get("score") or 0)
         pin = jc.get("pin_factor") or {}
-        pin_evs = pin.get("evs") or []
+        pin_evs = pin.get("jc_evs") or pin.get("evs") or []
         fav_ev = pin_evs[fav_idx] if len(pin_evs) == 3 and pin_evs[fav_idx] is not None else None
         fav_kv = jc["kelly_var"][fav_idx] if (jc.get("kelly_var") and len(jc["kelly_var"]) == 3) else None
 
         # 检查欧赔/平博热门是否同步下调（机构真看好，而非竞彩单边压低）
-        cur_eu = jc.get("euro_pin") or jc.get("euro")
-        init_eu = init_d.get("euro_pin") or init_d.get("euro")
+        eu_field = "euro_pin" if jc.get("euro_pin") else "euro"
+        cur_eu, init_eu = jc.get(eu_field), init_d.get(eu_field)
         eu_drop = None
         if (
             cur_eu and init_eu and len(cur_eu) >= 3 and len(init_eu) >= 3
@@ -1408,15 +1396,24 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
         hh = jc.get("hhad") or ["", "", ""]
         asian = jc["asian"] or jc.get("ns_asian", "")
         parsed_line = parse_asian_line_str(asian) or {}
-        anchor = jc.get("euro_pin") or jc.get("euro") or jc.get("bf_back")
-        favorite = ""
-        if anchor and len(anchor) == 3 and all(anchor) and min(anchor) < anchor[1] and anchor[0] != anchor[2]:
-            favorite = "HOME" if anchor[0] < anchor[2] else "AWAY"
+        source, _ = market.benchmark(jc)
+        favorite = (market.favorite(jc) or "").upper()
+        sharp = (quant.get("probs") or {}).get("sharp_1x2") or {}
+        picks = ((quant.get("goals") or {}).get("recommended_scores") or {}).get("raw_top") or []
         row = {
             "risk_favorite": favorite, "risk_line": parsed_line.get("home_handicap", ""),
             **decision, "event_id": rk, "predicted_at": stamp, "kickoff_ts": jc["kickoff_ts"],
             "espn_event_id": jc.get("espn_event_id", ""), "phase": jc.get("phase", ""),
-            "model_version": "v3", "goal_line": jc.get("goal_line", ""),
+            "anchor_source": source, "model_mode": quant.get("model_mode", "none"),
+            "favorite_prob": sharp.get(favorite.lower(), ""),
+            "risk_components": json.dumps(alert.get("components", {}), sort_keys=True),
+            "score_top3": "|".join(str(x["score"]) for x in picks[:3]),
+            "coverage": "|".join(k for k, v in {
+                "JC": jc.get("had"), "Pinnacle": jc.get("euro_pin"), "consensus": jc.get("euro"),
+                "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
+                "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
+            }.items() if v),
+            "model_version": "v4", "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else ("consensus" if jc.get("euro") else ""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -1435,6 +1432,8 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
             "model_h": model_h, "model_d": model_d, "model_a": model_a,
             "upset_score": upset_score_val, "signal_side": sig_side, "signal_entry_odds": sig_entry,
         }
+        if not audit.open_for_prediction(jc):
+            continue
         audit.archive(RECORDS_FILE, row, it)
         if pos is None:
             index[rk] = len(rows)
@@ -2143,7 +2142,7 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
     pf = jc.get("pin_factor")
     if pf:
         if pf.get("steam_dir"):
-            reasons.append(f"平博锐利资金→{pf['steam_dir']}+{pf['steam_delta']:.1f}%")
+            reasons.append(f"平博概率上调→{pf['steam_dir']}+{pf['steam_delta']:.1f}%")
         if pf.get("jc_evs") and any(ev > 0 for ev in pf["jc_evs"]):
             best_i = max(range(3), key=lambda i: pf["jc_evs"][i])
             lbl = ["主胜", "平局", "客胜"][best_i]
@@ -2216,7 +2215,7 @@ def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None) 
     if isinstance(p0, list) and isinstance(p1, list) and len(p0) >= 3 and len(p1) >= 3:
         d_h, d_a = round(p1[0] - p0[0], 1), round(p1[2] - p0[2], 1)
         if abs(d_h) >= 1.5 or abs(d_a) >= 1.5:
-            diffs.append(f"平博真概率 主{p0[0]:.0f}%→{p1[0]:.0f}%({d_h:+.1f}%) / 客{p0[2]:.0f}%→{p1[2]:.0f}%({d_a:+.1f}%)")
+            diffs.append(f"平博去水概率 主{p0[0]:.0f}%→{p1[0]:.0f}%({d_h:+.1f}%) / 客{p0[2]:.0f}%→{p1[2]:.0f}%({d_a:+.1f}%)")
     h0, h1 = first.get("had"), last.get("had")
     if isinstance(h0, list) and isinstance(h1, list) and len(h0) >= 3 and len(h1) >= 3:
         if any(abs((h1[i] or 0) - (h0[i] or 0)) >= 0.03 for i in range(3)):
@@ -2682,18 +2681,18 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实 JSON 数据做深度研判：\n"
         "【严禁编造约束】如果某场比赛的字段为 null/空，严禁编造或提及不存在的数据，只基于实际存在的数据分析！严谨引用数值（例如凯利方差<=0.04才算极度收敛，0.05~0.14为常规，>=0.15为分歧）。\n"
         "【核心分析框架：精准识别“真热门正路” vs “大热必死冷门”（严禁逢热必反！）】\n"
-        "- 去偏校准（关键）：竞彩返还率天然仅约86%~88%，热门方平博EV常态就在-12%~-17%；强队在PM挂单也常见OBI -0.25~-0.42。严禁仅凭单一“竞彩负EV”或“PM单边负OBI”就惯性判防冷；但注意：必发庄家净亏占比 ≥20%（尤其 ≥40%）已属于高危承压区，绝非“常态抽水”！\n"
-        "- 【冷门硬刹车规则（最高优先级）】：当 signal_tags 同时命中 ≥2 个 `[冷-*]` 预警标签（如 `[冷-庄家承压]` + `[冷-比分异动]`），或必发庄家净亏占比 ≥25% 且叠加亚盘升水防下盘/比分异动/凯利分歧时，**严禁给出正路单博结论（禁止单推热门胜/负或让球上盘），严禁选入稳胆或二串正路，也不得以“扣佣倒挂”或“PM/底模高EV”推翻防冷预警**；必须至少降级为 ★★防冷 并给出受让/双选防冷方向！\n"
-        "- 真热门正路特征：无双冷门标签且无庄家净亏警报 + 平博/机构亚指升盘降水或稳盘低水 + 凯利方差未分歧(<=0.06更佳) + 热门EV未明显劣于同场另两项 + 核心亚盘/必发真倒挂同向支撑 + 无跨市场价格背离（PM胜率未显著低于平博）。满足时须果断给正路 ★★★★ 及单博倾向；让球盘下若「平局+下盘」同步无大单缓慢过热（下盘过热），反利上盘正路。\n"
+        "- 竞彩作为二级校验。按平博、均欧、必发顺序确认热门，无独立锚则降低证据等级。费用差与单边挂单不能单独定性。\n"
+        "- 模拟盈亏、比分成交量只观察。交易所撮合量不是净买入。风险分不是概率，同一市场的标签、反演比分和价格不可重复计票。证据不足可放弃。\n"
+        "- 按赛果、净胜球和总进球分别判断。核对独立来源与时间，热门走弱不推导为必败。\n"
         "- 冷门高危特征（须满足价格或资金实质背离）：竞彩支持率高于隐含>=+5%且热门EV明显劣于同场另两项>=6% + 欧赔高看但亚盘“开软”(浅盘高水/退盘) + BF核心亚盘反向流向受让方或标盘出现高占比主力卖单/高水抛压 + PM定价低于平博>=3%且伴随卖压；平半盘下「上盘+平局」同步过热警惕出平或下盘。\n"
         "- 方向一致约束：竞彩胜平负倾向与让球/亚盘方向必须逻辑自洽，严禁左右互搏（如一边写“主/平”、一边推“客受让”，或一边写“平/客”、一边推“主+0.5”）。\n"
         "【BFindex 深度数据与大额交易判读规则】\n"
-        "- 若 bfindex_vip 存在，优先结合其“标盘成交占比/必发指数/庄家盈亏/凯利/买卖挂牌墙”与“必发核心亚盘”交叉验证：若标盘热门成交极高且庄家大幅负盈亏，但核心亚盘大资金反而流向受让方，这是典型冷门预警。\n"
-        "- 若 bfindex_vip 含「必发大额交易」，必须重点引用其大单方向、金额与单笔占总成交比例(>=10%或连续>=5%为真主力)，并优先采信标有 `[临场实锤]`(距开赛<=3h) 的大单、降权 `[早盘]` 对冲单：注意卖方大单防御/压盘仅否定该方向胜出，究竟防平还是防负必须看另外两个方向谁有买单突破或亚盘承接；若主客双方同时出现主力买单，视为强烈双向进球(BTTS)/大球信号。\n"
+        "- 按主平客分别核对盘口和成交。庄家盈亏是来源估计，不能推断真实头寸或热门输赢。\n"
+        "- 大单只描述已观察的方向、金额和时点，若缺少前后报价则不能断言价格冲击。双方大单不能推断大球。\n"
         "- 若存在 `伤停与首发`、`尖庄领动 / 散户庄偏热` 或 `odds_trajectory`（分时变盘轨迹），必须核验“谁先动、谁硬扛”以及核心伤停/轮换是否解释了异常退盘（有核心缺阵优先顺盘口走，全主力齐整却见散户庄单边压低但平博未跟则防诱盘）。\n"
-        "- 必发累计成交额本质是买卖双边撮合总量，严禁把高成交占比直接写成“净资金单边流入”；成交放大价格不动或出现属性「平」大单属换手形态（平局换手防有进球平局；上盘1.45~1.65低位换手防一球小胜难穿盘；上盘<=1.35超低位换手慎追深穿；下盘>=3.40高位换手否定下盘爆大冷但防下盘进球/平局）；若量化底模提示必发低流动性/价差过宽，须主动降低必发信号权重。\n"
+        "- 累计成交是双方撮合量，不是净流入。盘口深度不足、数据不同步或时间未知应明确降级。\n"
         "【赛前量化底模与三市场联合判读规则（AH × O/U × 1X2）】\n"
-        "- 若 quant_prematch_model 存在，须将其 Dixon-Coles 融合概率、预期进球与市场信号交叉印证；若出现正价值信号（EV>=+5%）或冷门预警（>=30分），须在【筹码与资金博弈】与【实战策略与比分】中明确引用，并与平博/BF大单共振方向优先采信。\n"
+        "- 区分球队历史、统计摘要和市场反演。仅有市场输入时，不能称为独立基本面或用反演比分重复确认原判断。\n"
         "- 盘口联合画像：深让(-1及以上)+低总球预期(<=2.45)警惕强队1-0/2-0小胜难穿让球盘；浅让(0~±0.25)+高总球预期(>=2.75)警惕开放对攻与双方进球/大平；盘口“线位变化”与“水位变化”必须分开读，升盘同时伴随高水不等同于市场更看好，严禁仅凭单边升盘或降水直接推导大球或稳胜。\n"
         "- 证据分级约束：若 quant_prematch_model 显示证据等级为 C/D 级或存在明显三市场背离，严禁给出 ★★★★ 及以上高信心评级，且不得选入稳胆。\n"
         "- 比分联合推演规则（O/U × BTTS × 平局 × 冷门）：必须参考 `条件推演比分` 并与自身方向一致——若大2.5球>=60%且热门无冷门风险，比分倾向热门大胜/双方进球（如 2:1 / 3:1 / 3:2，零封低BTTS时看 2:0 / 3:0）；若小球概率高(大2.5<=42%)则反推 1:0 / 2:0 / 1:1 / 0:0；若平局概率>=28%必须保留对应平局比分（1:1 / 0:0 / 2:2）；若存在退盘/高冷门风险则必须覆盖防冷比分（如 0:1 / 1:2 / 1:1）。\n"
@@ -2793,8 +2792,8 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
         )
         critic_prompt = (
             "请对以下主分析师的初版研判（draft_verdict）及策略组合（draft_strategies）逐场执行 5 项红队硬核审计：\n"
-            "1. 【资金冲突与双冷门硬刹车】若 signal_tags 命中 ≥2 个 `[冷-*]` 标签（如 `[冷-庄家承压]`+`[冷-比分异动]`），或必发庄家净亏占比 ≥25% 且叠加亚盘防下盘/比分异动，严禁改判或保留正路单博结论，必须强制降级为 ★★防冷 并剔出稳胆/二串正路！同时核查是否盲信静态底模高EV而无视 `资金反向冲突预警` / `必发重度卖压`。\n"
-            "2. 【逢热必反排雷】仅在无双冷门标签且无 ≥20% 庄家净亏警报时，才排查是否仅凭竞彩正常抽水(EV -12%~-17%)或强队常态PM负OBI把稳健正路强队误判为防冷。\n"
+            "1. 检查方向与来源，分清主平客。禁止将盈亏模拟、成交额或单一挂单当成反向证据。\n"
+            "2. 同源反演、交易所多项因子不能重复加权，不按标签数量强制改判。\n"
             "3. 【方向自洽审计】竞彩1X2与让球/亚盘方向是否左右互搏（如写主/平却推客受让）？有矛盾必须强制统一！\n"
             "4. 【中盘、伤停与领头庄审计】1.60~2.10中盘热门过热、核心伤停/轮换、尖庄领动/散户庄偏热、或上盘低位换手(防小胜难穿盘)是否遗漏？\n"
             "5. 【策略组合审计】若 draft_strategies 存在，检查稳胆/二串是否混入证据C/D级、冷门分>=30或被你改判降星的场次，若有则修正。\n"
@@ -3023,6 +3022,9 @@ def main():
     prev_time, prev_matches, prev_odds_cache = prev_snap.get("_updated_at", "首次运行"), prev_snap.get("matches", {}), prev_snap.get("_odds_cache", {})
 
     jc_matches, target_wk, biz_date, jc_err, session_500 = fetch_jc_today()
+    # The settlement reference never enters prediction or AI inputs.
+    if not jc_err:
+        market.save_closes(RECORDS_FILE, jc_matches, biz_date, time.time(), CSV_FIELDS)
     jc_matches = list({audit.event_key(dict(m, biz_date=biz_date)): m for m in jc_matches
                        if audit.open_for_prediction(m)}.values())
     odds_events, new_odds_cache, odds_note = fetch_odds_api_smart(jc_matches, prev_odds_cache) if jc_matches else ([], prev_odds_cache, "")
@@ -3102,6 +3104,8 @@ def main():
                 if _cn_team_match(jc["home"], cand.get("home", "")) and _cn_team_match(jc["away"], cand.get("away", "")):
                     bfi = cand
                     break
+        if bfi and bfi.get("kickoff_ts") and abs(bfi["kickoff_ts"] - jc["kickoff_ts"]) > 900:
+            bfi = None
         jc["bfindex"] = bfi
         if bfi and len(bfi.get("sides", [])) == 3:
             if not jc["bf_back"] and all((s.get("bid_price") or 0) > 1.0 for s in bfi["sides"]):
@@ -3140,18 +3144,16 @@ def main():
             if not bf500_cb["tripped"]:
                 time.sleep(0.4)
 
-        # 价格锚：优先平博(Pinnacle)，未开盘或冷门联赛按 必发买盘 -> 欧赔均值 -> 捷报即时欧赔 兜底，确保全场次都有价格锚与 EV
-        if jc["euro_pin"]:
+        # Use the same benchmark for direction, display, and historical comparisons.
+        source, prices = market.benchmark(jc)
+        jc["anchor_prices"] = prices
+        jc["anchor_source"] = source
+        if prices:
+            def earlier(snapshot):
+                return snapshot.get("anchor_prices") if snapshot.get("anchor_source") == source else None
             jc["pin_factor"] = calc_pinnacle_price_discovery(
-                jc["euro_pin"], jc["had"], init_d.get("euro_pin"), prev_d.get("euro_pin"), source="平博"
-            )
-        elif jc["bf_back"]:
-            jc["pin_factor"] = calc_pinnacle_price_discovery(
-                jc["bf_back"], jc["had"], init_d.get("bf_back"), prev_d.get("bf_back"), source="必发参考"
-            )
-        elif jc["euro"]:
-            jc["pin_factor"] = calc_pinnacle_price_discovery(
-                jc["euro"], jc["had"], init_d.get("euro"), prev_d.get("euro"), source="欧赔参考"
+                list(prices), jc["had"], earlier(init_d), earlier(prev_d),
+                source={"Pinnacle": "平博", "consensus": "欧赔参考", "Betfair": "必发参考"}[source]
             )
         else:
             ns_live_euro = _parse_ns_live_euro(jc["ns_euro"])
@@ -3169,6 +3171,7 @@ def main():
                 hist_pts = hist_pts[-12:]
 
         cur_state = {
+            "anchor_source": source, "anchor_prices": prices,
             "home": jc["home"], "away": jc["away"], "bf_back": jc.get("bf_back"),
             "had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"], "euro_pin": jc["euro_pin"], "asian": jc["asian"],
             "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"], "jqs": jc["jqs"], "bf": jc["bf"],
@@ -3187,6 +3190,7 @@ def main():
         if pm_data:
             pm_data["by_side"] = dict(zip(("home", "draw", "away"), extract_pm_hda(jc, pm_data)))
         quant_data = run_prematch_quant(jc, pm_data)
+        samples, observation = market.observe(jc, prev_entry.get("samples_v4") or [], time.time())
         signal_tags = evaluate_signal_tags(jc, init_d, pm_data, euro_flag, quant=quant_data)
         bf_top = sorted(jc["bf"].items(), key=lambda x: x[1])[:5]
 
@@ -3196,7 +3200,7 @@ def main():
             "jc_dist_html": build_jc_dist_html(jc),
             "charts_html": build_charts_html(jc, hist_pts, pm_data),
             "bf500_html": build_bfindex_html(jc.get("bfindex"), bf500=jc.get("bf500")) or build_betfair_500_html(jc["bf500"]),
-            "quant": quant_data,
+            "quant": quant_data, "observation_v4": observation,
             "quant_html": build_quant_html(quant_data),
             "cross_data": cross_data, "anomalies": anomalies, "signal_tags": signal_tags, "bf_top": bf_top,
         })
@@ -3217,7 +3221,7 @@ def main():
                 odds_traj = odds_traj[-8:]
         jc["odds_trajectory"] = odds_traj
 
-        new_matches_snap[key] = {"init": init_d, "prev": cur_state, "init_time": init_time, "history": hist_pts, "ai_history": ai_history, "odds_trajectory": odds_traj}
+        new_matches_snap[key] = {"samples_v4": samples, "init": init_d, "prev": cur_state, "init_time": init_time, "history": hist_pts, "ai_history": ai_history, "odds_trajectory": odds_traj}
 
     if missing_teams:
         print(f"[队名缺失] 未收录到 TEAM_NAME_MAP: {sorted(missing_teams)}")
@@ -3372,6 +3376,10 @@ def main():
         else:
             k3_main, k3_sub = "资金面观察中", "等待必发/PM放量"
 
+        observed = (it.get("quant") or {}).get("exchange_observation", {}).get("exposure") or {}
+        if observed.get("ratios"):
+            ratios = " / ".join(f"{market.LABELS[k]}{v:+.1%}" for k, v in observed["ratios"].items())
+            k3_sub += f"<br/>模拟盈亏比（{observed['source']}，仅观察）{ratios}"
         kpi_strip_html = (
             '<table role="presentation" style="width:100%;border-collapse:collapse;margin-bottom:12px;">'
             + _mail_metric("价格锚公允概率", k1_main, _mail_panel(k1_sub))
