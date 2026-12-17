@@ -296,6 +296,9 @@ def fit_dixon_coles_from_history(
         if hg is None and hxg is None:
             continue
         dt = _parse_date(m.get("match_date", ""))
+        if ref_date and (not dt or dt.date() >= ref_date.date()):
+            # Day-granularity historical feeds cannot establish order within a day.
+            continue
         if dt:
             dates.append(dt)
 
@@ -313,7 +316,7 @@ def fit_dixon_coles_from_history(
     if len(valid) < 10:
         return DixonColesModel(attack={}, defense={}, home_adv=1.18, base_rate=1.25, rho=-0.06, fitted_matches=len(valid))
 
-    anchor = ref_date or (max(dates) if dates else datetime.utcnow())
+    anchor = ref_date.replace(tzinfo=None) if ref_date else (max(dates) if dates else datetime.utcnow())
     weighted = []
     teams: set[str] = set()
     sum_w = sum_h = sum_a = 0.0

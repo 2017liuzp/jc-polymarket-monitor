@@ -6,7 +6,7 @@ Works locally (open docs/index.html) and on Cloudflare Pages / GitHub Pages.
 
 from __future__ import annotations
 
-import csv
+from audit_records import cohort, read_rows
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -23,13 +23,7 @@ def _load_settled_records(csv_path: Path | None = None) -> list[dict[str, Any]]:
     path = csv_path or (PROJECT_DIR / "records.csv")
     if not path.is_file():
         return []
-    rows = []
-    with path.open("r", encoding="utf-8-sig", newline="") as f:
-        for r in csv.DictReader(f):
-            if str(r.get("status") or "").strip().lower() == "settled":
-                rows.append(dict(r))
-    rows.reverse()  # newest first
-    return rows
+    return sorted(cohort(read_rows(path)), key=lambda r: r["biz_date"], reverse=True)
 
 
 def _serialize_item(it: dict[str, Any], ai_text: str, idx: int) -> dict[str, Any]:
@@ -115,7 +109,7 @@ def _serialize_item(it: dict[str, Any], ai_text: str, idx: int) -> dict[str, Any
             "probs": quant.get("probs") or {},
             "goals": quant.get("goals"),
             "best_value_bet": vb,
-            "upset_score": int(ua.get("score") or 0),
+            "upset_score": int(ua.get("score") or 0) if ua.get("favorite") else None,
             "upset_level": ua.get("level") or "NONE",
             "upset_reasons": ua.get("reasons") or [],
             "micro_highlights": micro.get("highlights") or [],
@@ -185,8 +179,8 @@ def generate_preview_from_snapshot(out_path: str | Path | None = None) -> Path:
     for idx, (k, entry) in enumerate(list(matches_map.items())[-12:], start=1):
         prev = entry.get("prev") or {}
         parts = k.split("_", 1)
-        home = parts[0] if parts else k
-        away = parts[1] if len(parts) > 1 else ""
+        home = prev.get("home") or parts[0]
+        away = prev.get("away") or (parts[1] if len(parts) > 1 else "")
         jc = {
             "key": k,
             "match_num": f"M{idx:03d}",
@@ -571,7 +565,7 @@ function renderQuantBox(m) {
   const g = q.goals;
   const u = q.upset_score || 0;
   const uColor = u >= 55 ? 'var(--accent-red)' : (u >= 30 ? 'var(--accent-amber)' : 'var(--accent-green)');
-  const uText = u >= 55 ? `🔴 高危冷门 ${u}分` : (u >= 30 ? `🟡 中危防冷 ${u}分` : `🟢 低危正路 ${u}分`);
+  const uText = q.upset_score == null ? "未评估" : u >= 55 ? `🔴 高危冷门 ${u}分` : (u >= 30 ? `🟡 中危防冷 ${u}分` : `🟢 低危正路 ${u}分`);
   const vb = q.best_value_bet;
   const micro = (q.micro_highlights || []).join(' · ');
 
@@ -740,14 +734,15 @@ function renderReview() {
   const rv = DATA.review || {};
   const ev = rv.eval || {};
   const tot = rv.settled_count || 0;
-  const favR = tot ? ((rv.fav_hits / tot) * 100).toFixed(1) + '%' : '-';
-  const upR = tot ? ((rv.upset_hits / tot) * 100).toFixed(1) + '%' : '-';
+  const valid = rv.fav_hits + rv.upset_hits;
+  const favR = valid ? ((rv.fav_hits / valid) * 100).toFixed(1) + '%' : '-';
+  const upR = valid ? ((rv.upset_hits / valid) * 100).toFixed(1) + '%' : '-';
   document.getElementById('review-kpi-grid').innerHTML = `
     <div class="kpi-card"><div class="kpi-label">累计结算场次</div><div class="kpi-val">${tot}</div></div>
     <div class="kpi-card"><div class="kpi-label">正路命中率</div><div class="kpi-val pos">${favR}</div></div>
     <div class="kpi-card"><div class="kpi-label">冷门打出率</div><div class="kpi-val neg">${upR}</div></div>
-    <div class="kpi-card"><div class="kpi-label">欧赔基准 Brier</div><div class="kpi-val cyan">${ev.sharp_brier ?? '-'}</div></div>
-    <div class="kpi-card"><div class="kpi-label">欧赔 Log-Loss</div><div class="kpi-val">${ev.sharp_log_loss ?? '-'}</div></div>
+    <div class="kpi-card"><div class="kpi-label">同场模型 / 欧赔 Brier</div><div class="kpi-val cyan">${ev.paired?.euro?.n ? [ev.paired.euro.model_brier, ev.paired.euro.market_brier].join(' / ') + ' (n=' + ev.paired.euro.n + ')' : '-'}</div></div>
+    <div class="kpi-card"><div class="kpi-label">同场模型 / 欧赔 LogLoss</div><div class="kpi-val">${ev.paired?.euro?.n ? [ev.paired.euro.model_log_loss, ev.paired.euro.market_log_loss].join(' / ') + ' (n=' + ev.paired.euro.n + ')' : '-'}</div></div>
   `;
   const rows = rv.rows || [];
   document.getElementById('review-table').innerHTML = `
@@ -760,7 +755,7 @@ function renderReview() {
         <td style="font-family:monospace;">${esc(r.had_h)}/${esc(r.had_d)}/${esc(r.had_a)}</td>
         <td style="font-family:monospace;font-weight:700;">${esc(r.score)}</td>
         <td>${esc(r.result)}</td>
-        <td>${r.upset_hit === '1' ? '<span class="mini-tag tag-red">冷门</span>' : '<span class="mini-tag tag-green">正路</span>'}</td>
+        <td>${!r.upset_hit ? '未判定' : r.upset_hit === '1' ? '<span class="mini-tag tag-red">冷门</span>' : '<span class="mini-tag tag-green">正路</span>'}</td>
       </tr>`).join('')}
   `;
 }

@@ -1,4 +1,6 @@
 import csv
+import audit_records as audit
+from modeling.devig import parse_asian_line_str
 import html as html_lib
 import json
 import os
@@ -155,9 +157,9 @@ def analyze_asian_lean(ns_asian: str, intl_asian: str) -> dict:
 
 
 # ================= 基础配置 =================
-SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
+SENDER_EMAIL = os.getenv("QQ_EMAIL", "")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
-RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
+RECEIVER_EMAIL = os.getenv("TO_EMAIL") or SENDER_EMAIL
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_PREFERRED_MODEL = os.getenv("GEMINI_PREFERRED_MODEL", "").strip()
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
@@ -517,15 +519,12 @@ def fmt_pin_factor_html(pf: dict | None) -> str:
 def load_snapshot() -> dict:
     if not os.path.exists(SNAPSHOT_FILE):
         return {}
-    try:
-        with open(SNAPSHOT_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    with open(SNAPSHOT_FILE, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def save_snapshot(data: dict):
-    with open(SNAPSHOT_FILE, "w", encoding="utf-8") as f:
+    with audit.atomic(SNAPSHOT_FILE) as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
@@ -1163,20 +1162,17 @@ def extract_pm_hda(jc: dict, pm: dict | None) -> list[dict | None]:
     if not pm or not pm.get("1x2"):
         return [None, None, None]
     h_en, a_en = _get_en_pair(jc)
-    res, unassigned = [None, None, None], []
+    res = [None, None, None]
     for k, v in pm["1x2"].items():
-        if k == "平局":
+        if k.lower() in ("平局", "draw"):
             res[1] = v
         else:
-            if h_en and _en_team_match(h_en, k) and res[0] is None:
+            home_ok = k.lower() == "home" or _en_team_match(h_en, k)
+            away_ok = k.lower() == "away" or _en_team_match(a_en, k)
+            if home_ok and not away_ok and res[0] is None:
                 res[0] = v
-            elif a_en and _en_team_match(a_en, k) and res[2] is None:
+            elif away_ok and not home_ok and res[2] is None:
                 res[2] = v
-            else:
-                unassigned.append(v)
-    for idx in (0, 2):
-        if res[idx] is None and unassigned:
-            res[idx] = unassigned.pop(0)
     return res
 
 
@@ -1184,6 +1180,7 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
     jc_p = norm_probs(jc.get("had"))
     eu_p = norm_probs(jc.get("euro"))
     pm_hda = extract_pm_hda(jc, pm)
+    pm_hda = [x if x and x.get("vol", 0) >= 2000 else None for x in pm_hda]
     pm_p = [x["prob"] if x else None for x in pm_hda]
     has_eu, has_pm = eu_p is not None, any(pm_p)
 
@@ -1208,8 +1205,8 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
         ep = f"<strong>{eu_p[i]:.1f}%</strong>" if eu_p else "-"
         if pm_hda[i]:
             obi = pm_hda[i]["obi"]
-            obi_c = "#15803d" if obi >= 0.1 else ("#dc2626" if obi <= -0.1 else "#64748b")
-            pp = f"<strong>{pm_p[i]:.1f}%</strong> <span style='color:{obi_c};font-size:12px;font-weight:600;'>(OBI {obi:+.2f})</span>"
+            obi_c = "#15803d" if (obi or 0) >= 0.1 else ("#dc2626" if (obi or 0) <= -0.1 else "#64748b")
+            pp = f"<strong>{pm_p[i]:.1f}%</strong> <span style='color:{obi_c};font-size:12px;font-weight:600;'>(OBI {format(obi, '+.2f') if obi is not None else '缺失'})</span>"
         else:
             pp = "-"
         rows_html.append(f"""
@@ -1292,21 +1289,14 @@ def evaluate_signal_tags(
         cold_tags.append("[冷-庄家承压]")
 
     pm_top_obi = None
-    if pm and pm.get("1x2") and pm.get("total_vol", 0) >= 2000:
-        top_k = max(pm["1x2"], key=lambda k: pm["1x2"][k]["prob"])
-        top_v = pm["1x2"][top_k]
-        pm_top_obi = top_v["obi"]
-        # 避免把强队常态负OBI(-0.35~-0.45)误杀为冷门：需同时满足PM定价低于欧赔>=2.5%，或极端卖压(<=-0.50)
-        pm_price_fades = False
-        eu_ref = jc.get("euro_pin") or jc.get("euro")
-        if fav_idx is not None and eu_ref and len(eu_ref) >= 3 and all(x and x > 1.0 for x in eu_ref[:3]):
-            eu_ps = norm_probs(eu_ref)
-            if eu_ps and (eu_ps[fav_idx] - float(top_v["prob"])) >= 2.5:
-                pm_price_fades = True
-        elif eu_ref is None:
-            pm_price_fades = True
-        if top_v["prob"] >= 50.0 and ((top_v["obi"] <= -0.30 and pm_price_fades) or top_v["obi"] <= -0.50):
-            cold_tags.append("[冷-PM卖压]")
+    if pm and fav_idx is not None:
+        quote = extract_pm_hda(jc, pm)[fav_idx]
+        if quote and quote.get("vol", 0) >= 2000:
+            pm_top_obi = quote.get("obi")
+            ref = norm_probs(jc.get("euro_pin") or jc.get("euro"))
+            if (ref and pm_top_obi is not None and quote["prob"] >= 50
+                    and pm_top_obi <= -0.30 and ref[fav_idx] - quote["prob"] >= 2.5):
+                cold_tags.append("[冷-PM卖压]")
 
     if fav_idx in (0, 2) and pm and pm.get("scores"):
         top_sc = max(pm["scores"].items(), key=lambda x: x[1]["vol"])
@@ -1320,7 +1310,10 @@ def evaluate_signal_tags(
 
     # 重构 [稳] 标签：严禁竞彩单边压赔/重度负EV/PM卖压/量化高冷门分误打稳标签
     if not cold_tags and fav_idx is not None:
-        u_score = int(((quant or {}).get("upset_alert") or {}).get("score") or 0)
+        alert = (quant or {}).get("upset_alert") or {}
+        if not alert or ("favorite" in alert and not alert["favorite"]):
+            return []
+        u_score = int(alert.get("score") or 0)
         pin = jc.get("pin_factor") or {}
         pin_evs = pin.get("evs") or []
         fav_ev = pin_evs[fav_idx] if len(pin_evs) == 3 and pin_evs[fav_idx] is not None else None
@@ -1376,60 +1369,63 @@ def evaluate_signal_tags(
 
 
 def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
-    existing_rows = []
-    if os.path.exists(RECORDS_FILE):
-        try:
-            with open(RECORDS_FILE, "r", encoding="utf-8-sig", newline="") as f:
-                existing_rows = list(csv.DictReader(f))
-        except Exception:
-            existing_rows = []
-    row_map = {(r["biz_date"], r["match_num"], r["home"], r["away"]): r for r in existing_rows}
+    rows = audit.read_rows(RECORDS_FILE)
+    index = {audit.event_key(r): i for i, r in enumerate(rows)}
     for it in items:
         jc, pm = it["jc"], it["pm"]
-        rk = (biz_date, jc["match_num"], jc["home"], jc["away"])
-        old = row_map.get(rk, {})
+        now = time.time()
+        if not audit.open_for_prediction(jc, now):
+            continue
+        rk = audit.event_key(dict(jc, biz_date=biz_date))
+        pos = index.get(rk)
+        if pos is None:
+            legacy = audit.event_key(dict(jc, fid="", event_id="", biz_date=biz_date))
+            pos = index.get(legacy)
+        old = rows[pos] if pos is not None else {}
+        stamp = datetime.fromtimestamp(now, timezone.utc).isoformat()
         if old.get("status") == "settled":
             continue
         pm_top_dir, pm_top_prob, pm_top_obi = "", "", ""
         if pm and pm.get("1x2"):
             tk = max(pm["1x2"], key=lambda k: pm["1x2"][k]["prob"])
-            pm_top_dir, pm_top_prob, pm_top_obi = tk, str(pm["1x2"][tk]["prob"]), str(pm["1x2"][tk]["obi"])
+            pm_top_dir, pm_top_prob, pm_top_obi = tk, str(pm["1x2"][tk]["prob"]), pm["1x2"][tk].get("obi")
         had = jc["had"] or ["", "", ""]
         euro = jc.get("euro_pin") or jc.get("euro") or ["", "", ""]
-        verdict = (ai_map or {}).get(jc["key"]) or old.get("ai_verdict", "")
+        verdict = (ai_map or {}).get(jc["key"], "")
+        decision = it.get("decision", {})
 
         quant = it.get("quant") or {}
         blended = ((quant.get("probs") or {}).get("blended_1x2")) or {}
-        model_h = f"{blended['home']:.4f}" if blended.get("home") else (old.get("model_h") or "")
-        model_d = f"{blended['draw']:.4f}" if blended.get("draw") else (old.get("model_d") or "")
-        model_a = f"{blended['away']:.4f}" if blended.get("away") else (old.get("model_a") or "")
-        u_raw = (quant.get("upset_alert") or {}).get("score")
-        upset_score_val = str(u_raw) if u_raw is not None else (old.get("upset_score") or "")
-
-        # CLV 闭环：仅在首次记录时锁定 signal_side 与 signal_entry_odds，后续仅更新收盘基准 euro_h/d/a
-        sig_side = old.get("signal_side") or ""
-        sig_entry = old.get("signal_entry_odds") or ""
-        if not sig_side or not sig_entry:
-            vb = quant.get("best_value_bet") or {}
-            vb_sel = str(vb.get("selection") or "").strip().lower()
-            pick_key = vb_sel if (vb.get("market") in ("jc", "polymarket") and vb_sel in ("home", "draw", "away")) else None
-            if not pick_key and blended:
-                pick_key = max(("home", "draw", "away"), key=lambda k: float(blended.get(k) or 0.0))
-            if pick_key:
-                idx_m = {"home": 0, "draw": 1, "away": 2}[pick_key]
-                cn_m = {"home": "主胜", "draw": "平局", "away": "客胜"}[pick_key]
-                ref_odds = jc.get("euro_pin") or jc.get("euro") or jc.get("had")
-                if ref_odds and len(ref_odds) >= 3 and ref_odds[idx_m] and float(ref_odds[idx_m]) > 1.0:
-                    sig_side = cn_m
-                    sig_entry = f"{float(ref_odds[idx_m]):.3f}"
-
-        row_map[rk] = {
-            "biz_date": biz_date, "match_num": jc["match_num"], "league": jc["league"],
+        model_h, model_d, model_a = [blended.get(s, "") for s in ("home", "draw", "away")]
+        alert = quant.get("upset_alert") or {}
+        upset_score_val = alert.get("score", "") if alert.get("favorite") else ""
+        pick = decision.get("primary_1x2")
+        sig_side, sig_entry = "", ""
+        if pick in ("HOME", "DRAW", "AWAY"):
+            price = had[("HOME", "DRAW", "AWAY").index(pick)]
+            if price and float(price) > 1:
+                sig_side, sig_entry = audit.SIDES[pick], price
+        hh = jc.get("hhad") or ["", "", ""]
+        asian = jc["asian"] or jc.get("ns_asian", "")
+        parsed_line = parse_asian_line_str(asian) or {}
+        anchor = jc.get("euro_pin") or jc.get("euro") or jc.get("bf_back")
+        favorite = ""
+        if anchor and len(anchor) == 3 and all(anchor) and min(anchor) < anchor[1] and anchor[0] != anchor[2]:
+            favorite = "HOME" if anchor[0] < anchor[2] else "AWAY"
+        row = {
+            "risk_favorite": favorite, "risk_line": parsed_line.get("home_handicap", ""),
+            **decision, "event_id": rk, "predicted_at": stamp, "kickoff_ts": jc["kickoff_ts"],
+            "espn_event_id": jc.get("espn_event_id", ""), "phase": jc.get("phase", ""),
+            "model_version": "v3", "goal_line": jc.get("goal_line", ""),
+            "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
+            "euro_source": "Pinnacle" if jc.get("euro_pin") else ("consensus" if jc.get("euro") else ""),
+            "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
+            "biz_date": old.get("biz_date") or biz_date, "match_num": jc["match_num"], "league": jc["league"],
             "home": jc["home"], "away": jc["away"], "kickoff": jc["kickoff_str"],
             "had_h": had[0], "had_d": had[1], "had_a": had[2],
             "euro_h": euro[0], "euro_d": euro[1], "euro_a": euro[2],
             "asian": jc["asian"] or jc.get("ns_asian", ""),
-            "pm_vol": pm["total_vol"] if pm else 0,
+            "pm_vol": pm["1x2"][tk].get("vol", "") if pm and pm.get("1x2") else "",
             "pm_top_dir": pm_top_dir, "pm_top_prob": pm_top_prob, "pm_top_obi": pm_top_obi,
             "tags": "|".join(it["signal_tags"]),
             "ai_verdict": str(verdict).replace("\n", " "),
@@ -1439,10 +1435,14 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
             "model_h": model_h, "model_d": model_d, "model_a": model_a,
             "upset_score": upset_score_val, "signal_side": sig_side, "signal_entry_odds": sig_entry,
         }
-    with open(RECORDS_FILE, "w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(row_map.values())
+        audit.archive(RECORDS_FILE, row, it)
+        if pos is None:
+            index[rk] = len(rows)
+            rows.append(row)
+        else:
+            rows[pos] = row
+            index[rk] = pos
+    audit.write_rows(RECORDS_FILE, rows, CSV_FIELDS)
 
 
 # ================= The Odds API：欧赔 + 凯利方差 + 必发买卖盘 + 国际亚指 =================
@@ -1788,7 +1788,14 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
         cur_matches = [x for x in today_matches if x["match_num"].startswith(cur_wk)]
         if cur_matches:
             return cur_matches, cur_wk, now_bj.strftime("%Y-%m-%d"), None, session
-        return today_matches, f"{cur_wk}(全在售)", now_bj.strftime("%Y-%m-%d"), None, session
+        # Future issues must never inherit today's business date.
+        for offset in range(1, 7):
+            issue = now_bj + timedelta(days=offset)
+            week = WEEKDAY_CN[issue.weekday()]
+            matches = [m for m in today_matches if m["match_num"].startswith(week)]
+            if matches:
+                return matches, week, issue.strftime("%Y-%m-%d"), None, session
+        return [], target_wk, biz_date, "无法识别期号", session
     return wk_matches, target_wk, biz_date, None, session
 
 
@@ -1903,7 +1910,7 @@ def fetch_pm_sub_events_by_slug(existing_events: list) -> list:
 
 
 def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
-    empty = {"bid_usd": 0.0, "obi": 0.0, "best_bid": None, "best_ask": None}
+    empty = {"bid_usd": 0.0, "obi": None, "best_bid": None, "best_ask": None}
     try:
         resp = _PM_SESSION.get(CLOB_BOOK_URL, params={"token_id": token_id}, timeout=(4, 6))
         if resp.status_code != 200:
@@ -1930,9 +1937,10 @@ def get_orderbook_strength(token_id: str, depth_band: float = 0.05) -> dict:
     total = bid_usd + ask_usd
     return {
         "bid_usd": round(bid_usd, 0),
-        "obi": round((bid_usd - ask_usd) / total if total > 0 else 0.0, 2),
+        "obi": round((bid_usd - ask_usd) / total, 2) if total else None,
         "best_bid": round(best_bid, 3) if best_bid is not None else None,
-        "best_ask": round(best_ask, 3) if best_ask is not None else None,
+        "best_ask": best_ask,
+        "ask_size": sum(q for p, q in asks if p == best_ask),
     }
 
 
@@ -2036,6 +2044,7 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
                         "price": round(raw_price, 3),
                         "best_bid": ob["best_bid"],
                         "best_ask": ob["best_ask"],
+                        "ask_size": ob.get("ask_size", 0),
                         "vol": vol,
                         "bid": ob["bid_usd"],
                         "obi": ob["obi"],
@@ -2062,6 +2071,8 @@ def fmt_dual_odds(cur: float, prev: float | None, init: float | None) -> str:
 
 
 def fmt_num_diff(cur: float, prev: float | None, unit: str = "", precision: int = 1) -> str:
+    if cur is None:
+        return "缺失"
     base = f"{cur:,.{precision}f}{unit}" if precision > 0 else f"{cur:,.0f}{unit}"
     if prev is None or abs(cur - prev) < (0.01 if precision > 0 else 1):
         return base
@@ -2167,28 +2178,7 @@ def _extract_verdict_meta(verdict: str, home: str = "", away: str = "") -> tuple
     head = text.splitlines()[0].split("【筹码")[0].split("【实战")[0]
     star_m = re.search(r"(★{1,5})", head)
     stars = star_m.group(1) if star_m else ""
-    direction = ""
-    if any(k in head for k in ("主不败", "胜/平", "胜平", "平/胜", "主/平", "平/主")):
-        direction = "主不败"
-    elif any(k in head for k in ("客不败", "平/负", "平负", "负/平", "客/平", "平/客")):
-        direction = "客不败"
-    elif home and (f"{home}+" in head or f"{home}受让" in head):
-        direction = "主不败"
-    elif away and (f"{away}+" in head or f"{away}受让" in head):
-        direction = "客不败"
-    elif any(k in head for k in ("主胜", f"{home}胜", f"{home}赢")) and home:
-        direction = "主胜"
-    elif any(k in head for k in ("客胜", "主负", f"{away}胜", f"{away}赢")) and away:
-        direction = "客胜"
-    elif "主胜" in head:
-        direction = "主胜"
-    elif "客胜" in head or "主负" in head:
-        direction = "客胜"
-    elif "平局" in head or "防平" in head:
-        direction = "平局"
-    elif "防冷" in head or "高危" in head:
-        direction = "防冷"
-    return stars, direction
+    return stars, audit.legacy_pick(head, home, away)
 
 
 def _fmt_vol_cn(v: float | int | None) -> str:
@@ -2235,10 +2225,10 @@ def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None) 
     if bv1 > 0 and bv0 > 0 and abs(bv1 - bv0) >= 10000:
         diffs.append(f"必发总成交 {_fmt_vol_cn(bv0)}→{_fmt_vol_cn(bv1)}")
     pv0, pv1 = first.get("pm_vol") or 0, last.get("pm_vol") or 0
-    if pv1 > 0 and pv0 > 0 and abs(pv1 - pv0) >= 2000:
+    if first.get("pm_direction") and first["pm_direction"] == last.get("pm_direction") and pv1 > 0 and pv0 > 0 and abs(pv1 - pv0) >= 2000:
         diffs.append(f"PM成交 {_fmt_vol_cn(pv0)}→{_fmt_vol_cn(pv1)}")
     obi0, obi1 = first.get("pm_obi"), last.get("pm_obi")
-    if obi0 is not None and obi1 is not None and abs(obi1 - obi0) >= 0.08:
+    if first.get("pm_direction") and first["pm_direction"] == last.get("pm_direction") and obi0 is not None and obi1 is not None and abs(obi1 - obi0) >= 0.08:
         diffs.append(f"PM OBI {obi0:+.2f}→{obi1:+.2f}")
     as0, as1 = (first.get("asian") or "").strip(), (last.get("asian") or "").strip()
     if as0 and as1 and as0 != as1:
@@ -2327,7 +2317,7 @@ def _parse_ai_json_dict(raw_txt: str) -> dict | None:
                     None,
                 )
                 if k and val:
-                    out[k] = val
+                    out[k] = item if "text" in item else val
             else:
                 for k, v in item.items():
                     if k and v is not None:
@@ -2686,7 +2676,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
     fetch_gemini_injury_intel(items[:15], max_matches=12, timeout=(8, 40), models=models, diag_out=inj_diag)
     inj_suffix = f" | {inj_diag[0]}" if inj_diag else ""
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
-    brief_list = [_build_match_brief(it) for it in items[:15]]
+    brief_list = [_build_match_brief(it) for it in items]
 
     base_rules = (
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实 JSON 数据做深度研判：\n"
@@ -2733,12 +2723,12 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             "  \"博单≥10.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"让胜\"}, ...], \"reason\": \"2~4场真实竞彩赔率相乘必须>=10.0\"},\n"
             "  \"风险避坑\": \"1-2场散户过热或资金背离的高危冷门场次+原因\"\n"
             "}\n"
-            "严格返回纯 JSON 对象 {\"_strategies\": {...}, \"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
+            "严格返回纯 JSON 对象，包含 _strategies 和每场比赛的key。\n"
         )
     else:
         strat_rules = (
             "当前全部场次均处于早盘观察期（距开赛均 > 6.5 小时），请将 \"_strategies\" 设为 {\"风险避坑\": \"早盘初盘观察中，重点警惕1-2场已有过热/负EV迹象的场次\"}，不要强行输出稳胆或串关。\n"
-            "严格返回纯 JSON 对象 {\"_strategies\": {...}, \"match_key\": \"分析内容\"}，不要包含 markdown 代码块。\n"
+            "严格返回纯 JSON 对象，包含 _strategies 和每场比赛的key。\n"
         )
 
     def _run_llm(
@@ -2810,10 +2800,11 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             "5. 【策略组合审计】若 draft_strategies 存在，检查稳胆/二串是否混入证据C/D级、冷门分>=30或被你改判降星的场次，若有则修正。\n"
             "严格返回纯 JSON 对象（不要 markdown 代码块）：\n"
             "{\n"
-            "  \"revised_verdicts\": {\"仅放入需要改判的match_key\": \"修正后的完整3行研判（保持【评级与倾向】/【筹码与资金博弈】/【实战策略与比分】格式，140~190字）\"},\n"
+            '  "revised_verdicts": {},\n'
             "  \"revised_strategies\": {} // 仅当策略组合需要修改时填入完整新 _strategies，无需修改则留空对象 {}\n"
             "}\n"
-            f"待审校数据：{json.dumps({'matches': audit_items, 'draft_strategies': draft_map.get('_strategies')}, ensure_ascii=False)}"
+            + "revised_verdicts仅填改判场次。" + audit.SCHEMA
+            + json.dumps({"matches": audit_items, "draft_strategies": draft_map.get("_strategies")}, ensure_ascii=False)
         )
         try:
             res_c, _, err_c = _run_llm(critic_prompt, cand_models, critic_deadline, sys_inst=critic_sys)
@@ -2826,8 +2817,8 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             revised_cnt = 0
             if isinstance(rev_v, dict):
                 for rk, rv in rev_v.items():
-                    if rk in out_map and isinstance(rv, str) and len(rv.strip()) >= 30 and "【评级与倾向】" in rv:
-                        out_map[rk] = rv.strip()
+                    if rk in target_keys and "【评级与倾向】" in audit.unpack(rv)[0]:
+                        out_map[rk] = rv
                         revised_cnt += 1
             rev_s = res_c.get("revised_strategies")
             if isinstance(rev_s, dict) and rev_s:
@@ -2849,27 +2840,23 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             out["_strategies"] = raw_map["_strategies"]
         valid_keys = {it["jc"]["key"] for it in items}
         for k, v in raw_map.items():
-            if k == "_strategies" or not isinstance(v, str) or not v.strip():
+            if k == "_strategies" or not audit.unpack(v)[0]:
                 continue
             ks = str(k).strip()
             if ks in valid_keys:
                 out[ks] = v
                 continue
-            # 模糊匹配 match_num 或 主客队名
-            for it in items:
-                jc_i = it["jc"]
-                jk = jc_i["key"]
-                mn = jc_i.get("match_num") or ""
-                if (mn and mn in ks) or (jc_i["home"] in ks and jc_i["away"] in ks):
-                    out.setdefault(jk, v)
-                    break
+            matches = [it["jc"]["key"] for it in items if it["jc"]["match_num"] == ks]
+            if len(matches) == 1:
+                out.setdefault(matches[0], v)
         return out
 
     if models:
         print(f"[Gemini] 候选模型顺序: {models}")
     deadline = time.monotonic() + 540.0
 
-    batch_prompt_tail = "严格返回单个纯 JSON 对象（不要返回 JSON 数组），键为每场比赛的 key 字段，值为分析内容，例如 {\"主队_客队\": \"分析内容\"}，不要包含 markdown 代码块。\n"
+    base_rules += audit.SCHEMA
+    batch_prompt_tail = "返回纯JSON对象，按比赛key逐场输出。"+audit.SCHEMA
 
     # 场次 <= 7 时单次深度推理完成；场次 > 7 时自动按 6 场拆批精析，避免单次上下文过载导致 Pro 超时降级
     if len(brief_list) <= 7:
@@ -2904,7 +2891,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
         p_chunk = base_rules + batch_prompt_tail + f"数据：{json.dumps(chunk, ensure_ascii=False)}"
         res, mode, err = _run_llm(p_chunk, cur_models, deadline)
         if res:
-            merged.update({k: v for k, v in res.items() if k != "_strategies"})
+            merged.update({k: v for k, v in _normalize_ai_match_keys(res).items() if k != "_strategies"})
             used_mode = used_mode or mode
             # 复用已成功的模型置顶，避免下一批重复撞限流模型
             hit_m = mode.split("(")[0].split(" ")[0]
@@ -2977,6 +2964,8 @@ def main():
     prev_time, prev_matches, prev_odds_cache = prev_snap.get("_updated_at", "首次运行"), prev_snap.get("matches", {}), prev_snap.get("_odds_cache", {})
 
     jc_matches, target_wk, biz_date, jc_err, session_500 = fetch_jc_today()
+    jc_matches = list({audit.event_key(dict(m, biz_date=biz_date)): m for m in jc_matches
+                       if audit.open_for_prediction(m)}.values())
     odds_events, new_odds_cache, odds_note = fetch_odds_api_smart(jc_matches, prev_odds_cache) if jc_matches else ([], prev_odds_cache, "")
     pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
     arb_rows, arb_note = fetch_arbworld_moneyway() if jc_matches else ([], "未拉取")
@@ -3014,17 +3003,20 @@ def main():
 
     now_ts = time.time()
     for jc in jc_matches:
-        key = jc["key"]
+        if not audit.open_for_prediction(jc):
+            continue
+        jc["event_id"] = audit.event_key(dict(jc, biz_date=biz_date))
+        jc["key"] = key = jc["event_id"]
         init_d, prev_d, init_time, hist_pts = get_dual_history(prev_matches, key)
         prev_entry = prev_matches.get(key) if isinstance(prev_matches.get(key), dict) else {}
         ai_history = list(prev_entry.get("ai_history") or [])
         if jc.get("kickoff_ts"):
             hrs_left = round((jc["kickoff_ts"] - now_ts) / 3600.0, 1)
             jc["hours_left"] = hrs_left
-            jc["phase"] = "临场" if hrs_left <= STRATEGY_WINDOW_HOURS else "早盘"
+            jc["phase"] = "临场" if jc["kickoff_ts"] - now_ts <= STRATEGY_WINDOW_HOURS * 3600 else "早盘"
         else:
             jc["hours_left"] = None
-            jc["phase"] = "临场"
+            continue
 
         if jc["home"] not in TEAM_NAME_MAP:
             missing_teams.add(jc["home"])
@@ -3043,6 +3035,9 @@ def main():
         jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
 
         bfi = bfindex_map.get(jc["match_num"])
+        if bfi and not (_cn_team_match(jc["home"], bfi.get("home", "")) and
+                        _cn_team_match(jc["away"], bfi.get("away", ""))):
+            bfi = None
         if not bfi and bfindex_map:
             for cand in bfindex_map.values():
                 if _cn_team_match(jc["home"], cand.get("home", "")) and _cn_team_match(jc["away"], cand.get("away", "")):
@@ -3093,7 +3088,7 @@ def main():
             )
         elif jc["bf_back"]:
             jc["pin_factor"] = calc_pinnacle_price_discovery(
-                jc["bf_back"], jc["had"], init_d.get("euro"), prev_d.get("euro"), source="必发参考"
+                jc["bf_back"], jc["had"], init_d.get("bf_back"), prev_d.get("bf_back"), source="必发参考"
             )
         elif jc["euro"]:
             jc["pin_factor"] = calc_pinnacle_price_discovery(
@@ -3115,6 +3110,7 @@ def main():
                 hist_pts = hist_pts[-12:]
 
         cur_state = {
+            "home": jc["home"], "away": jc["away"], "bf_back": jc.get("bf_back"),
             "had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"], "euro_pin": jc["euro_pin"], "asian": jc["asian"],
             "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"], "jqs": jc["jqs"], "bf": jc["bf"],
             "bf_big_trades": bt_snap or (prev_d.get("bf_big_trades") if isinstance(prev_d, dict) else None),
@@ -3129,6 +3125,8 @@ def main():
                 init_d = dict(init_d); init_d["euro_pin"] = jc["euro_pin"]
 
         anomalies = detect_anomalies(jc, init_d, prev_d, pm_data, euro_flag)
+        if pm_data:
+            pm_data["by_side"] = dict(zip(("home", "draw", "away"), extract_pm_hda(jc, pm_data)))
         quant_data = run_prematch_quant(jc, pm_data)
         signal_tags = evaluate_signal_tags(jc, init_d, pm_data, euro_flag, quant=quant_data)
         bf_top = sorted(jc["bf"].items(), key=lambda x: x[1])[:5]
@@ -3169,41 +3167,48 @@ def main():
     if len(new_matches_snap) > 120:
         new_matches_snap = {k: new_matches_snap[k] for k in list(new_matches_snap.keys())[-120:]}
 
-    eligible_items = [x for x in items if x["jc"].get("phase") == "临场"]
-    eligible_nums = {x["jc"]["match_num"] for x in eligible_items if x["jc"].get("match_num")}
+    items = [it for it in items if audit.open_for_prediction(it["jc"])]
+    eligible_nums = {it["jc"]["match_num"] for it in items if it["jc"]["phase"] == "临场"}
     ai_map, ai_mode = fetch_gemini_batch_analysis(items, strategy_eligible_nums=eligible_nums)
+    items = [it for it in items if audit.open_for_prediction(it["jc"])]
     for it_q in items:
+        key = it_q["jc"]["key"]
+        if key in ai_map:
+            ai_map[key], it_q["decision"] = audit.unpack(ai_map[key])
         w_note = it_q["jc"].get("web_injury_note") or it_q["jc"].get("web_injury_status")
         if w_note and it_q.get("quant"):
             it_q["quant_html"] = build_quant_html(it_q["quant"], web_injury_note=w_note)
 
     item_by_key = {x["jc"]["key"]: x for x in items}
     for k, v in ai_map.items():
-        if k in new_matches_snap and isinstance(new_matches_snap[k].get("prev"), dict) and isinstance(v, str) and v.strip():
+        if k in item_by_key and k in new_matches_snap and isinstance(new_matches_snap[k].get("prev"), dict) and isinstance(v, str) and v.strip():
             new_matches_snap[k]["prev"]["ai_verdict"] = v
             it_ref = item_by_key.get(k)
             if it_ref:
                 jc_r, pm_r = it_ref["jc"], it_ref["pm"]
                 stars, direction = _extract_verdict_meta(v, jc_r["home"], jc_r["away"])
+                decision = it_ref.get("decision", {})
+                direction = audit.SIDES.get(decision.get("primary_1x2"), "未判定")
                 pm_obi = None
                 if pm_r and pm_r.get("1x2"):
                     tk = max(pm_r["1x2"], key=lambda x: pm_r["1x2"][x]["prob"])
                     pm_obi = pm_r["1x2"][tk].get("obi")
                 bf_vol = (jc_r.get("bfindex") or {}).get("total_vol") or (jc_r.get("bf_arb") or {}).get("total_vol") or (jc_r.get("bf500") or {}).get("total_vol") or 0
                 pt_rec = {
-                    "t": now_hm,
+                    "t": now_str,
                     "phase": jc_r.get("phase", "临场"),
                     "stars": stars,
                     "dir": direction,
                     "had": jc_r.get("had"),
                     "pin_probs": (jc_r.get("pin_factor") or {}).get("pin_probs"),
                     "bf_vol": bf_vol,
-                    "pm_vol": pm_r["total_vol"] if pm_r else 0,
+                    "pm_vol": pm_r["1x2"][tk].get("vol") if pm_r and pm_r.get("1x2") else None,
+                    "pm_direction": tk if pm_r and pm_r.get("1x2") else "",
                     "pm_obi": pm_obi,
                     "asian": jc_r.get("asian") or jc_r.get("ns_asian") or "",
                 }
                 ah = list(it_ref.get("ai_history") or [])
-                if not ah or ah[-1].get("t") != now_hm:
+                if not ah or ah[-1].get("t") != now_str:
                     ah.append(pt_rec)
                     ah = ah[-6:]
                 else:
@@ -3302,9 +3307,9 @@ def main():
         elif pm and pm.get("1x2"):
             tk = max(pm["1x2"], key=lambda x: pm["1x2"][x]["prob"])
             tv = pm["1x2"][tk]
-            oc = "#15803d" if tv["obi"] >= 0.1 else ("#dc2626" if tv["obi"] <= -0.1 else "#475569")
+            oc = "#15803d" if (tv["obi"] or 0) >= 0.1 else ("#dc2626" if (tv["obi"] or 0) <= -0.1 else "#475569")
             k3_main = f"PM {_fmt_vol_cn(pm['total_vol'])}"
-            k3_sub = f"{tk[:8]} {tv['prob']}% · OBI <strong style='color:{oc};'>{tv['obi']:+.2f}</strong>"
+            k3_sub = f"{tk[:8]} {tv['prob']}% · OBI <strong style='color:{oc};'>{format(tv['obi'], '+.2f') if tv['obi'] is not None else '缺失'}</strong>"
         else:
             k3_main, k3_sub = "资金面观察中", "等待必发/PM放量"
 
@@ -3379,7 +3384,7 @@ def main():
                         f"<td style='padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:center;'>{fmt_num_diff(dv['prob'], prev_1x2.get(dn, {}).get('prob') if isinstance(prev_1x2.get(dn), dict) else None, '%', 1)}<div style='font-size:11px;color:#64748b;'>{px_sub}</div></td>"
                         f"<td style='padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:600;'>${fmt_num_diff(dv['vol'], prev_1x2.get(dn, {}).get('vol') if isinstance(prev_1x2.get(dn), dict) else None, '', 0)}</td>"
                         f"<td style='padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;'>${fmt_num_diff(dv['bid'], prev_1x2.get(dn, {}).get('bid') if isinstance(prev_1x2.get(dn), dict) else None, '', 0)}</td>"
-                        f"<td style='padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;color:{'#15803d' if dv['obi']>=0.1 else ('#dc2626' if dv['obi']<=-0.1 else '#64748b')};font-weight:700;'>{fmt_num_diff(dv['obi'], prev_1x2.get(dn, {}).get('obi') if isinstance(prev_1x2.get(dn), dict) else None, '', 2)}</td></tr>"
+                        f"<td style='padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;color:{'#15803d' if (dv['obi'] or 0)>=0.1 else ('#dc2626' if (dv['obi'] or 0)<=-0.1 else '#64748b')};font-weight:700;'>{fmt_num_diff(dv['obi'], prev_1x2.get(dn, {}).get('obi') if isinstance(prev_1x2.get(dn), dict) else None, '', 2)}</td></tr>"
                     )
                 pm_inner.append(f"<table style='width:100%;border-collapse:collapse;font-size:13px;background:#ffffff;'><tr style='background:#f0f9ff;color:#0369a1;font-size:12px;'><th style='padding:7px 10px;text-align:left;border-bottom:1px solid #bae6fd;'>胜平负方向</th><th style='padding:7px 10px;text-align:center;border-bottom:1px solid #bae6fd;'>支持率 / 价格</th><th style='padding:7px 10px;text-align:right;border-bottom:1px solid #bae6fd;'>成交额</th><th style='padding:7px 10px;text-align:right;border-bottom:1px solid #bae6fd;'>买盘深度</th><th style='padding:7px 10px;text-align:right;border-bottom:1px solid #bae6fd;'>OBI</th></tr>{''.join(rows)}</table>")
             if pm["spreads"]:
@@ -3424,6 +3429,9 @@ def main():
             </div>"""
 
         raw_ai = ai_map.get(jc["key"]) or build_clear_rule_analysis(it)
+        if jc["key"] in ai_map:
+            locked = audit.SIDES.get(it.get("decision", {}).get("primary_1x2"), "未判定")
+            raw_ai = f"【胜平负记录】{locked}\n" + raw_ai
         ai_lines = [ln.strip() for ln in str(raw_ai).split("\n") if ln.strip()]
         ai_paras = []
         for ln in ai_lines:
@@ -3519,6 +3527,7 @@ def main():
         bf_parts.append(f"500命中 {bf500_cnt} 场")
     bf_status = " / ".join(bf_parts)
 
+    eligible_items = [it for it in items if it["jc"]["phase"] == "临场" and audit.open_for_prediction(it["jc"])]
     validated_strategies, st_html = ([], "")
     if eligible_items:
         raw_strat = ai_map.get("_strategies") if isinstance(ai_map.get("_strategies"), dict) else None
@@ -3530,28 +3539,11 @@ def main():
         if validated_strategies:
             upsert_strategies_to_sheet(biz_date, validated_strategies)
 
-    raw_combos = ai_map.get("_combos", "") if eligible_items else ""
-    if not raw_combos and eligible_items:
-        steady_list = [x for x in eligible_items if x["jc"]["had"] and not any(t.startswith("[冷") for t in x["signal_tags"])]
-        steady_list.sort(key=lambda x: min(x["jc"]["had"]))
-        cold_list = [x for x in eligible_items if x["jc"]["had"] and any(t.startswith("[冷") for t in x["signal_tags"])]
-        lines = []
-        if steady_list:
-            s0 = steady_list[0]["jc"]
-            fav_i = min(range(3), key=lambda i: s0["had"][i])
-            fav_lbl = ["主胜", "平局", "客胜"][fav_i]
-            lines.append(f"【稳胆】{s0['match_num']} {s0['home']} vs {s0['away']} -> {fav_lbl}（赔率 {s0['had'][fav_i]:.2f}，无冷门预警）")
-        if len(steady_list) >= 2:
-            c2 = []
-            for x in steady_list[:2]:
-                j = x["jc"]
-                fi = min(range(3), key=lambda i: j["had"][i])
-                c2.append(f"{j['match_num']}{j['home']}{['胜','平','负'][fi]}({j['had'][fi]:.2f})")
-            lines.append(f"【二串一】{' + '.join(c2)}（低赔正路组合）")
-        if cold_list:
-            c3 = [f"{x['jc']['match_num']}{x['jc']['home']}防冷({','.join(x['signal_tags'][:1])})" for x in cold_list[:3]]
-            lines.append(f"【多串博单】{' + '.join(c3)}（冷门信号共振，建议双选防冷）")
-        raw_combos = "\n".join(lines)
+        # The dashboard must display the same validated legs as the email.
+        ai_map["_strategies"] = {st["strategy"]: st for st in validated_strategies}
+    else:
+        risk = ai_map.get("_strategies")
+        ai_map["_strategies"] = {"风险避坑": risk["风险避坑"]} if isinstance(risk, dict) and risk.get("风险避坑") else {}
 
     combos_html = ""
     if not eligible_items and items:
@@ -3569,14 +3561,6 @@ def main():
           <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日四档量化策略（临场成熟场次 {len(eligible_items)}/{len(items)} · 已同步谷歌实盘库）</div>
           {st_html}
         </div>"""
-    elif raw_combos:
-        c_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#1e3a8a;'>\1</strong>", str(raw_combos).replace("\n", "<br/>"))
-        combos_html = f"""
-        <div style="background:#ffffff;border:1px solid #93c5fd;border-left:4px solid #2563eb;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#1e293b;line-height:1.75;">
-          <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日实战组合参考（临场成熟场次 {len(eligible_items)}/{len(items)}）</div>
-          {c_html}
-        </div>"""
-
     if generate_dashboard_html is not None:
         try:
             dash_path = generate_dashboard_html(
@@ -3652,7 +3636,7 @@ def main():
                 time.sleep(2)
     if last_smtp_err is not None:
         raise last_smtp_err
-    print(f"发送成功 -> {RECEIVER_EMAIL} | 今日【{target_wk}】{len(items)} 场 | 选号盈亏 {jc_off_cnt} 场 | 捷报 {ns_matched_cnt} 场 | 必发(Arb {arb_matched_cnt}/500 {bf500_cnt}) | PM {matched_cnt} 场 | {ai_mode}")
+    print(f"发送成功 | 今日【{target_wk}】{len(items)} 场 | 选号盈亏 {jc_off_cnt} 场 | 捷报 {ns_matched_cnt} 场 | 必发(Arb {arb_matched_cnt}/500 {bf500_cnt}) | PM {matched_cnt} 场 | {ai_mode}")
 
 
 def _embed_email_logos_as_cid(html: str) -> tuple[str, list[tuple[str, bytes, str]]]:

@@ -71,6 +71,9 @@ class TestActuarialUpgrades(unittest.TestCase):
                 "model_a": "0.20",
                 "signal_side": "主胜",
                 "signal_entry_odds": "1.95",
+                "entry_source": "JC", "close_source": "Pinnacle",
+                "entry_at": "2025-01-01T08:00:00+00:00", "close_at": "2025-01-01T11:59:00+00:00",
+                "kickoff_ts": 1735732800, "close_h": 1.80, "close_d": 3.60, "close_a": 4.50,
                 "upset_score": "15",
                 "upset_hit": "0",
             }

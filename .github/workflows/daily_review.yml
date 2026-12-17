@@ -5,6 +5,10 @@ on:
     - cron: "30 2 * * *"   # 北京时间 10:30（次日自动结算昨日赛果）
   workflow_dispatch:
 
+concurrency:
+  group: jc-polymarket-monitor
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -24,20 +28,23 @@ jobs:
         run: pip install requests gspread google-auth
 
       - name: Run daily review script
+        id: monitor
         env:
           PROXY_500_URL: ${{ secrets.PROXY_500_URL }}
           GOOGLE_SHEETS_CREDENTIALS: ${{ secrets.GOOGLE_SHEETS_CREDENTIALS }}
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           QQ_EMAIL: ${{ secrets.QQ_EMAIL }}
           QQ_AUTH_CODE: ${{ secrets.QQ_AUTH_CODE }}
-          TO_EMAIL: "1419589082@qq.com"
+          TO_EMAIL: ${{ secrets.TO_EMAIL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python daily_review.py
 
-      - name: Save settled CSV records
+      - if: always() && (steps.monitor.outcome == 'failure' || steps.monitor.outcome == 'success')
+        name: Save settled CSV records
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add records.csv 2>/dev/null || true
+          git add records.csv
           git diff --staged --quiet || git commit -m "chore: settle match results in records.csv"
+          git pull --rebase --autostash origin main
           git push

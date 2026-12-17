@@ -38,23 +38,27 @@ jobs:
         run: pip install requests gspread google-auth
 
       - name: Run monitor script
+        id: monitor
         env:
           GOOGLE_SHEETS_CREDENTIALS: ${{ secrets.GOOGLE_SHEETS_CREDENTIALS }}
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           QQ_EMAIL: ${{ secrets.QQ_EMAIL }}
           QQ_AUTH_CODE: ${{ secrets.QQ_AUTH_CODE }}
-          TO_EMAIL: "1419589082@qq.com"
+          TO_EMAIL: ${{ secrets.TO_EMAIL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           PROXY_500_URL: ${{ secrets.PROXY_500_URL }}
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
         run: python jc_polymarket_monitor.py
 
-      - name: Save snapshot & CSV records
+      - if: always() && (steps.monitor.outcome == 'failure' || steps.monitor.outcome == 'success')
+        name: Save snapshot & CSV records
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add history_snapshot.json records.csv docs/index.html 2>/dev/null || true
+          for file in history_snapshot.json records.csv docs/index.html predictions/*.jsonl; do
+            if [ -f "$file" ]; then git add -- "$file"; fi
+          done
           git diff --staged --quiet || git commit -m "chore: update odds snapshot & csv records"
-          git pull --rebase --autostash origin main || true
+          git pull --rebase --autostash origin main
           git push

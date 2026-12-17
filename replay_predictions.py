@@ -1,0 +1,54 @@
+"""Rebuild a local SQLite research database from public, append-only prediction rounds."""
+import argparse
+from contextlib import closing
+import json
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+from audit_records import cohort, event_key, read_rows, strategy_report
+from modeling.evaluator import evaluate_settled_records
+
+
+def replay(root, database):
+    results = {event_key(r): r for r in cohort(read_rows(root / "records.csv"))}
+    phases = {}
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS matches(event_id TEXT PRIMARY KEY, result TEXT, score TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS snapshots(event_id TEXT, stamp TEXT, payload TEXT, PRIMARY KEY(event_id, stamp))")
+        db.execute("CREATE TABLE IF NOT EXISTS predictions(event_id TEXT, stamp TEXT, phase TEXT, payload TEXT, PRIMARY KEY(event_id, stamp))")
+        for event, row in results.items():
+            db.execute("INSERT OR REPLACE INTO matches VALUES(?,?,?)", (event, row["result"], row["score"]))
+        for src in sorted((root / "predictions").glob("*.jsonl")):
+            with src.open(encoding="utf-8") as stream:
+                for line in stream:
+                    record = json.loads(line)
+                    row = record.pop("prediction")
+                    event, stamp = row["event_id"], row["predicted_at"]
+                    dt = datetime.fromisoformat(stamp)
+                    if not dt.tzinfo or float(row["kickoff_ts"]) - dt.timestamp() <= 1800:
+                        raise ValueError(f"invalid freeze {event} {stamp}")
+                    phase = row["phase"]
+                    db.execute("INSERT OR IGNORE INTO snapshots VALUES(?,?,?)",
+                               (event, stamp, json.dumps(record, ensure_ascii=False)))
+                    db.execute("INSERT OR IGNORE INTO predictions VALUES(?,?,?,?)",
+                               (event, stamp, phase, json.dumps(row, ensure_ascii=False)))
+                    if event in results:
+                        selected = phases.setdefault(phase, {})
+                        if stamp > selected.get(event, {}).get("predicted_at", ""):
+                            selected[event] = dict(row, status="settled", score=results[event]["score"],
+                                                   result=results[event]["result"])
+    output = {}
+    for phase, selected in phases.items():
+        rows = list(selected.values())
+        output[phase] = {"n": len(rows), "paired": evaluate_settled_records(rows)["paired"],
+                         "simulated": strategy_report(rows)}
+    return output
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--database", default="data_cache/research.sqlite")
+    args = parser.parse_args()
+    Path(args.database).parent.mkdir(exist_ok=True, parents=True)
+    print(json.dumps(replay(Path.cwd(), args.database), ensure_ascii=False, indent=2))

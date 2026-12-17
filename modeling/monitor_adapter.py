@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import html as html_lib
 import re
+import logging
+from datetime import datetime, timezone
 from itertools import combinations
 from typing import Any
 
@@ -80,51 +82,23 @@ def calc_bf_net_loss_ratio(jc: dict[str, Any] | None) -> float | None:
     return None
 
 
-def _extract_pm_signals(pm_data: dict[str, Any] | None, home_name: str, away_name: str) -> tuple[dict[str, float] | None, float | None, float]:
+def _extract_pm_signals(pm_data):
     if not isinstance(pm_data, dict):
-        return None, None, 0.0
-    vol = float(pm_data.get("total_vol") or 0.0)
-    m1x2 = pm_data.get("1x2") or {}
-    if not m1x2:
-        return None, None, vol
-
-    # Identify top-probability PM outcome for OBI & favorite alignment
-    top_k = max(m1x2, key=lambda k: float((m1x2[k] or {}).get("prob") or 0.0))
-    top_obj = m1x2.get(top_k) or {}
-    pm_fav_obi = top_obj.get("obi")
-    try:
-        pm_fav_obi = float(pm_fav_obi) if pm_fav_obi is not None else None
-    except (TypeError, ValueError):
-        pm_fav_obi = None
-
-    pm_probs: dict[str, float] = {}
-    non_draw_keys: list[str] = []
-    for k, obj in m1x2.items():
-        if not isinstance(obj, dict) or obj.get("prob") is None:
+        return None, {}, 0.0
+    quotes = pm_data.get("by_side", {})
+    probs, asks = {}, {}
+    for side, quote in quotes.items():
+        if not quote or float(quote.get("vol") or 0) < 2000:
             continue
-        p = float(obj["prob"]) / 100.0
-        kl = str(k).lower()
-        if "draw" in kl or "tie" in kl or "平" in kl:
-            pm_probs["draw"] = p
-        else:
-            non_draw_keys.append(k)
-
-    if non_draw_keys:
-        h_matched = match_team_in_candidates(home_name, non_draw_keys, min_ratio=0.55)
-        a_matched = match_team_in_candidates(away_name, non_draw_keys, min_ratio=0.55)
-        if h_matched and h_matched != a_matched:
-            pm_probs["home"] = float(m1x2[h_matched]["prob"]) / 100.0
-        if a_matched and a_matched != h_matched:
-            pm_probs["away"] = float(m1x2[a_matched]["prob"]) / 100.0
-        # If one side matched and exactly 2 non-draw keys exist, infer the other side
-        if len(non_draw_keys) == 2:
-            if "home" in pm_probs and "away" not in pm_probs:
-                other = next(k for k in non_draw_keys if k != h_matched)
-                pm_probs["away"] = float(m1x2[other]["prob"]) / 100.0
-            elif "away" in pm_probs and "home" not in pm_probs:
-                other = next(k for k in non_draw_keys if k != a_matched)
-                pm_probs["home"] = float(m1x2[other]["prob"]) / 100.0
-    return (pm_probs or None), pm_fav_obi, vol
+        p = float(quote["prob"]) / 100
+        if not 0 < p < 1:
+            continue
+        probs[side] = p
+        ask = float(quote.get("best_ask") or 0)
+        if 0 < ask < 1 and float(quote.get("ask_size") or 0) >= 1:
+            asks[side] = ask
+    vol = sum(float(q.get("vol") or 0) for q in quotes.values() if q)
+    return probs or None, asks, vol
 
 
 def _extract_bf_hot_index(jc: dict[str, Any]) -> float | None:
@@ -165,7 +139,7 @@ def _extract_total_line_and_odds(
         cands = [
             (k, v)
             for k, v in pm_data["totals"].items()
-            if isinstance(v, dict) and "半场" not in str(k) and "half" not in str(k).lower()
+            if isinstance(v, dict) and re.fullmatch(r"\d+(?:\.\d+)?球", str(k))
         ]
         cands.sort(key=lambda x: float(x[1].get("vol") or 0.0), reverse=True)
         for k, v in cands:
@@ -198,7 +172,7 @@ def run_prematch_quant(
         euro_odds = _parse_odds_triple(jc.get("euro_pin")) or _parse_odds_triple(jc.get("euro"))
         jc_odds = _parse_odds_triple(jc.get("had"))
         asian_str = str(jc.get("asian") or jc.get("ns_asian") or "").strip() or None
-        pm_probs, pm_fav_obi, pm_vol = _extract_pm_signals(pm_data, jc.get("home", ""), jc.get("away", ""))
+        pm_probs, pm_asks, pm_vol = _extract_pm_signals(pm_data)
         bf_hot = _extract_bf_hot_index(jc)
         bf_bt_std = None
         if jc.get("bf_big_trades"):
@@ -230,7 +204,15 @@ def run_prematch_quant(
         bf_net_loss_ratio = calc_bf_net_loss_ratio(jc)
         espn_event_id = str(jc.get("espn_event_id") or "").strip() or None
 
+        pm_fav_obi = None
+        if euro_odds and pm_probs:
+            fav = "home" if euro_odds[0] <= euro_odds[2] else "away"
+            if fav in pm_probs:
+                pm_fav_obi = pm_data["by_side"][fav].get("obi")
+        ts = jc.get("kickoff_ts")
         inp = MatchInput(
+            kickoff_utc=datetime.fromtimestamp(float(ts), timezone.utc) if ts else None,
+            pm_asks=pm_asks,
             league=str(jc.get("league") or ""),
             home=str(jc.get("home") or ""),
             away=str(jc.get("away") or ""),
@@ -255,6 +237,7 @@ def run_prematch_quant(
         )
         return analyze_match(inp, cache=cache, enable_network=enable_network)
     except Exception:
+        logging.exception("量化计算失败 %s", jc.get("match_num"))
         return None
 
 
@@ -515,6 +498,19 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
             f"<strong>🎯 条件推演比分</strong> <span style='color:#64748b;'>[{rs_reg}]</span>：{rs_str}</div>"
         )
 
+    if rs.get("raw_top"):
+        score_html += "<div>未加权比分前三 " + " / ".join(
+            f"{x['score']} ({x['prob']:.1%})" for x in rs["raw_top"]) + "</div>"
+    if not ua.get("favorite"):
+        u_pill = "<span>冷门风险未评估</span>"
+    pm_values = (quant.get("cross_market_ev") or {}).get("polymarket", {})
+    for side, label in (("home", "主胜"), ("draw", "平局"), ("away", "客胜")):
+        theoretical = pm_values.get(side + "_theoretical_ev")
+        if theoretical is None:
+            continue
+        ask_ev = pm_values.get(side + "_ev")
+        gross = f"{ask_ev:+.1%}" if ask_ev is not None else "缺少卖价或深度"
+        score_html += f"<div>PM {label} · 理论EV {theoretical:+.1%} · 一份卖一价毛EV {gross} · 净EV未核验</div>"
     ev_info = quant.get("evidence") or {}
     ev_grade = str(ev_info.get("grade") or "")
     ev_pill = ""
@@ -666,6 +662,8 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
                 ev = p * odd - 1.0
                 is_fav = (odd == min(float(x) for x in had[:3]))
                 eff_risk = u_score if is_fav else max(0, 20 - u_score // 3)
+                if not ua or ("favorite" in ua and not ua["favorite"]):
+                    eff_risk = 100
                 all_legs.append(
                     {
                         "match_num": mnum,
@@ -679,28 +677,7 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
                     }
                 )
 
-        # 2. HHAD legs (让胜 / 让平 / 让负)
-        hhad = jc.get("hhad")
-        if isinstance(hhad, (list, tuple)) and len(hhad) >= 3:
-            valid_hh = [float(o) for o in hhad[:3] if o and float(o) > 1.0]
-            if len(valid_hh) == 3:
-                inv_s = sum(1.0 / o for o in valid_hh)
-                for idx, pick in enumerate(("让胜", "让平", "让负")):
-                    odd = valid_hh[idx]
-                    p = (1.0 / odd) / inv_s
-                    ev = p * odd - 1.0
-                    all_legs.append(
-                        {
-                            "match_num": mnum,
-                            "home": jc.get("home", ""),
-                            "away": jc.get("away", ""),
-                            "pick": pick,
-                            "odd": odd,
-                            "prob": p,
-                            "ev": ev,
-                            "risk": max(15, u_score // 2),
-                        }
-                    )
+        # Do not infer independent HHAD edge by inverting the very same HHAD prices.
 
     if not all_legs:
         return {}

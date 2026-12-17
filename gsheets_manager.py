@@ -1,4 +1,6 @@
 import json
+import math
+from audit_records import event_key, open_for_prediction
 import os
 from datetime import datetime, timezone, timedelta
 
@@ -156,6 +158,7 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
             continue
 
         legs_out, total_odd, min_ko_ts = [], 1.0, None
+        seen = set()
         valid_flag = True
         for lg in legs_raw:
             if not isinstance(lg, dict):
@@ -165,9 +168,11 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
             pick = str(lg.get("pick") or "").strip()
             jc = by_num.get(mnum)
             pool_info = PICK_TO_POOL.get(pick)
-            if not jc or not pool_info:
+            if (not jc or not pool_info or event_key(jc) in seen
+                    or not open_for_prediction(jc)):
                 valid_flag = False
                 break
+            seen.add(event_key(jc))
             pool_key, idx = pool_info
             odds_arr = jc.get(pool_key)
             if not isinstance(odds_arr, list) or len(odds_arr) <= idx or odds_arr[idx] is None:
@@ -178,7 +183,7 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
             except (ValueError, TypeError):
                 valid_flag = False
                 break
-            if odd_val <= 0:
+            if not math.isfinite(odd_val) or odd_val <= 1:
                 valid_flag = False
                 break
             total_odd *= odd_val
@@ -189,9 +194,14 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
                 try:
                     gl_int = int(str(jc.get("goal_line") or "").strip())
                 except (ValueError, TypeError):
-                    gl_int = 0
+                    valid_flag = False
+                    break
+                if gl_int == 0:
+                    valid_flag = False
+                    break
             legs_out.append({
                 "match_num": mnum, "home": jc["home"], "away": jc["away"],
+                "event_id": jc.get("key") if jc.get("kickoff_ts") else None,
                 "pick": pick, "pool": pool_key, "goal_line": gl_int, "odd": odd_val,
             })
 
@@ -241,6 +251,8 @@ def upsert_strategies_to_sheet(biz_date: str, strategies: list[dict]):
                 row_idx_map[(row[0], row[1])] = (i, row)
 
         for st in strategies:
+            if not st.get("min_ko_ts") or st["min_ko_ts"] <= now_ts + 1800:
+                continue
             key = (biz_date, st["strategy"])
             ko_str = datetime.fromtimestamp(st["min_ko_ts"], BJ_TZ).strftime("%Y-%m-%d %H:%M") if st["min_ko_ts"] else ""
             legs_json = json.dumps(st["legs"], ensure_ascii=False)
@@ -250,12 +262,12 @@ def upsert_strategies_to_sheet(biz_date: str, strategies: list[dict]):
                 old_status = old_row[4] if len(old_row) > 4 else ""
                 old_ko_str = old_row[9] if len(old_row) > 9 else ""
                 # 已完赛 或 已过最早开赛时间 -> 永久锁定不覆盖
-                if old_status == "已完赛":
+                if old_status in ("已完赛", "已锁定"):
                     continue
                 if old_ko_str:
                     try:
                         old_ko_ts = datetime.strptime(old_ko_str, "%Y-%m-%d %H:%M").replace(tzinfo=BJ_TZ).timestamp()
-                        if now_ts >= old_ko_ts:
+                        if now_ts >= old_ko_ts - 1800:
                             ws_det.update_cell(r_idx, 5, "已锁定")
                             continue
                     except ValueError:
@@ -290,7 +302,9 @@ def _eval_leg(leg: dict, score_str: str) -> bool | None:
     try:
         gl = int(leg.get("goal_line") or 0) if leg.get("pool") == "hhad" else 0
     except (ValueError, TypeError):
-        gl = 0
+        return None
+    if leg.get("pool") == "hhad" and not gl:
+        return None
     diff = (hg + gl) - ag
     if pick in ("胜", "主胜", "让胜"):
         return diff > 0
@@ -313,7 +327,9 @@ def settle_sheet_strategies(all_settled_rows: list[dict]):
             return
 
         # 建立 (biz_date, match_num) -> score 索引
-        score_map = {(r.get("biz_date"), r.get("match_num")): r.get("score", "") for r in all_settled_rows if r.get("score")}
+        score_map = {(r["biz_date"], r["match_num"], r["home"], r["away"]): r["score"]
+                     for r in all_settled_rows if r.get("score")}
+        by_event = {event_key(r): r["score"] for r in all_settled_rows if r.get("score")}
         settled_cnt = 0
 
         for r_idx, row in enumerate(all_vals[1:], start=2):
@@ -332,7 +348,8 @@ def settle_sheet_strategies(all_settled_rows: list[dict]):
                 if not isinstance(lg, dict):
                     leg_results.append(None)
                     continue
-                sc = score_map.get((biz_date, lg.get("match_num")), "")
+                sc = (by_event.get(lg["event_id"]) if lg.get("event_id") else
+                      score_map.get((biz_date, lg.get("match_num"), lg.get("home"), lg.get("away"))))
                 if not sc:
                     leg_results.append(None)
                 else:
