@@ -26,6 +26,22 @@ def pinnacle(rows, fixture_id, now):
     return None
 
 
+# Exact aliases only. No inference from a single team or kickoff alone.
+ALIASES = {
+    "贝红星": ("Crvena Zvezda","FK Crvena Zvezda","Red Star Belgrade"),
+    "特拉布宗": ("Trabzonspor",), "阿拉木图": ("Kairat Almaty","Kairat","FC Kairat"),
+    "斯海杜克": ("Hajduk Split","HNK Hajduk Split"),
+    "米亚尔比": ("Mjallby","Mjallby AIF"), "北西兰": ("Nordsjaelland","FC Nordsjaelland"),
+    "库奥皮奥": ("KuPS","KuPS Kuopio"), "赫塔菲": ("Getafe","Getafe CF"), "赫塔费": ("Getafe","Getafe CF"),
+    "特温特": ("Twente","FC Twente"), "中日德兰": ("FC Midtjylland",),
+    "布兰": ("Brann","SK Brann"), "根特": ("KAA Gent","Gent"),
+}
+
+
+def team_keys(team, mapped, normalize):
+    return {normalize(name) for name in (mapped,*ALIASES.get(team,())) if name} - {""}
+
+
 def supplement(matches, primary, names, normalize, history=None):
     key = env("API_FOOTBALL_KEY")
     budget = limit("ODDS_BACKUP_CALLS", 5, 20)
@@ -50,7 +66,9 @@ def supplement(matches, primary, names, normalize, history=None):
             raise ValueError
         obj = r.json()
         if obj.get("errors"):
-            failure = "接口或格式异常（额度或权限等）"
+            codes = str(obj["errors"]).lower()
+            failure = ("额度或频率受限" if any(k in codes for k in ("limit","quota","requests")) else
+                       "套餐或权限不足" if any(k in codes for k in ("access","plan","key")) else "接口返回错误")
             raise ValueError
         if not isinstance(obj["response"], list):
             raise ValueError
@@ -63,12 +81,14 @@ def supplement(matches, primary, names, normalize, history=None):
     for jc in active:
         if triple(primary(jc).get("euro_pin")):
             continue
-        home, away = map(normalize, names(jc))
-        if not home or not away or home == away:
+        h,a = names(jc)
+        home = team_keys(jc.get("home"),h,normalize)
+        away = team_keys(jc.get("away"),a,normalize)
+        if not home or not away or home & away:
             missing += 1
             continue
         ts = jc["kickoff_ts"]
-        ident = f"{ts}|{home}|{away}"
+        ident = f"{ts}|{sorted(home)[0]}|{sorted(away)[0]}"
         state = history.setdefault(ident, {})
         if triple(state.get("prices")) and now < state.get("until", 0):
             jc["backup_pin"], jc["pin_updated"] = state["prices"], state["updated"]
@@ -93,8 +113,8 @@ def supplement(matches, primary, names, normalize, history=None):
             ids = [f["fixture"]["id"] for f in fixtures[day]
                    if f["fixture"]["status"]["short"] == "NS"
                    and abs(f["fixture"]["timestamp"] - ts) <= 900
-                   and normalize(f["teams"]["home"]["name"]) == home
-                   and normalize(f["teams"]["away"]["name"]) == away]
+                   and normalize(f["teams"]["home"]["name"]) in home
+                   and normalize(f["teams"]["away"]["name"]) in away]
             if len(ids) != 1:
                 unmatched += 1
                 continue
@@ -111,7 +131,7 @@ def supplement(matches, primary, names, normalize, history=None):
             else:
                 invalid += 1
     except (requests.RequestException, ValueError, LookupError, TypeError, AttributeError, OverflowError):
-        return f"API-Football补齐{hits}场，{failure}，已停止补采"
+        return f"API-Football补齐{hits}场，补采异常（{failure}），已停止补采"
     stats = [(reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
              (invalid,"缺有效报价"), (deferred,"额度轮候")]
     detail = "".join(f"，{name}{count}场" for count, name in stats if count)

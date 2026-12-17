@@ -394,6 +394,23 @@ def run_locked(mode,lock):
         with tempfile.TemporaryDirectory(dir=STATE) as tmp:
             collect(mode,Path(tmp))
         return
+    if mode == "timer":
+        from collector.heartbeat import report
+        code = "failed"
+        try:
+            run_job(mode,pause,status)
+            last = json.loads(status.read_text()) if status.exists() else {}
+            code = "paused" if pause.exists() else "failed" if last.get("failures") else "ok"
+        finally:
+            try:
+                report(STATE,code)
+            except Exception as err:
+                print("心跳未送达",type(err).__name__)
+        return
+    run_job(mode,pause,status)
+
+
+def run_job(mode,pause,status):
     if pause.exists() and mode!="login":
         print("已暂停，需手动 login")
         return

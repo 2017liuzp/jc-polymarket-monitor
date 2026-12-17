@@ -1,0 +1,46 @@
+name: 绿茵风向标 · 采集故障提醒
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['绿茵风向标 · 赛前采集']
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: bf-health-${{ github.event.workflow_run.id || 'timer' }}
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - id: check
+        env:
+          FAILED_RUN: ${{ github.event.workflow_run.id }}
+        run: python3 collector/watch.py
+      - uses: actions/cache/restore@v4
+        id: prior
+        if: steps.check.outputs.key != ''
+        with:
+          path: .alert-sent
+          key: bf44-${{ steps.check.outputs.key }}
+          lookup-only: true
+      - id: mail
+        if: steps.check.outputs.key != '' && steps.prior.outputs.cache-hit != 'true'
+        env:
+          QQ_EMAIL: ${{ secrets.QQ_EMAIL }}
+          TO_EMAIL: ${{ secrets.TO_EMAIL }}
+          QQ_AUTH_CODE: ${{ secrets.QQ_AUTH_CODE }}
+          NOTICE: ${{ steps.check.outputs.notice }}
+        run: python3 collector/watch.py
+      - uses: actions/cache/save@v4
+        if: steps.mail.outcome == 'success'
+        with:
+          path: .alert-sent
+          key: bf44-${{ steps.check.outputs.key }}

@@ -1413,7 +1413,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v4.2", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v4.4", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else ("consensus" if jc.get("euro") else ""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -1588,7 +1588,8 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             ev_list.append({"home": home_name, "away": away_name, "sport_key": sk, "commence_ts": commence_ts, "euro": euro_avg, "euro_pin": pin_euro, "euro_soft": euro_soft, "ah_water_split": ah_water_split, "kelly_var": kelly_var, "bf_back": bf_back, "bf_lay": bf_lay, "asian": asian_info})
         league_cache[sk] = {"ts": now_ts, "events": ev_list}
         fetched_now.append(sk)
-    all_events = [ev for v in league_cache.values() for ev in v.get("events", [])]
+    all_events = [dict(ev, euro_pin=ev.get("euro_pin") if 0 <= now_ts-v["ts"] <= 10800 else None)
+                  for v in league_cache.values() for ev in v.get("events", [])]
     note = ("早盘省流（仅临场7.5h内）" if not due_sports else
             f"更新{len(fetched_now)}个联赛" if fetched_now else
             "使用缓存" if due_sports.issubset(league_cache) else "未获取全部联赛")
@@ -2423,7 +2424,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
     client = Channels()
     models = client.order
     if not models or not items:
-        return {}, "V4.2 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V4.4 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2436,7 +2437,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V4.2 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V4.4 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -2561,7 +2562,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             "你的唯一职责是对主分析师的初版研判进行严苛对抗质询、挑刺排雷并修正硬伤。"
             "若某场初版结论无实质逻辑错误则不要改动；只要发现硬伤必须直接输出修正后的完整3行研判。"
         )
-        critic_prompt = (
+        critic_rules = (
             "请对以下主分析师的初版研判（draft_verdict）及策略组合（draft_strategies）逐场执行 5 项红队硬核审计：\n"
             "1. 检查方向与来源，分清主平客。禁止将盈亏模拟、成交额或单一挂单当成反向证据。\n"
             "2. 同源反演、交易所多项因子不能重复加权，不按标签数量强制改判。\n"
@@ -2573,33 +2574,57 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             "两个字段都必须是对象。只在 revised_verdicts 内以原始 key 填写改判，保留【评级与倾向】。"
             "策略无修改时 revised_strategies 为空对象。以下格式仅适用于 revised_verdicts 的每个值。"
             + audit.SCHEMA
-            + json.dumps({"matches": audit_items, "draft_strategies": draft_map.get("_strategies")}, ensure_ascii=False)
+            + "不复述输入。每场text最多180字，每个策略说明最多60字。未改判不输出该场。"
         )
         def review_check(data):
             verdicts = data.get("revised_verdicts")
             if not isinstance(verdicts, dict):
                 return False
-            if not draft_map.get("_strategies") and set(data) == {"revised_verdicts"}:
+            if not allow_strategy and set(data) == {"revised_verdicts"}:
                 data.setdefault("revised_strategies", {})
             strategies = data.get("revised_strategies")
             if not isinstance(strategies, dict) or set(data) != {"revised_verdicts", "revised_strategies"}:
+                return False
+            if strategies and not allow_strategy:
                 return False
             if strategies and not any(k in strategies for k in ("稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0", "风险避坑")):
                 return False
             normalized = _normalize_ai_match_keys(verdicts)
             if len(normalized) != len(verdicts) or any(
-                    k not in target_keys or "【评级与倾向】" not in audit.unpack(v)[0]
+                    k not in allowed_keys or "【评级与倾向】" not in audit.unpack(v)[0]
                     for k, v in normalized.items()):
                 return False
             data["revised_verdicts"] = normalized
             return True
 
         try:
-            res_c, reviewer, err_c = _run_llm(critic_prompt, client.review_order(cand_models), critic_deadline, sys_inst=critic_sys, review_check=review_check)
-            if not isinstance(res_c, dict):
-                if err_c:
+            # Bound output per batch. Only review combinations with all revised games available.
+            size = 4 if client.tokens >= 4000 else 2
+            groups = [audit_items[i:i+size] for i in range(0,len(audit_items),size)]
+            separate = len(groups)>1 and bool(draft_map.get("_strategies"))
+            if separate:
+                groups.append([])
+            res_c = {"revised_verdicts": {}, "revised_strategies": {}}
+            reviewers = []
+            for group in groups:
+                allowed_keys = {row["key"] for row in group}
+                allow_strategy = bool(draft_map.get("_strategies")) and (not group or not separate)
+                payload = group or [dict(row, draft_verdict=res_c["revised_verdicts"].get(
+                    row["key"],row["draft_verdict"])) for row in audit_items]
+                scope = ("只审策略，revised_verdicts必须为空对象。" if not group else
+                         "" if allow_strategy else "只审本批比赛，revised_strategies必须为空对象。")
+                prompt = critic_rules + scope + json.dumps({"matches":payload,
+                    "draft_strategies":draft_map.get("_strategies") if allow_strategy else None},
+                    ensure_ascii=False,separators=(",",":"))
+                part, reviewer, err_c = _run_llm(prompt, client.review_order(cand_models),
+                    critic_deadline, sys_inst=critic_sys, review_check=review_check)
+                if not isinstance(part,dict):
                     print(f"[红队审校跳过] {err_c}")
-                return draft_map, " · 复核失败，保留初判"
+                    return draft_map, " · 复核失败，保留初判"
+                reviewers.append(reviewer.split("/")[0])
+                res_c["revised_verdicts"].update(part["revised_verdicts"])
+                res_c["revised_strategies"].update(part["revised_strategies"])
+            reviewer = "+".join(dict.fromkeys(reviewers))
             out_map = dict(draft_map)
             rev_v = res_c.get("revised_verdicts")
             revised_cnt = 0
@@ -2641,7 +2666,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
 
     deadline = client.deadline
 
-    base_rules += audit.SCHEMA
+    base_rules += "BF大单是会籍限量样本，按记录时间区分历史和新见数据；不能当作全市场实时资金流。" + audit.SCHEMA
     batch_prompt_tail = "返回纯JSON对象，按比赛key逐场输出。"+audit.SCHEMA
 
     # 场次 <= 7 时单次深度推理完成；场次 > 7 时自动按 6 场拆批精析，避免单次上下文过载导致 Pro 超时降级
@@ -2908,6 +2933,8 @@ def main():
             if not jc["bf_lay"] and all((s.get("ask_price") or 0) > 1.0 for s in bfi["sides"]):
                 jc["bf_lay"] = [round(s["ask_price"], 2) for s in bfi["sides"]]
         matched_bt = match_big_trades_for_match(jc["home"], jc["away"], bf_big_trades)
+        matched_bt = [t for t in matched_bt if t.get("kickoff_ts") and
+                      abs(t["kickoff_ts"] - jc["kickoff_ts"]) <= 900]
         bt_snap = None
         if matched_bt:
             prev_bt_snap = prev_d.get("bf_big_trades") if isinstance(prev_d, dict) else None
