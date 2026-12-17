@@ -1,4 +1,5 @@
 """Single-session BFindex exporter. Only the explicit login command submits credentials."""
+import unicodedata
 import argparse
 import csv
 import fcntl
@@ -209,12 +210,21 @@ def enter(page, login):
 
 
 def trade_notice(text):
-    text = re.sub(r"\s+", "", text)
+    text = unicodedata.normalize("NFKC", text)
+    text = "".join(ch for ch in text if not ch.isspace() and unicodedata.category(ch) != "Cf")
     if "最早" in text:
-        return bool(re.fullmatch(
-            r"(?:温馨提示)?此级别会籍只能导出最早10笔数据[，,]"
-            r"要导出更多数据用于AI助手或其他个人分析程序[，,]请联系客服申请升级[。.]"
-            r"是否继续导出当前数据[？?](?:取消确认)?", text))
+        # Match the limit and the requested action independently of the marketing copy.
+        compact = re.sub(r"[^a-zA-Z0-9一-鿿]", "", text)
+        body = compact.removesuffix("取消确认")
+        if not body.endswith("是否继续导出当前数据"):
+            return False
+        if body.count("是否") != 1 or "只能导出最早10笔数据" not in body:
+            return False
+        # Only passive contact information may mention an upgrade.
+        body = body.replace("请联系客服申请升级", "", 1)
+        return not re.search(
+            "升级|付费|支付|收费|费用|扣|购买|充值|续费|订阅|授权|协议|条款|开通|绑定|同意|确认|删除|转账|付款|下单|立即|自动续|pay|subscribe",
+            body, re.I)
     return bool(re.search("会籍|會籍|会员|會員", text)
                 and re.search(r"(?<!\d)(?:10|十)笔|(?<!\d)(?:10|十)筆", text)
                 and "交易" in text
@@ -263,7 +273,9 @@ def download_market(page, market):
                     button = panel.locator('button:visible,[role=button]:visible').filter(
                         has_text=re.compile(r"^\s*(?:继续|繼續|同意|确定|確定|确认|確認|OK|Continue)(?:采集|採集|下载|下載|导出|導出)?\s*$",re.I))
                     if "最早" in notice:
-                        button = button.filter(has_text=re.compile(r"^\s*确认\s*$"))
+                        button = panel.get_by_role("button",name="确认",exact=True)
+                        if panel.get_by_role("button",name="取消",exact=True).count()!=1:
+                            raise Stop(market+" 未识别取消按钮，未确认")
                     if button.count()!=1:
                         raise Stop(market+" 会籍限量导出提示中未找到唯一确认按钮")
                     if "最早" in notice:
