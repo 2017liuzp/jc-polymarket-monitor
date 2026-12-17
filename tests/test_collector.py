@@ -94,3 +94,27 @@ class Collector(unittest.TestCase):
             with self.assertRaises(c.LoginRequired):
                 c.click(page,['足球'])
             browser.close()
+
+    @unittest.skipUnless(c.os.getenv('BF43_TEST_BROWSER'),'optional browser test')
+    def test_delayed_login(self):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(chromium_sandbox=True)
+            page=browser.new_page()
+            page.route('**/*',lambda route:route.fulfill(content_type='text/html; charset=utf-8',body="""
+            <input type=email><input type=password>
+            <button>visibility_off</button>
+            <button type=button onclick="start()">login AUTH.LOGIN_NOW</button>
+            <script>
+            window.calls=0;
+            function start(){
+              window.calls++;
+              setTimeout(()=>document.body.innerHTML=
+                '<button onclick="desktop()">PC 精细版 Professional Desktop Experience</button>',2800);
+            }
+            function desktop(){document.body.innerHTML='<button>足球</button><button>大额交易</button>'}
+            </script>"""))
+            with patch('builtins.input',return_value='example'),patch.object(c.getpass,'getpass',return_value='dummy'):
+                c.enter(page,True)
+            self.assertEqual(page.evaluate('window.calls'),1)
+            browser.close()

@@ -126,14 +126,19 @@ def click(page, labels):
 def enter(page, login):
     page.goto("https://www.tycpzs.com/",wait_until="domcontentloaded")
     buttons = [re.compile(r"^(?:会员|會員)?\s*(?:登\s*[录錄入])$")]
-    pc_labels = [re.compile(r"^PC\s*精[细細]版$")]
+    pc_labels = [re.compile(r"PC\s*精[细細]版|Professional Desktop Experience")]
     ready = False
-    for _ in range(40):
+    submitted = False
+    deadline = time.monotonic()+15
+    while time.monotonic() < deadline:
         trusted(page)
         if find(page,pc_labels) or (find(page,["大额交易","大額交易"]) and not find(page,buttons)
                 and not page.locator("input[type=password]:visible").count()):
             ready = True
             break
+        if submitted:
+            page.wait_for_timeout(300)
+            continue
         if find(page,buttons) or page.locator("input[type=password]:visible").count():
             if not login:
                 raise LoginRequired("需要手动登录")
@@ -145,24 +150,33 @@ def enter(page, login):
             user = page.locator('input[type=text]:visible,input[type=email]:visible,input[type=tel]:visible,input:not([type]):visible')
             if user.count()!=1 or pwd.count()!=1:
                 raise Stop("请核对登录表单")
-            account = input("BFindex 账号：")
+            account = input("BFindex 用户名：").strip()
             trusted(page)
             user.fill(account)
             trusted(page)
             secret = getpass.getpass("BFindex 密码（不保存）：")
             trusted(page)
+            if not account or not secret:
+                raise Stop("用户名或密码为空，未提交")
             pwd.fill(secret)
             del secret
             trusted(page)
-            submit = page.locator('button[type=submit]:visible,input[type=submit]:visible')
-            if submit.count()==1:
-                submit.click()
-            else:
-                pwd.press("Enter")
-            login = False
-            page.wait_for_timeout(2000)
+            submit = page.locator('button:visible,[role=button]:visible').filter(
+                has_text=re.compile(r"立即\s*登[录錄入]|AUTH\.LOGIN_NOW|^\s*login\s*$",re.I))
+            if not submit.count():
+                submit = page.locator('button[type=submit]:visible,input[type=submit]:visible')
+            if submit.count()!=1:
+                raise Stop("无法唯一定位立即登录按钮，未提交")
+            trusted(page)
+            submit.click(timeout=10000)
+            submitted = True
+            deadline = time.monotonic()+30
             continue
         page.wait_for_timeout(250)
+    if not ready and submitted:
+        if page.locator("input[type=password]:visible").count():
+            raise Stop("点击立即登录后30秒仍显示密码框，未重复提交")
+        raise Stop("登录后未识别 PC 精细版或交易导航")
     if not ready:
         raise Stop("未识别登录表单、版本选择或交易导航，请运行 probe")
     pc = find(page,pc_labels)
