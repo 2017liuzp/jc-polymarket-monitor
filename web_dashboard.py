@@ -221,7 +221,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>JC × Betfair × Polymarket 量化金融终端</title>
+<title>绿茵风向标 · 足球市场分析</title>
 <style>
   :root {
     --bg-canvas: #070b14;
@@ -231,12 +231,12 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     --border: #23324d;
     --border-hot: #ef4444;
     --text-main: #e2e8f0;
-    --text-muted: #8b9bb4;
+    --text-muted: #aabad0;
     --accent-cyan: #38bdf8;
-    --accent-blue: #3b82f6;
-    --accent-green: #10b981;
-    --accent-red: #f43f5e;
-    --accent-amber: #f59e0b;
+    --accent-blue: #185993;
+    --accent-green: #34d399;
+    --accent-red: #fb7185;
+    --accent-amber: #fbbf24;
     --sidebar-w: 276px;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -245,7 +245,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     background: var(--bg-canvas);
     color: var(--text-main);
-    font-size: 13.5px;
+    font-size: 15px;
     line-height: 1.55;
     font-variant-numeric: tabular-nums;
   }
@@ -263,21 +263,21 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   .brand {
     padding: 14px 16px;
     border-bottom: 1px solid var(--border);
-    background: linear-gradient(135deg, #0f172a 0%, #162238 100%);
+    background: var(--bg-panel);
   }
   .brand-title { font-size: 15px; font-weight: 800; color: #f8fafc; letter-spacing: 0.4px; display: flex; align-items: center; gap: 6px; }
-  .brand-sub { font-size: 11px; color: var(--accent-cyan); margin-top: 3px; font-family: ui-monospace, monospace; }
+  .brand-sub { font-size: 12px; color: var(--accent-cyan); margin-top: 3px; font-family: ui-monospace, monospace; }
 
   .sidebar-controls { padding: 10px 12px; border-bottom: 1px solid var(--border); }
   .search-input {
     width: 100%; background: var(--bg-canvas); border: 1px solid var(--border);
-    color: var(--text-main); border-radius: 6px; padding: 6px 10px; font-size: 12.5px; outline: none;
+    color: var(--text-main); border-radius: 6px; padding: 6px 10px; font-size: 14px; min-height: 44px; outline: none;
   }
   .search-input:focus { border-color: var(--accent-cyan); }
   .filter-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
   .pill-btn {
     background: var(--bg-card); border: 1px solid var(--border); color: var(--text-muted);
-    border-radius: 5px; padding: 3px 8px; font-size: 11.5px; cursor: pointer; transition: all .15s;
+    border-radius: 5px; padding: 3px 8px; font-size: 12px; cursor: pointer; transition: background-color .15s;
   }
   .pill-btn.active, .pill-btn:hover { background: var(--accent-blue); color: #fff; border-color: var(--accent-blue); }
 
@@ -288,15 +288,15 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     display: block; text-decoration: none; color: var(--text-main);
     padding: 8px 10px; border-radius: 7px; margin-bottom: 5px;
     border: 1px solid transparent; background: rgba(255,255,255,0.02);
-    transition: all .15s;
+    transition: background-color .15s;
   }
   .nav-item:hover { background: var(--bg-elevated); border-color: var(--border); }
   .nav-item.active { background: rgba(56,189,248,0.12); border-color: var(--accent-cyan); }
-  .nav-item-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--text-muted); }
+  .nav-item-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--text-muted); }
   .nav-num { color: var(--accent-cyan); font-weight: 700; font-family: ui-monospace, monospace; }
   .nav-teams { font-size: 12.5px; font-weight: 700; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .nav-badges { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
-  .mini-tag { font-size: 10px; padding: 1px 5px; border-radius: 3px; font-weight: 700; }
+  .mini-tag { font-size: 12px; padding: 1px 5px; border-radius: 3px; font-weight: 700; }
   .tag-red { background: rgba(244,63,94,0.18); color: #fda4af; }
   .tag-amber { background: rgba(245,158,11,0.18); color: #fcd34d; }
   .tag-green { background: rgba(16,185,129,0.18); color: #6ee7b7; }
@@ -310,14 +310,14 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     font-size: 12px;
   }
   .parlay-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; color: var(--accent-amber); margin-bottom: 6px; }
-  .parlay-clear { background: none; border: none; color: var(--text-muted); font-size: 11px; cursor: pointer; }
+  .parlay-clear { background: none; border: none; color: var(--text-muted); font-size: 12px; cursor: pointer; }
   .parlay-clear:hover { color: #fff; }
   .parlay-legs { max-height: 110px; overflow-y: auto; margin-bottom: 6px; }
-  .parlay-leg { display: flex; justify-content: space-between; align-items: center; padding: 2px 0; border-bottom: 1px dashed #1e293b; font-size: 11.5px; }
+  .parlay-leg { display: flex; justify-content: space-between; align-items: center; padding: 2px 0; border-bottom: 1px dashed #1e293b; font-size: 12px; }
   .parlay-stats { display: flex; justify-content: space-between; font-family: ui-monospace, monospace; font-weight: 700; color: #f8fafc; padding-top: 4px; }
 
   /* ===== Main Content ===== */
-  .main { margin-left: var(--sidebar-w); flex: 1; padding: 18px 24px 60px; max-width: 1180px; }
+  .main { margin-left: var(--sidebar-w); flex: 1; padding: 18px 24px 60px; min-width: 0; }
 
   .topbar {
     display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
@@ -335,19 +335,19 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   .kpi-card {
     background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
   }
-  .kpi-label { font-size: 11.5px; color: var(--text-muted); }
+  .kpi-label { font-size: 12px; color: var(--text-muted); }
   .kpi-val { font-size: 20px; font-weight: 800; margin-top: 2px; font-family: ui-monospace, monospace; }
 
   .strategy-banner {
-    background: linear-gradient(90deg, rgba(245,158,11,0.12), rgba(15,22,36,0.9));
+    background: #201f20;
     border: 1px solid rgba(245,158,11,0.35); border-left: 4px solid var(--accent-amber);
     border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; font-size: 13px;
   }
 
   /* Match Card */
   .match-card {
-    background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px;
-    margin-bottom: 18px; overflow: hidden; scroll-margin-top: 16px;
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+    margin-bottom: 24px; overflow: hidden; scroll-margin-top: 16px;
   }
   .match-card.hot { border-color: rgba(244,63,94,0.55); }
   .card-header {
@@ -357,27 +357,54 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   .match-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .num-badge { background: var(--accent-blue); color: #fff; font-weight: 800; font-size: 12px; padding: 2px 8px; border-radius: 5px; font-family: ui-monospace, monospace; }
   .league-badge { background: #0f172a; border: 1px solid var(--border); color: var(--text-main); font-size: 12px; padding: 2px 8px; border-radius: 5px; font-weight: 600; }
-  .teams-title { font-size: 17px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 6px; }
+  .teams-title { font-size: 18px; font-weight: 600; color: #f8fafc; display: flex; align-items: center; gap: 6px; }
   .team-logo { width: 22px; height: 22px; object-fit: contain; }
   .kickoff-info { font-size: 12px; color: var(--text-muted); font-family: ui-monospace, monospace; display: flex; align-items: center; gap: 8px; }
 
-  .card-body { padding: 14px 16px; }
+  .card-body { padding: 16px; }
   .quant-strip {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px;
   }
   .q-box {
     background: #0b1220; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
   }
-  .q-box-title { font-size: 11.5px; color: var(--text-muted); margin-bottom: 4px; font-weight: 700; }
+  .q-box-title { font-size: 12px; color: var(--text-muted); margin-bottom: 4px; font-weight: 700; }
   .q-box-main { font-size: 14px; font-weight: 800; color: #f8fafc; }
   .q-box-sub { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
 
-  .ai-panel {
-    background: rgba(245,158,11,0.06); border: 1px solid rgba(245,158,11,0.28);
-    border-left: 3px solid var(--accent-amber); border-radius: 7px; padding: 10px 14px;
-    margin-bottom: 12px; font-size: 13px; line-height: 1.7; color: #f1f5f9; white-space: pre-line;
-  }
-  .ai-panel-title { font-weight: 800; color: var(--accent-amber); margin-bottom: 4px; font-size: 13px; }
+  .analysis { max-width: 708px; margin-bottom: 12px; line-height: 1.65; }
+  .analysis p { white-space: pre-line; padding: 8px 0; }
+  summary { cursor: pointer; color: var(--accent-cyan); font-size: 14px; padding-block: 6px; }
+  .note { font-size: 12px; color: var(--text-muted); margin: 6px 0; }
+  .risk { border-left: 3px solid var(--accent-amber); padding-left: 10px; margin: 8px 0; font-size: 14px; }
+  .scroll { overflow-x: auto; }
+  .scroll th, .scroll td { white-space: nowrap; }
+  .scroll tr > :first-child { position: sticky; left: 0; background: var(--bg-panel); white-space: normal; min-width: 84px; max-width: 132px; }
+  table.term-table th.num { text-align: right; }
+  .odds { table-layout: fixed; }
+  .odds th:first-child { width: 34%; }
+  .odds .num { padding-inline: 4px; }
+  .odds tr.current { background: var(--bg-elevated); font-weight: 600; }
+  .teams-title, .match-title-row { min-width: 0; flex-wrap: wrap; }
+  .main, .sidebar { overflow-wrap: anywhere; }
+  .nav-item.active { border-color: transparent; border-left: 3px solid var(--accent-cyan); }
+  .nav-teams { white-space: normal; font-weight: 500; }
+  .active .nav-teams { font-weight: 700; }
+  .sidebar { overflow-y: auto; }
+  .nav-list { min-height: 120px; }
+  .brand-title { font-size: 20px; justify-content: space-between; }
+  .snapshot { margin-left: auto; font-size: 12px; color: var(--text-muted); }
+  .pick-btn:disabled { opacity: .65; cursor: not-allowed; }
+  .view-tab.active { color: var(--accent-cyan); background: var(--bg-panel); border-color: transparent; border-bottom: 2px solid; }
+  .view-tab { font-size: 15px; }
+  .view-tabs, .filter-pills { gap: 4px; }
+  .q-box-main { font-size: 16px; }
+  .pill-btn { flex: 1; padding-inline: 2px; }
+  .kpi-grid { grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); }
+  #review-kpi-grid .kpi-val { font-size: 16px; }
+  .drawer-close, .scrim { display: none; }
+  button, summary { min-height: 44px; }
+  :focus-visible, .search-input:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: -2px; }
 
   .card-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 10px; flex-wrap: wrap; }
   .c-tab {
@@ -388,12 +415,12 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   .tab-pane { display: none; }
   .tab-pane.active { display: block; }
 
-  table.term-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.term-table { width: 100%; border-spacing: 0; font-size: 14px; }
   table.term-table th {
     text-align: left; padding: 6px 8px; background: #0b1220; color: var(--text-muted);
     border-bottom: 1px solid var(--border); font-weight: 600; font-size: 12px;
   }
-  table.term-table td { padding: 6px 8px; border-bottom: 1px solid #1a253a; }
+  table.term-table td { padding: 8px 10px; border-bottom: 1px solid #1a253a; }
   .num { text-align: right; font-family: ui-monospace, monospace; }
   .pos { color: var(--accent-green); font-weight: 700; }
   .neg { color: var(--accent-red); font-weight: 700; }
@@ -413,7 +440,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   @media (max-width: 920px) {
     .sidebar { transform: translateX(-100%); transition: transform .2s; width: 270px; }
     .sidebar.open { transform: translateX(0); box-shadow: 4px 0 24px rgba(0,0,0,0.6); }
-    .main { margin-left: 0; padding: 12px 10px 60px; }
+    .main { margin-left: 0; padding: 12px 16px 60px; }
     .mobile-menu-btn {
       display: inline-flex; align-items: center; gap: 5px;
       background: var(--bg-elevated); border: 1px solid var(--accent-cyan); color: var(--accent-cyan);
@@ -422,46 +449,76 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     .kpi-grid { grid-template-columns: repeat(2, 1fr); }
     .quant-strip { grid-template-columns: 1fr; }
   }
+  @media (max-width: 920px) {
+    .sidebar:not(.open) { visibility: hidden; }
+    .sidebar.open { width: min(90vw, 336px); }
+    .drawer-close { display: block; background: transparent; color: var(--accent-cyan); border: none; min-width: 44px; }
+    .sidebar.open + .scrim { display: block; position: fixed; inset: 0; background: #020617aa; z-index: 39; }
+    body:has(.sidebar.open) { overflow: hidden; }
+    .search-input { font-size: 16px; min-height: 44px; }
+    .mobile-menu-btn { min-width: 60px; }
+    .topbar { position: sticky; top: 0; background: var(--bg-canvas); z-index: 10; padding-block: 6px; }
+    html { scroll-padding-top: 66px; }
+    .snapshot { display: none; }
+    .kpi-grid > :last-child { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
+  }
+  @media (max-width: 480px) {
+    .main { padding: 0 12px 48px; }
+    .card-header, .card-body { padding: 12px; }
+    .teams-title { width: 100%; }
+    .view-tab, .mobile-menu-btn, .c-tab { padding-inline: 5px; font-size: 12px; }
+    .card-tabs { gap: 0; }
+    .c-tab { flex: auto; }
+    .odds td, .odds th { font-size: 12px; }
+    .pick-btn { flex: auto; padding-inline: 4px; }
+    .parlay-add-bar > span { width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    * { transition: none !important; }
+  }
 </style>
 </head>
 <body>
 <div class="app-shell">
   <aside class="sidebar" id="sidebar">
     <div class="brand">
-      <div class="brand-title">⚡ 绿茵风向标 <span style="font-size:10px;color:#10b981;border:1px solid #10b981;padding:0 4px;border-radius:3px;">LIVE</span></div>
+      <div class="brand-title">绿茵风向标 <button class="drawer-close" id="drawer-close">关闭</button></div>
       <div class="brand-sub" id="brand-sub">竞彩 × 欧亚 × 必发 × Polymarket</div>
     </div>
     <div class="sidebar-controls">
-      <input class="search-input" id="search-input" placeholder="🔍 搜队名 / 联赛 / 编号..." />
+      <input class="search-input" id="search-input" aria-label="搜索赛事" placeholder="搜队名 / 联赛 / 编号..." />
       <div class="filter-pills">
         <button class="pill-btn active" data-filter="all">全部</button>
-        <button class="pill-btn" data-filter="upset">🔴冷门</button>
-        <button class="pill-btn" data-filter="ev">💎正EV</button>
-        <button class="pill-btn" data-filter="live">🔥临场</button>
+        <button class="pill-btn" data-filter="upset">冷门</button>
+        <button class="pill-btn" data-filter="ev">正EV</button>
+        <button class="pill-btn" data-filter="live">临场</button>
       </div>
     </div>
     <div class="nav-list" id="nav-list"></div>
     <div class="parlay-box">
       <div class="parlay-head">
-        <span>🧮 串关计算器 (<span id="parlay-cnt">0</span>)</span>
+        <span>串关计算器 (<span id="parlay-cnt">0</span>)</span>
         <button class="parlay-clear" id="parlay-clear">清空</button>
       </div>
-      <div class="parlay-legs" id="parlay-legs"><div style="color:#64748b;font-size:11px;">在右侧赛事点击主/平/客赔率加入串关</div></div>
+      <div class="parlay-legs" id="parlay-legs"><div style="color:var(--text-muted);font-size: 12px;">点击比赛下方主胜、平局或客胜加入串关</div></div>
       <div class="parlay-stats" id="parlay-stats"></div>
     </div>
   </aside>
 
+  <div class="scrim" aria-hidden="true"></div>
   <main class="main">
     <div class="topbar">
       <div style="display:flex;align-items:center;gap:8px;">
-        <button class="mobile-menu-btn" id="mobile-menu-btn">☰ 赛事目录</button>
+        <button class="mobile-menu-btn" id="mobile-menu-btn" aria-controls="sidebar" aria-expanded="false">☰ 赛事</button>
         <div class="view-tabs">
-          <button class="view-tab active" data-view="live">⚽ 今日赛前终端</button>
-          <button class="view-tab" data-view="review">📊 历史复盘 & CLV</button>
+          <button class="view-tab active" data-view="live">今日赛前终端</button>
+          <button class="view-tab" data-view="review">历史复盘 & CLV</button>
         </div>
       </div>
-      <div class="meta-line" id="meta-line"></div>
+      <span class="snapshot">绿茵风向标　/　市场快照</span>
     </div>
+    <details class="note"><summary id="source-title"></summary><div id="meta-line"></div></details>
 
     <section id="view-live">
       <div class="kpi-grid" id="kpi-grid"></div>
@@ -470,10 +527,11 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     </section>
 
     <section id="view-review" style="display:none;">
+      <p class="note" id="review-note"></p>
       <div class="kpi-grid" id="review-kpi-grid"></div>
       <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:14px;overflow-x:auto;">
-        <div style="font-weight:800;margin-bottom:10px;font-size:14px;">📜 历史结算明细（records.csv）</div>
-        <table class="term-table" id="review-table"></table>
+        <div style="font-weight:800;margin-bottom:10px;font-size:14px;">历史结算明细（records.csv）</div>
+        <div class="scroll" tabindex="0" role="region" aria-label="历史结算"><table class="term-table" id="review-table"></table></div>
       </div>
     </section>
   </main>
@@ -481,7 +539,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
 <script>
 const DATA = __DASHBOARD_DATA__;
-const state = { filter: 'all', query: '', parlay: [] };
+const state = { filter: 'all', query: '', parlay: [], panes: new Map() };
 
 function fmtPct(v) { return (v !== null && v !== undefined) ? (v * 100).toFixed(1) + '%' : '-'; }
 function fmtOdds(v) { return (v !== null && v !== undefined && v > 0) ? Number(v).toFixed(2) : '-'; }
@@ -489,8 +547,10 @@ function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;',
 
 function renderMetaAndKPI() {
   const m = DATA.meta || {};
-  document.getElementById('brand-sub').textContent = `${m.target_wk || ''} · 更新 ${m.generated_at || ''}`;
-  document.getElementById('meta-line').textContent = `引擎: ${m.ai_mode || '-'} | ${m.bf_status || ''}`;
+  document.getElementById('brand-sub').textContent = `${m.target_wk || ''} · 快照 ${m.generated_at || ''}`;
+  const stamp = `生成于 ${m.generated_at || '—'} 北京时间`;
+  document.getElementById('source-title').textContent = `数据来源与引擎 · ${stamp}`;
+  document.getElementById('meta-line').textContent = [m.ai_mode, m.bf_status, m.odds_note, m.ns_note].filter(Boolean).join(' ｜ ') || '暂无来源说明';
 
   const ms = DATA.matches || [];
   const hotCnt = ms.filter(x => x.is_hot).length;
@@ -500,9 +560,9 @@ function renderMetaAndKPI() {
 
   document.getElementById('kpi-grid').innerHTML = `
     <div class="kpi-card"><div class="kpi-label">当期未开赛</div><div class="kpi-val">${ms.length} <span style="font-size:12px;color:var(--text-muted)">场</span></div></div>
-    <div class="kpi-card"><div class="kpi-label">🔥 异动预警</div><div class="kpi-val" style="color:var(--accent-red)">${hotCnt}</div></div>
-    <div class="kpi-card"><div class="kpi-label">⚠ 量化防冷(≥30分)</div><div class="kpi-val" style="color:var(--accent-amber)">${upsetCnt}</div></div>
-    <div class="kpi-card"><div class="kpi-label">💎 正 EV 价值机会</div><div class="kpi-val" style="color:var(--accent-green)">${evCnt}</div></div>
+    <div class="kpi-card"><div class="kpi-label">异动预警</div><div class="kpi-val" style="color:var(--accent-red)">${hotCnt}</div></div>
+    <div class="kpi-card"><div class="kpi-label">量化防冷(≥30分)</div><div class="kpi-val" style="color:var(--accent-amber)">${upsetCnt}</div></div>
+    <div class="kpi-card"><div class="kpi-label">正 EV 价值机会</div><div class="kpi-val" style="color:var(--accent-green)">${evCnt}</div></div>
     <div class="kpi-card"><div class="kpi-label">Polymarket 覆盖</div><div class="kpi-val" style="color:var(--accent-cyan)">${pmCnt}/${ms.length}</div></div>
   `;
 
@@ -513,7 +573,7 @@ function renderMetaAndKPI() {
       const txt = typeof v === 'string' ? v : (v?.legs ? v.legs.map(l => `${l.match_num}[${l.pick}]`).join(' × ') + ' — ' + (v.reason || '') : JSON.stringify(v));
       return `<div style="margin-top:4px;"><strong style="color:var(--accent-amber);">【${esc(k)}】</strong> ${esc(txt)}</div>`;
     }).join('');
-    stBox.innerHTML = `<div class="strategy-banner"><div style="font-weight:800;color:#fcd34d;margin-bottom:4px;">🎯 策略组合与风险提示</div>${lines}</div>`;
+    stBox.innerHTML = `<div class="strategy-banner"><div style="font-weight:800;color:#fcd34d;margin-bottom:4px;">策略组合与风险提示</div>${lines}</div>`;
   }
 }
 
@@ -540,21 +600,32 @@ function renderSidebar() {
   nav.innerHTML = list.map(m => {
     const u = m.quant?.upset_score || 0;
     const tags = [];
-    if (u >= 55) tags.push(`<span class="mini-tag tag-red">🔴冷${u}</span>`);
-    else if (u >= 30) tags.push(`<span class="mini-tag tag-amber">🟡冷${u}</span>`);
+    if (u >= 55) tags.push(`<span class="mini-tag tag-red">冷${u}</span>`);
+    else if (u >= 30) tags.push(`<span class="mini-tag tag-amber">冷${u}</span>`);
     if (m.quant?.best_value_bet) tags.push(`<span class="mini-tag tag-green">EV+${(m.quant.best_value_bet.ev*100).toFixed(0)}%</span>`);
     else if ((m.pin_factor?.best_ev || -99) > 0) tags.push(`<span class="mini-tag tag-green">+EV</span>`);
-    if (m.bfindex?.big_trades?.length) tags.push(`<span class="mini-tag tag-cyan">大单${m.bfindex.big_trades.length}</span>`);
+    if (m.is_hot) tags.push('<span class="mini-tag tag-amber">异动</span>');
     return `
       <a class="nav-item" href="#${m.id}" data-target="${m.id}">
         <div class="nav-item-top"><span class="nav-num">${esc(m.match_num)}</span><span>${esc(m.league)} · ${esc(m.kickoff.slice(-5))}</span></div>
         <div class="nav-teams">${esc(m.home)} vs ${esc(m.away)}</div>
-        ${tags.length ? `<div class="nav-badges">${tags.join('')}</div>` : ''}
+        ${tags.length ? `<div class="nav-badges">${tags.slice(0, 2).join('')}</div>` : ''}
       </a>`;
   }).join('');
 
+  const selected = list.find(m => '#' + m.id === location.hash) || list[0];
   nav.querySelectorAll('.nav-item').forEach(el => {
-    el.addEventListener('click', () => document.getElementById('sidebar').classList.remove('open'));
+    if (el.dataset.target === selected.id) {
+      el.classList.add('active');
+      el.setAttribute('aria-current', 'location');
+    }
+    el.addEventListener('click', event => {
+      event.preventDefault();
+      setDrawer(false);
+      document.querySelector('[data-view="live"]').click();
+      location.hash = el.dataset.target;
+      focusMatch(el.dataset.target);
+    });
   });
 }
 
@@ -564,36 +635,77 @@ function renderQuantBox(m) {
   const f = q.probs?.fundamental_1x2;
   const g = q.goals;
   const u = q.upset_score || 0;
-  const uColor = u >= 55 ? 'var(--accent-red)' : (u >= 30 ? 'var(--accent-amber)' : 'var(--accent-green)');
-  const uText = q.upset_score == null ? "未评估" : u >= 55 ? `🔴 高危冷门 ${u}分` : (u >= 30 ? `🟡 中危防冷 ${u}分` : `🟢 低危正路 ${u}分`);
+  const uColor = q.upset_score == null ? 'var(--text-muted)' : u >= 55 ? 'var(--accent-red)' : (u >= 30 ? 'var(--accent-amber)' : 'var(--accent-green)');
+  const uText = q.upset_score == null ? "未评估" : u >= 55 ? `高危冷门 ${u}分` : (u >= 30 ? `中危防冷 ${u}分` : `低风险 ${u}分`);
   const vb = q.best_value_bet;
   const micro = (q.micro_highlights || []).join(' · ');
 
   return `
     <div class="quant-strip">
       <div class="q-box">
-        <div class="q-box-title">📐 融合1X2概率 [${esc(q.mode)}]</div>
+        <div class="q-box-title">融合1X2概率 [${esc(q.mode)}]</div>
         <div class="q-box-main">${b ? `主${fmtPct(b.home)} / 平${fmtPct(b.draw)} / 客${fmtPct(b.away)}` : '暂无'}</div>
-        <div class="q-box-sub">${f ? `底模: ${fmtPct(f.home)} / ${fmtPct(f.draw)} / ${fmtPct(f.away)}` : '仅欧赔基准'}</div>
+        <div class="q-box-sub">${f ? `底模: ${fmtPct(f.home)} / ${fmtPct(f.draw)} / ${fmtPct(f.away)}` : '暂无底模概率'}</div>
       </div>
       <div class="q-box">
-        <div class="q-box-title">⚽ 预期进球 & 大小/亚盘</div>
-        <div class="q-box-main">${g ? `${g.lambda_home.toFixed(2)} - ${g.lambda_away.toFixed(2)} (大2.5 ${fmtPct(g.over_under?.over_prob)})` : '暂无'}</div>
-        <div class="q-box-sub">${g?.asian_handicap ? `亚盘(${g.asian_handicap.home_handicap >= 0 ? '+' : ''}${g.asian_handicap.home_handicap}) 主赢${fmtPct(g.asian_handicap.home_win_prob)} / 客赢${fmtPct(g.asian_handicap.away_win_prob)}` : (m.asian || '无亚盘')}</div>
+        <div class="q-box-title">预期进球 & 大小/亚盘</div>
+        <div class="q-box-main">${g ? `${fixed(g.lambda_home)} - ${fixed(g.lambda_away)} (大${esc(g.over_under?.total_line ?? 2.5)} ${fmtPct(g.over_under?.over_prob)})` : '暂无'}</div>
+        <div class="q-box-sub">${g?.asian_handicap ? `亚盘(${g.asian_handicap.home_handicap >= 0 ? '+' : ''}${esc(g.asian_handicap.home_handicap)}) 主赢${fmtPct(g.asian_handicap.home_win_prob)} / 客赢${fmtPct(g.asian_handicap.away_win_prob)}` : esc(m.asian || '无亚盘')}</div>
       </div>
       <div class="q-box">
-        <div class="q-box-title">🚨 冷门模型 & 微观因子</div>
+        <div class="q-box-title">冷门模型 & 微观因子</div>
         <div class="q-box-main" style="color:${uColor};">${uText}</div>
-        <div class="q-box-sub">${vb ? `💎 ${esc(vb.market)} ${esc(vb.selection)} EV ${(vb.ev*100).toFixed(1)}%` : (micro || '无显著背离')}</div>
+        <div class="q-box-sub">${vb ? `${esc(vb.market)} ${esc(vb.selection)} EV ${(vb.ev*100).toFixed(1)}%` : esc(micro || '暂无微观摘要')}</div>
       </div>
     </div>`;
+}
+
+function money(v, rounded = false) {
+  if (v == null || v === '' || !Number.isFinite(Number(v))) return '—';
+  return '$' + (rounded ? Math.round(v) : Number(v)).toLocaleString();
+}
+
+function fixed(v) { return Number.isFinite(v) ? v.toFixed(2) : '—'; }
+
+function renderOdds(m, had, evs) {
+  const row = (name, values, format, cls = '') =>
+    `<tr class="${cls}"><td>${name}</td>${[0,1,2].map(i =>
+      `<td class="num">${format(values?.[i], i)}</td>`).join('')}</tr>`;
+  const formatEV = v => Number.isFinite(v)
+    ? `<span class="${v>=0?'pos':(v<=-18?'neg':'')}">${v>=0?'+':''}${v.toFixed(1)}%</span>` : '—';
+
+  // The last history point includes the current collection. Compare adjacent points only.
+  const history = m.history || [];
+  const prev = history[history.length - 2];
+  const last = history[history.length - 1];
+  const comparable = prev?.had?.length === 3 && had.length === 3 &&
+    last?.had?.length === 3 && had.every((v, i) => last.had[i] === v);
+  function delta(v, i) {
+    const before = prev.had[i];
+    if (!(v > 0 && before > 0)) return '—';
+    const change = Math.round((v - before) * 100);
+    return change ? (change > 0 ? '↑ ' : '↓ ') + fixed(Math.abs(change) / 100) : '持平';
+  }
+  return `<table class="term-table odds" aria-label="主平客赔率及指标">
+    <tr><th>来源 / 指标</th><th class="num">主胜</th><th class="num">平局</th><th class="num">客胜</th></tr>
+    ${row('竞彩胜平负', had, fmtOdds, 'current')}
+    ${comparable ? row('较上次 ' + esc(prev.t), had, delta) : ''}
+    ${row('平博', m.euro_pin, fmtOdds)}
+    ${row('平均欧赔', m.euro, fmtOdds)}
+    ${row('竞彩 EV（对平博）', evs, formatEV)}
+    ${row('凯利方差', m.kelly_var, fixed)}
+    ${m.hhad?.length === 3 ? row('竞彩让球（主 ' + esc(m.goal_line || '盘口未知') + '）', m.hhad, fmtOdds) : ''}
+    </table>
+    <p class="note">亚指与倾向　${esc(m.asian || m.ns_asian || '—')} ${m.asian_lean?.label ? `<strong>[${esc(m.asian_lean.label)}]</strong> ${esc(m.asian_lean.detail)}` : ''}</p>
+    <p class="note">十进制赔率 · — 表示缺少可用数据${comparable ? ' · 箭头为竞彩赔率变化，非胜率变化' : ''}</p>`;
 }
 
 function renderMatches() {
   const list = getFilteredMatches();
   const container = document.getElementById('matches-container');
+  queueMicrotask(watchTables);
   if (!list.length) {
-    container.innerHTML = `<div style="padding:40px;text-align:center;color:var(--text-muted);background:var(--bg-card);border-radius:10px;">当前筛选条件下暂无赛事</div>`;
+    container.innerHTML = `<div style="padding:40px;text-align:center;color:var(--text-muted);background:var(--bg-card);border-radius:10px;">${DATA.matches?.length ? '没有符合筛选条件的比赛' : '本期暂无比赛'}</div>`;
     return;
   }
 
@@ -602,14 +714,14 @@ function renderMatches() {
     const pinEv = m.pin_factor?.evs || [];
     const bfi = m.bfindex;
     const pm = m.pm;
-    const b = m.quant?.probs?.blended_1x2 || {};
 
     const parlayBtns = (had.length >= 3) ? `
       <div class="parlay-add-bar">
-        <span style="font-size:11.5px;color:var(--text-muted);">加入串关:</span>
-        ${[['主胜', had[0], b.home], ['平局', had[1], b.draw], ['客胜', had[2], b.away]].map(([lbl, od, pr]) => {
+        <span style="font-size: 12px;color:var(--text-muted);">加入串关</span>
+        ${['主胜', '平局', '客胜'].map((lbl, index) => {
+          const od = had[index];
           const picked = state.parlay.some(p => p.id === m.id && p.pick === lbl);
-          return `<button class="pick-btn ${picked ? 'picked' : ''}" onclick="toggleParlay('${m.id}','${esc(m.match_num)}','${esc(m.home)}','${lbl}',${od},${pr || 0})">${lbl} @${fmtOdds(od)}</button>`;
+          return `<button class="pick-btn ${picked ? 'picked' : ''}" aria-pressed="${picked}" data-pick="${lbl}" ${od > 0 ? '' : 'disabled'}>${lbl} @${fmtOdds(od)}</button>`;
         }).join('')}
       </div>` : '';
 
@@ -619,38 +731,33 @@ function renderMatches() {
         ${(bfi.sides || []).map(s => `
           <tr>
             <td><strong>${esc(s.key)}(${esc(s.name)})</strong></td>
-            <td class="num pos">$${(s.bid_vol||0).toLocaleString()} @${fmtOdds(s.bid_price)}</td>
-            <td class="num neg">$${(s.ask_vol||0).toLocaleString()} @${fmtOdds(s.ask_price)}</td>
-            <td class="num">$${(s.vol||0).toLocaleString()} (${esc(s.prop)})</td>
-            <td class="num cyan">${s.index ?? '-'}</td>
+            <td class="num pos">${money(s.bid_vol)} @${fmtOdds(s.bid_price)}</td>
+            <td class="num neg">${money(s.ask_vol)} @${fmtOdds(s.ask_price)}</td>
+            <td class="num">${money(s.vol)} (${esc(s.prop)})</td>
+            <td class="num cyan">${esc(s.index ?? '—')}</td>
             <td class="num ${(s.pnl||0)<0?'neg':'pos'}">${s.pnl !== null && s.pnl !== undefined ? (s.pnl>=0?'+':'')+s.pnl.toFixed(1) : '-'}</td>
           </tr>`).join('')}
       </table>
-      ${bfi.big_trades?.length ? `<div style="margin-top:10px;"><div style="font-weight:700;color:var(--accent-red);margin-bottom:4px;">🔥 BFindex 大额交易 (${bfi.big_trades.length}笔)</div>` +
-        bfi.big_trades.map(t => `<div class="big-trade-row"><span>[${esc(t.market)}] <b>${esc(t.option)}</b> <span class="${t.side==='买'?'cyan':(t.side==='卖'?'neg':'')}">${esc(t.side)}</span></span><span style="font-family:monospace;"><b>$${(t.amount||0).toLocaleString()}</b> @${fmtOdds(t.price)} (${esc(t.pct_str)} · ${esc(t.record_time)})</span></div>`).join('') + `</div>` : ''}
+      ${bfi.big_trades?.length ? `<div style="margin-top:10px;"><div style="font-weight:700;color:var(--accent-red);margin-bottom:4px;">BFindex 大额交易 (${bfi.big_trades.length}笔)</div>` +
+        bfi.big_trades.map(t => `<div class="big-trade-row"><span>[${esc(t.market)}] <b>${esc(t.option)}</b> <span class="${t.side==='买'?'cyan':(t.side==='卖'?'neg':'')}">${esc(t.side)}</span></span><span style="font-family:monospace;"><b>${money(t.amount)}</b> @${fmtOdds(t.price)} (${esc(t.pct_str)} · ${esc(t.record_time)})</span></div>`).join('') + `</div>` : ''}
     ` : `<div style="color:var(--text-muted);padding:8px;">暂无 BFindex 数据</div>`;
 
     const pmTable = pm ? `
-      <div style="margin-bottom:6px;color:var(--accent-cyan);font-weight:700;">总成交量 $${Math.round(pm.total_vol).toLocaleString()}</div>
+      <div style="margin-bottom:6px;color:var(--accent-cyan);font-weight:700;">总成交量 ${money(pm.total_vol, true)}</div>
       <table class="term-table">
         <tr><th>方向</th><th class="num">隐含概率</th><th class="num">成交量</th><th class="num">订单簿 OBI</th></tr>
         ${pm['1x2'].map(r => `
           <tr>
             <td><strong>${esc(r.name)}</strong></td>
-            <td class="num cyan">${r.prob ?? '-'}%</td>
-            <td class="num">$${Math.round(r.vol||0).toLocaleString()}</td>
+            <td class="num cyan">${r.prob == null ? '—' : esc(r.prob) + '%'}</td>
+            <td class="num">${money(r.vol, true)}</td>
             <td class="num ${(r.obi||0)<=-0.25?'neg':((r.obi||0)>=0.25?'pos':'')}">${r.obi !== null && r.obi !== undefined ? (r.obi>=0?'+':'')+Number(r.obi).toFixed(2) : '-'}</td>
           </tr>`).join('')}
       </table>` : `<div style="color:var(--text-muted);padding:8px;">暂无 Polymarket 数据</div>`;
 
-    const oddsTable = `
-      <table class="term-table">
-        <tr><td style="width:110px;color:var(--text-muted);">竞彩胜平负</td><td>${had.length>=3 ? `胜 <b>${fmtOdds(had[0])}</b> | 平 <b>${fmtOdds(had[1])}</b> | 负 <b>${fmtOdds(had[2])}</b>` : '-'}</td></tr>
-        <tr><td style="color:var(--text-muted);">平博/平均欧赔</td><td>${m.euro_pin ? `平博 ${m.euro_pin.map(fmtOdds).join(' / ')}` : ''} ${m.euro ? `（均欧 ${m.euro.map(fmtOdds).join(' / ')}）` : ''}</td></tr>
-        <tr><td style="color:var(--text-muted);">竞彩 EV (vs平博)</td><td>${pinEv.length>=3 ? pinEv.map((e,i)=>`${['主','平','客'][i]} <span class="${e>=0?'pos':(e<=-18?'neg':'')}">${e>=0?'+':''}${e.toFixed(1)}%</span>`).join(' | ') : '-'}</td></tr>
-        <tr><td style="color:var(--text-muted);">亚指与倾向</td><td>${esc(m.asian || m.ns_asian || '-')} ${m.asian_lean?.label ? `<span style="color:var(--accent-amber);font-weight:700;">[${esc(m.asian_lean.label)}]</span> ${esc(m.asian_lean.detail)}` : ''}</td></tr>
-        <tr><td style="color:var(--text-muted);">凯利方差</td><td>${m.kelly_var ? m.kelly_var.map((v,i)=>`${['胜','平','负'][i]} <b>${Number(v).toFixed(2)}</b>`).join(' | ') : '-'}</td></tr>
-      </table>`;
+    const oddsTable = renderOdds(m, had, pinEv);
+    const [lead, ...body] = (m.ai_text || '').trim().split('\n');
+    const risk = [...(m.anomalies || []), ...(m.quant?.upset_reasons || [])].filter(x => typeof x === 'string');
 
     return `
       <article class="match-card ${m.is_hot ? 'hot' : ''}" id="${m.id}">
@@ -658,7 +765,7 @@ function renderMatches() {
           <div class="match-title-row">
             <span class="num-badge">${esc(m.match_num)}</span>
             <span class="league-badge">${esc(m.league)}</span>
-            <div class="teams-title">
+            <div class="teams-title" role="heading" aria-level="2" tabindex="-1">
               ${m.home_logo ? `<img class="team-logo" src="${esc(m.home_logo)}" alt="" />` : ''}
               <span>${esc(m.home)}</span>
               <span style="color:var(--text-muted);font-size:13px;font-weight:400;">vs</span>
@@ -667,34 +774,63 @@ function renderMatches() {
             </div>
           </div>
           <div class="kickoff-info">
-            <span>${esc(m.kickoff)}</span>
+            <span>${esc(m.kickoff || "开赛时间未知")}</span>
             <span class="mini-tag ${m.phase==='临场'?'tag-green':'tag-amber'}">${esc(m.phase)}</span>
           </div>
         </div>
         <div class="card-body">
           ${renderQuantBox(m)}
-          ${m.ai_text ? `<div class="ai-panel"><div class="ai-panel-title">🤖 AI 智能体深度研判</div>${esc(m.ai_text)}</div>` : ''}
+          ${risk.length ? `<div class="risk">风险提示 · ${esc(risk.join(' · '))}</div>` : ''}
+          <div class="analysis"><strong>AI 研判</strong>　${esc(lead || '暂无分析')}
+            ${body.length ? `<details><summary>查看完整分析</summary><p>${esc(body.join('\n'))}</p></details>` : ''}
+          </div>
           <div class="card-tabs" data-card="${m.id}">
-            <button class="c-tab active" data-pane="odds">📋 欧亚竞彩</button>
-            <button class="c-tab" data-pane="bf">🏦 BFindex必发${bfi?.big_trades?.length ? ` (大单${bfi.big_trades.length})` : ''}</button>
-            <button class="c-tab" data-pane="pm">💎 Polymarket</button>
+            <button class="c-tab active" data-pane="odds">欧亚竞彩</button>
+            <button class="c-tab" data-pane="bf">BFindex 必发</button>
+            <button class="c-tab" data-pane="pm">Polymarket</button>
           </div>
           <div class="tab-pane active" data-card="${m.id}" data-pane="odds">${oddsTable}</div>
-          <div class="tab-pane" data-card="${m.id}" data-pane="bf">${bfTable}</div>
-          <div class="tab-pane" data-card="${m.id}" data-pane="pm">${pmTable}</div>
+          <div class="tab-pane" data-card="${m.id}" data-pane="bf"><p class="note">撮合成交量不代表净买入 · 报价时间未提供</p><div class="scroll" tabindex="0" role="region" aria-label="必发明细">${bfTable}</div></div>
+          <div class="tab-pane" data-card="${m.id}" data-pane="pm"><p class="note">市场隐含概率不代表参与人数占比 · 报价时间未提供</p><div class="scroll" tabindex="0" role="region" aria-label="Polymarket明细">${pmTable}</div></div>
           ${parlayBtns}
         </div>
       </article>`;
   }).join('');
 
-  // Bind card sub-tabs
-  container.querySelectorAll('.c-tab').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const cardId = btn.parentElement.dataset.card;
-      const pane = btn.dataset.pane;
-      btn.parentElement.querySelectorAll('.c-tab').forEach(b => b.classList.toggle('active', b === btn));
-      container.querySelectorAll(`.tab-pane[data-card="${cardId}"]`).forEach(p => p.classList.toggle('active', p.dataset.pane === pane));
+  container.querySelectorAll('.match-card').forEach((card, index) => {
+    const m = list[index];
+    const tabs = card.querySelectorAll('.c-tab');
+    const panes = card.querySelectorAll('.tab-pane');
+    function select(key) {
+      tabs.forEach(btn => mark(btn, btn.dataset.pane === key));
+      panes.forEach(p => p.classList.toggle('active', p.dataset.pane === key));
+    }
+    tabs.forEach(btn => btn.addEventListener('click', () => {
+      state.panes.set(card.id, btn.dataset.pane);
+      select(btn.dataset.pane);
+    }));
+    select(state.panes.get(card.id) || 'odds');
+    card.querySelectorAll('.pick-btn').forEach((btn, i) => {
+      btn.addEventListener('click', () => {
+        const probs = m.quant?.probs?.blended_1x2;
+        toggleParlay(m.id, m.match_num, m.home, btn.dataset.pick, m.had[i],
+          probs?.[['home','draw','away'][i]] || 0);
+      });
     });
+  });
+}
+
+function mark(btn, active) {
+  btn.classList.toggle('active', active);
+  btn.setAttribute('aria-pressed', String(active));
+}
+
+function syncPicks() {
+  document.querySelectorAll('.pick-btn').forEach(btn => {
+    const id = btn.closest('article').id;
+    const picked = state.parlay.some(p => p.id === id && p.pick === btn.dataset.pick);
+    btn.classList.toggle('picked', picked);
+    btn.setAttribute('aria-pressed', String(picked));
   });
 }
 
@@ -708,7 +844,7 @@ function toggleParlay(id, matchNum, home, pick, odds, prob) {
     state.parlay.push({ id, matchNum, home, pick, odds, prob });
   }
   renderParlay();
-  renderMatches();
+  syncPicks();
 }
 
 function renderParlay() {
@@ -716,7 +852,7 @@ function renderParlay() {
   const legsEl = document.getElementById('parlay-legs');
   const statsEl = document.getElementById('parlay-stats');
   if (!state.parlay.length) {
-    legsEl.innerHTML = `<div style="color:#64748b;font-size:11px;">在右侧赛事点击主/平/客赔率加入串关</div>`;
+    legsEl.innerHTML = `<div style="color:var(--text-muted);font-size: 12px;">点击比赛下方主胜、平局或客胜加入串关</div>`;
     statsEl.innerHTML = '';
     return;
   }
@@ -745,17 +881,20 @@ function renderReview() {
     <div class="kpi-card"><div class="kpi-label">同场模型 / 欧赔 LogLoss</div><div class="kpi-val">${ev.paired?.euro?.n ? [ev.paired.euro.model_log_loss, ev.paired.euro.market_log_loss].join(' / ') + ' (n=' + ev.paired.euro.n + ')' : '-'}</div></div>
   `;
   const rows = rv.rows || [];
-  document.getElementById('review-table').innerHTML = `
-    <tr><th>日期</th><th>联赛</th><th>对阵</th><th>竞彩赔率</th><th>比分</th><th>赛果</th><th>冷热</th></tr>
+  const clv = ev.clv_n && Number.isFinite(ev.avg_clv) ? (ev.avg_clv * 100).toFixed(2) + '%' : '缺少可比收盘价';
+  document.getElementById('review-note').textContent =
+    `正路 ${rv.fav_hits ?? 0} / 冷门 ${rv.upset_hits ?? 0} · 有效样本 ${valid || 0} · 明细展示 ${rows.length} 场 ｜ 平均收盘线价值（CLV）${clv}（n=${ev.clv_n || 0}） · 入场赔率 × 同方向收盘去水概率 − 1`;
+  document.getElementById('review-table').innerHTML = !rows.length ? '<caption>暂无已结算比赛</caption>' : `
+    <tr><th>对阵</th><th>比分</th><th>赛果</th><th>赛前主选</th><th>冷热</th><th>竞彩赔率（主 / 平 / 客）</th><th>日期</th><th>联赛</th><th>赛前记录时间</th></tr>
     ${rows.map(r => `
       <tr>
-        <td style="font-family:monospace;color:var(--text-muted);">${esc(r.biz_date)}</td>
-        <td>${esc(r.league)}</td>
         <td><b>${esc(r.home)}</b> vs <b>${esc(r.away)}</b></td>
-        <td style="font-family:monospace;">${esc(r.had_h)}/${esc(r.had_d)}/${esc(r.had_a)}</td>
-        <td style="font-family:monospace;font-weight:700;">${esc(r.score)}</td>
-        <td>${esc(r.result)}</td>
-        <td>${!r.upset_hit ? '未判定' : r.upset_hit === '1' ? '<span class="mini-tag tag-red">冷门</span>' : '<span class="mini-tag tag-green">正路</span>'}</td>
+        <td class="num">${esc(r.score || '—')}</td>
+        <td>${esc(r.result || '—')}</td>
+        <td>${esc(r.primary_1x2 || '—')}</td>
+        <td>${r.upset_hit === '1' ? '<span class="mini-tag tag-red">冷门</span>' : r.favorite_hit === '1' ? '<span class="mini-tag tag-green">正路</span>' : '未判定'}</td>
+        <td class="num">${[r.had_h,r.had_d,r.had_a].map(v => esc(v || '—')).join(' / ')}</td>
+        <td>${esc(r.biz_date)}</td><td>${esc(r.league)}</td><td>${esc(r.predicted_at || '—')}</td>
       </tr>`).join('')}
   `;
 }
@@ -765,30 +904,75 @@ document.getElementById('search-input').addEventListener('input', e => { state.q
 document.querySelectorAll('.pill-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     state.filter = btn.dataset.filter;
-    document.querySelectorAll('.pill-btn').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.pill-btn').forEach(b => mark(b, b === btn));
     renderSidebar(); renderMatches();
   });
 });
 document.querySelectorAll('.view-tab').forEach(tab => {
   tab.addEventListener('click', () => {
     const v = tab.dataset.view;
-    document.querySelectorAll('.view-tab').forEach(t => t.classList.toggle('active', t === tab));
+    document.querySelectorAll('.view-tab').forEach(t => mark(t, t === tab));
     document.getElementById('view-live').style.display = v === 'live' ? '' : 'none';
     document.getElementById('view-review').style.display = v === 'review' ? '' : 'none';
   });
 });
-document.getElementById('parlay-clear').addEventListener('click', () => { state.parlay = []; renderParlay(); renderMatches(); });
-document.getElementById('mobile-menu-btn').addEventListener('click', () => { document.getElementById('sidebar').classList.toggle('open'); });
+document.getElementById('parlay-clear').addEventListener('click', () => { state.parlay = []; renderParlay(); syncPicks(); });
+const drawer = document.getElementById('sidebar');
+const menu = document.getElementById('mobile-menu-btn');
+const narrow = matchMedia('(max-width: 920px)');
+function setDrawer(open) {
+  drawer.classList.toggle('open', open);
+  menu.setAttribute('aria-expanded', String(open));
+  document.querySelector('main').inert = open;
+  if (open) document.getElementById('drawer-close').focus();
+  else if (narrow.matches) menu.focus({preventScroll:true});
+}
+menu.addEventListener('click', () => setDrawer(true));
+document.querySelector('.scrim').addEventListener('click', () => setDrawer(false));
+document.getElementById('drawer-close').addEventListener('click', () => setDrawer(false));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && drawer.classList.contains('open')) setDrawer(false);
+});
+narrow.addEventListener('change', () => setDrawer(false));
+
+function focusMatch(id) {
+  const card = document.getElementById(id);
+  if (!card?.matches('.match-card')) return;
+  document.querySelectorAll('.nav-item').forEach(link => {
+    link.classList.toggle('active', link.dataset.target === id);
+    if (link.dataset.target === id) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  });
+  card.querySelector('.teams-title').focus({preventScroll:true});
+  card.scrollIntoView({block:'start'});
+}
+function updateHints() {
+  document.querySelectorAll('.scroll').forEach(region => {
+    if (!region.clientWidth) return;
+    let hint = region.previousElementSibling;
+    if (!hint?.classList.contains('scroll-hint')) {
+      hint = document.createElement('p');
+      hint.className = 'note scroll-hint';
+      hint.textContent = '左右滑动查看更多';
+      region.before(hint);
+    }
+    hint.hidden = region.scrollWidth <= region.clientWidth;
+  });
+}
+const sizes = new ResizeObserver(updateHints);
+function watchTables() {
+  sizes.disconnect();
+  document.querySelectorAll('.scroll').forEach(region => sizes.observe(region));
+}
 
 // Init
 renderMetaAndKPI();
 renderSidebar();
 renderMatches();
 renderReview();
-if (window.location.hash) {
-  const targetEl = document.querySelector(window.location.hash);
-  if (targetEl) setTimeout(() => targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
-}
+document.querySelectorAll('.pill-btn,.view-tab').forEach(btn => mark(btn, btn.classList.contains('active')));
+window.addEventListener('hashchange', () => focusMatch(location.hash.slice(1)));
+if (location.hash) focusMatch(location.hash.slice(1));
 </script>
 </body>
 </html>
