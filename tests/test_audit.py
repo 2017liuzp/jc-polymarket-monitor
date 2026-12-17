@@ -150,8 +150,11 @@ class TestAudit(unittest.TestCase):
             obj(web_dashboard, "DEFAULT_OUT_PATH", self.path / "index.html")
             obj(web_dashboard, "PROJECT_DIR", self.path)
             obj(monitor, "PROXY_500_URL", "")
-            obj(monitor, "GEMINI_API_KEY", "fake")
-            obj(review, "GEMINI_API_KEY", "")
+            from ai_channels import Channels
+            stack.enter_context(patch.dict("os.environ", {"DEEPSEEK_API_KEY":"fake","DEEPSEEK_USE_RELAY":"false"}))
+            stack.enter_context(patch.object(Channels, "injuries", return_value="未联网"))
+            stack.enter_context(patch.object(Channels, "ask", return_value=(answer,"fake","")))
+            stack.enter_context(patch.object(review, "Channels", return_value=type("Empty", (), {"order": [], "status":lambda self:""})()))
             obj(monitor, "_embed_email_logos_as_cid", lambda html: (html, []))
             obj(monitor, "run_prematch_quant", lambda jc, pm: run_prematch_quant(jc, pm, enable_network=False))
             stack.enter_context(patch("requests.sessions.Session.request", side_effect=AssertionError("network")))
@@ -163,8 +166,6 @@ class TestAudit(unittest.TestCase):
                 "load_latest_bfindex_big_trades": ([], ""), "fetch_sporttery_support_rates": ({}, ""),
                 "fetch_500_jqs": {}, "fetch_500_bf": {}, "fetch_nowscore_odds_summary": [],
                 "fetch_espn_scoreboard_events": [], "match_all_pm_events": pm, "upsert_strategies_to_sheet": None,
-                "discover_best_gemini_models": ["fake"], "fetch_gemini_injury_intel": 0,
-                "_call_gemini_json": (answer, "fake", "")
             }.items():
                 stack.enter_context(patch.object(monitor, name, return_value=value))
             monitor.main()

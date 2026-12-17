@@ -738,7 +738,7 @@ def _pick_best_value_bet(
 
 
 def format_brief_for_ai(result: dict[str, Any]) -> str:
-    """Format a compact Chinese quantitative summary for injection into Gemini AI prompts / emails."""
+    """Format a compact Chinese quantitative summary for injection into AI prompts / emails."""
     m = result["match"]
     probs = result["probs"]
     lines = [f"[量化底模:{result['model_mode']}] {m['league']} {m['home']} vs {m['away']}"]

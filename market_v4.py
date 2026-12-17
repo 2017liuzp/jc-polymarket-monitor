@@ -57,7 +57,7 @@ def heat(jc):
 
 def exposure(jc):
     """Signed model P/L divided by turnover. Never an input to scoring."""
-    for src in ("bf500", "bf_arb", "bfindex"):
+    for src in ("bfindex", "bf500", "bf_arb"):
         feed = jc.get(src) or (jc.get("arb") if src == "bf_arb" else None) or {}
         total = number(feed.get("total_vol"))
         rows = ordered(feed.get("sides"), positional=src == "bf_arb")
