@@ -2499,12 +2499,13 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         models: list[str],
         deadline: float,
         sys_inst: str | None = None,
+        review_check=None,
     ) -> tuple[dict | None, str, str]:
         def valid(data):
             if not isinstance(data, dict):
                 return False
             if sys_inst:
-                return isinstance(data.get("revised_verdicts"), dict) and isinstance(data.get("revised_strategies"), dict)
+                return review_check(data)
             if prompt_txt.startswith(base_rules):
                 return any(k != "_strategies" for k in _normalize_ai_match_keys(data))
             return any(isinstance(data.get(k), dict) for k in ("_strategies", "稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0", "风险避坑"))
@@ -2568,19 +2569,37 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             "4. 【中盘、伤停与领头庄审计】1.60~2.10中盘热门过热、核心伤停/轮换、尖庄领动/散户庄偏热、或上盘低位换手(防小胜难穿盘)是否遗漏？\n"
             "5. 【策略组合审计】若 draft_strategies 存在，检查稳胆/二串是否混入证据C/D级、冷门分>=30或被你改判降星的场次，若有则修正。\n"
             "严格返回纯 JSON 对象（不要 markdown 代码块）：\n"
-            "{\n"
-            '  "revised_verdicts": {},\n'
-            "  \"revised_strategies\": {} // 仅当策略组合需要修改时填入完整新 _strategies，无需修改则留空对象 {}\n"
-            "}\n"
-            + "revised_verdicts仅填改判场次。" + audit.SCHEMA
+            '{"revised_verdicts": {}, "revised_strategies": {}}\n'
+            "两个字段都必须是对象。只在 revised_verdicts 内以原始 key 填写改判，保留【评级与倾向】。"
+            "策略无修改时 revised_strategies 为空对象。以下格式仅适用于 revised_verdicts 的每个值。"
+            + audit.SCHEMA
             + json.dumps({"matches": audit_items, "draft_strategies": draft_map.get("_strategies")}, ensure_ascii=False)
         )
+        def review_check(data):
+            verdicts = data.get("revised_verdicts")
+            if not isinstance(verdicts, dict):
+                return False
+            if not draft_map.get("_strategies") and set(data) == {"revised_verdicts"}:
+                data.setdefault("revised_strategies", {})
+            strategies = data.get("revised_strategies")
+            if not isinstance(strategies, dict) or set(data) != {"revised_verdicts", "revised_strategies"}:
+                return False
+            if strategies and not any(k in strategies for k in ("稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0", "风险避坑")):
+                return False
+            normalized = _normalize_ai_match_keys(verdicts)
+            if len(normalized) != len(verdicts) or any(
+                    k not in target_keys or "【评级与倾向】" not in audit.unpack(v)[0]
+                    for k, v in normalized.items()):
+                return False
+            data["revised_verdicts"] = normalized
+            return True
+
         try:
-            res_c, reviewer, err_c = _run_llm(critic_prompt, client.review_order(cand_models), critic_deadline, sys_inst=critic_sys)
+            res_c, reviewer, err_c = _run_llm(critic_prompt, client.review_order(cand_models), critic_deadline, sys_inst=critic_sys, review_check=review_check)
             if not isinstance(res_c, dict):
                 if err_c:
                     print(f"[红队审校跳过] {err_c}")
-                return draft_map, ""
+                return draft_map, " · 复核失败，保留初判"
             out_map = dict(draft_map)
             rev_v = res_c.get("revised_verdicts")
             revised_cnt = 0
@@ -2798,7 +2817,10 @@ def main():
     odds_events, new_odds_cache, odds_note = fetch_odds_api_smart(jc_matches, prev_odds_cache) if jc_matches else ([], prev_odds_cache, "")
     pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
     if jc_matches:
-        odds_note += " · " + backup_odds.supplement(jc_matches, lambda j: match_odds_api_event(j, odds_events), _get_en_pair, _norm_en_text)
+        backup_history = {k:v for k,v in (prev_odds_cache.get("backup") or {}).items()
+                          if isinstance(v, dict) and time.time() - v.get("attempt", 0) < 28800}
+        new_odds_cache["backup"] = backup_history
+        odds_note += " · " + backup_odds.supplement(jc_matches, lambda j: match_odds_api_event(j, odds_events), _get_en_pair, _norm_en_text, backup_history)
     arb_rows, arb_note = fetch_arbworld_moneyway() if jc_matches else ([], "未拉取")
     bfindex_map, bfindex_note = load_latest_bfindex_data(biz_date) if jc_matches else ({}, "")
     bf_big_trades, bf_big_note = load_latest_bfindex_big_trades() if jc_matches else ([], "")
