@@ -77,7 +77,7 @@ class Collector(unittest.TestCase):
         with sync_playwright() as pw:
             browser=pw.chromium.launch(chromium_sandbox=True)
             page=browser.new_page()
-            page.route('**/*',lambda route:route.fulfill(content_type='text/html',body="""
+            page.route('**/*',lambda route:route.fulfill(content_type='text/html; charset=utf-8',body="""
             <button onclick="this.remove()">PC 精细版</button><button onclick="m='足球'">足球</button>
             <button>大额交易</button><button>未开赛</button>
             <button onclick="m='亚盘'">亚盘</button><button onclick="m='大小'">大小球</button>
