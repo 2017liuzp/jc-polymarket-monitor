@@ -1413,9 +1413,9 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v4.4", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v4.5", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
-            "euro_source": "Pinnacle" if jc.get("euro_pin") else ("consensus" if jc.get("euro") else ""),
+            "euro_source": "Pinnacle" if jc.get("euro_pin") else ("API-Football median" if jc.get("backup_euro") else "consensus" if jc.get("euro") else ""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
             "biz_date": old.get("biz_date") or biz_date, "match_num": jc["match_num"], "league": jc["league"],
             "home": jc["home"], "away": jc["away"], "kickoff": jc["kickoff_str"],
@@ -2405,7 +2405,7 @@ def _build_match_brief(it: dict) -> dict:
         "jc_official_hhad_dist_pnl": jc.get("jc_official_hhad"),
         "jc_jqs_top5_probs": jc.get("jc_jqs_probs") or None,
         "jc_bf_top5_probs": jc.get("jc_bf_probs") or None,
-        "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"], "euro_soft": jc.get("euro_soft"), "ah_water_split": jc.get("ah_water_split"), "kelly_variance": jc["kelly_var"],
+        "euro_avg": jc["euro"], "euro_avg_source": "API-Football中位数" if jc.get("backup_euro") else "主源" if jc["euro"] else "", "euro_pinnacle": jc["euro_pin"], "euro_soft": jc.get("euro_soft"), "ah_water_split": jc.get("ah_water_split"), "kelly_variance": jc["kelly_var"],
         "odds_trajectory": (jc.get("odds_trajectory") or None) if len(jc.get("odds_trajectory") or []) >= 2 else None,
         "pinnacle_price_discovery": jc.get("pin_factor") or None,
         "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": None if bfindex_brief or bf500_brief else bf_arb_brief, "betfair_500_volume": None if bfindex_brief else bf500_brief,
@@ -2420,11 +2420,27 @@ def _build_match_brief(it: dict) -> dict:
     }
 
 
+def review_reason(before, after):
+    old_text, old = audit.unpack(before)
+    new_text, new = audit.unpack(after)
+    for key in ("primary_1x2", "secondary_1x2", "hhad_pick", "asian_side"):
+        if key in old and key in new and old[key] != new[key]:
+            return "方向变化"
+    for key in ("confidence", "risk_level", "risk_class"):
+        if key in old and key in new and old[key] != new[key]:
+            return "评级或风险变化"
+    if old != new:
+        return "盘口或字段变化"
+    if old_text != new_text:
+        return "仅文字变化" if old.get("primary_1x2") else "文本待核"
+    return ""
+
+
 def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = None) -> tuple[dict, str]:
     client = Channels()
     models = client.order
     if not models or not items:
-        return {}, "V4.4 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V4.5 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2437,7 +2453,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V4.4 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V4.5 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -2574,7 +2590,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             "两个字段都必须是对象。只在 revised_verdicts 内以原始 key 填写改判，保留【评级与倾向】。"
             "策略无修改时 revised_strategies 为空对象。以下格式仅适用于 revised_verdicts 的每个值。"
             + audit.SCHEMA
-            + "不复述输入。每场text最多180字，每个策略说明最多60字。未改判不输出该场。"
+            + "不复述输入。字符串内换行必须转义。每场text最多120字，每个策略说明最多60字。未改判不输出该场。"
         )
         def review_check(data):
             verdicts = data.get("revised_verdicts")
@@ -2599,7 +2615,12 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
 
         try:
             # Bound output per batch. Only review combinations with all revised games available.
-            size = 4 if client.tokens >= 4000 else 2
+            size = 2 if client.tokens < 4000 else 3
+            budget = client.remaining - int(bool(draft_map.get("_strategies")))
+            if len(audit_items) > 5 and budget >= (len(audit_items)+1)//2 + 1:
+                size = 2
+            elif client.tokens >= 4000 and len(audit_items) > 3 * budget:
+                size = 4
             groups = [audit_items[i:i+size] for i in range(0,len(audit_items),size)]
             separate = len(groups)>1 and bool(draft_map.get("_strategies"))
             if separate:
@@ -2618,7 +2639,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                     ensure_ascii=False,separators=(",",":"))
                 part, reviewer, err_c = _run_llm(prompt, client.review_order(cand_models),
                     critic_deadline, sys_inst=critic_sys, review_check=review_check)
-                if not isinstance(part,dict):
+                if not isinstance(part,dict) or not review_check(part):
                     print(f"[红队审校跳过] {err_c}")
                     return draft_map, " · 复核失败，保留初判"
                 reviewers.append(reviewer.split("/")[0])
@@ -2627,18 +2648,23 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             reviewer = "+".join(dict.fromkeys(reviewers))
             out_map = dict(draft_map)
             rev_v = res_c.get("revised_verdicts")
-            revised_cnt = 0
+            changes = {}
             if isinstance(rev_v, dict):
                 for rk, rv in rev_v.items():
                     if rk in target_keys and "【评级与倾向】" in audit.unpack(rv)[0]:
                         out_map[rk] = rv
-                        revised_cnt += 1
+                        reason = review_reason(draft_map.get(rk), rv)
+                        if reason:
+                            changes[reason] = changes.get(reason, 0) + 1
             rev_s = res_c.get("revised_strategies")
             if isinstance(rev_s, dict) and rev_s:
                 if any(k in rev_s for k in ("稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0", "风险避坑")):
                     out_map["_strategies"] = rev_s
-            tag = f" + 红队风控改判{revised_cnt}场" if revised_cnt > 0 else " + 红队风控复核通过"
-            print(f"[红队审校完成] 审校 {len(target_keys)} 场，改判 {revised_cnt} 场")
+            details = "，".join(f"{k}{n}场" for k,n in changes.items())
+            tag = " + 红队风控复核通过" + ("，" + details if details else "")
+            if rev_s and rev_s != draft_map.get("_strategies"):
+                tag += "，策略调整"
+            print(f"[红队审校完成] 审校 {len(target_keys)} 场{tag}")
             return out_map, " · " + reviewer.split("/")[0] + tag
         except Exception as e:
             print(f"[红队审校异常] {type(e).__name__}: {e}")
@@ -2852,6 +2878,14 @@ def main():
     if bf_big_note:
         bfindex_note = f"{bfindex_note} + {bf_big_note}" if bfindex_note else bf_big_note
     if bfindex_note:
+        stamp = os.getenv("BF45_CAPTURED","")
+        if stamp.isdigit():
+            when = datetime.fromtimestamp(int(stamp),timezone(timedelta(hours=8))).strftime("%m-%d %H:%M")
+            bfindex_note += f" · 本次重新采集 {when}（北京时间）"
+        elif os.getenv("BF45_TRIGGER")=="workflow_dispatch":
+            bfindex_note += " · 使用仓库上次导出"
+        elif os.getenv("BF45_TRIGGER")=="push":
+            bfindex_note += " · 使用本次上传数据"
         print(f"[BFindex] {bfindex_note}")
     jc_rate_map, jc_rate_note = fetch_sporttery_support_rates() if jc_matches else ({}, "未拉取")
     # 优先使用体彩官方总进球/比分赔率，仅当官方缺失时才兜底抓取 500 网子页面，减少请求耗时
@@ -2908,6 +2942,8 @@ def main():
         jc["home_logo"], jc["away_logo"], jc["espn_event_id"] = espn_ev["home_logo"], espn_ev["away_logo"], espn_ev["event_id"]
         jc["league_logo"] = get_league_logo_url(jc.get("league", ""))
         jc["euro"], jc["euro_pin"], jc["kelly_var"] = ev_o.get("euro"), ev_o.get("euro_pin"), ev_o.get("kelly_var")
+        if not market.triple(jc["euro"]) and market.triple(jc.get("backup_euro")):
+            jc["euro"] = jc["backup_euro"]
         if not market.triple(jc.get("euro_pin")):
             jc["euro_pin"] = jc.get("backup_pin")
         jc["pin_feed"] = "API-Football" if jc.get("backup_pin") else "The Odds API" if jc["euro_pin"] else ""
@@ -2986,6 +3022,8 @@ def main():
             )
 
         euro_html, euro_flag = calc_jc_euro_html(jc["had"], jc["euro"], jc["euro_pin"], prev_d.get("euro"), init_d.get("euro"))
+        if jc.get("backup_euro"):
+            euro_html += "（API-Football 多家公司中位数）"
         pm_data = match_all_pm_events(jc, pm_events)
         cross_html, cross_data = build_cross_validation(jc, pm_data)
 
@@ -3369,8 +3407,12 @@ def main():
           </div>
         </div>""")
 
+    if items:
+        no_pin = sum(not market.triple(it["jc"].get("euro_pin")) for it in items)
+        no_euro = sum(not (market.triple(it["jc"].get("euro_pin")) or market.triple(it["jc"].get("euro"))) for it in items)
+        odds_note += f" · 缺平博{no_pin}场，其中也缺综合欧赔{no_euro}场"
     bf_parts = []
-    if bfindex_cnt > 0:
+    if bfindex_note or bfindex_cnt > 0:
         bf_parts.append(f"{bfindex_note}（命中 {bfindex_cnt} 场）")
     bf_parts.append(f"{arb_note}（命中 {arb_matched_cnt} 场）")
     if bf500_cb["tripped"]:
