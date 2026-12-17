@@ -210,6 +210,11 @@ def enter(page, login):
 
 def trade_notice(text):
     text = re.sub(r"\s+", "", text)
+    if "最早" in text:
+        return bool(re.fullmatch(
+            r"(?:温馨提示)?此级别会籍只能导出最早10笔数据[，,]"
+            r"要导出更多数据用于AI助手或其他个人分析程序[，,]请联系客服申请升级[。.]"
+            r"是否继续导出当前数据[？?](?:取消确认)?", text))
     return bool(re.search("会籍|會籍|会员|會員", text)
                 and re.search(r"(?<!\d)(?:10|十)笔|(?<!\d)(?:10|十)筆", text)
                 and "交易" in text
@@ -243,7 +248,7 @@ def download_market(page, market):
             if rejected:
                 raise Stop(market+" 未知或重复弹窗，已停止")
             if downloads:
-                print(market, "已确认近10笔交易提示" if confirmed else "直接下载")
+                print(market, "已确认会籍限量导出交易提示" if confirmed else "直接下载")
                 return downloads[0]
             if not confirmed:
                 panels = page.locator(
@@ -252,16 +257,21 @@ def download_market(page, market):
                     '.v-dialog:visible,.modal-content:visible,.mat-mdc-dialog-container:visible')
                 if panels.count():
                     panel = panels.last
-                    if market=="足球" or not trade_notice(panel.inner_text()):
+                    notice = panel.inner_text()
+                    if market=="足球" or not trade_notice(notice):
                         raise Stop(market+" 未识别导出弹窗，未确认")
                     button = panel.locator('button:visible,[role=button]:visible').filter(
                         has_text=re.compile(r"^\s*(?:继续|繼續|同意|确定|確定|确认|確認|OK|Continue)(?:采集|採集|下载|下載|导出|導出)?\s*$",re.I))
+                    if "最早" in notice:
+                        button = button.filter(has_text=re.compile(r"^\s*确认\s*$"))
                     if button.count()!=1:
-                        raise Stop(market+" 近10笔提示中未找到唯一确认按钮")
+                        raise Stop(market+" 会籍限量导出提示中未找到唯一确认按钮")
+                    if "最早" in notice:
+                        print(market, "会籍限制：仅导出最早10笔数据")
                     confirmed = True
-                    step(market+" 确认近10笔",button.click)
+                    step(market+" 确认会籍限量导出",button.click)
             page.wait_for_timeout(200)
-        raise Stop(market+(" 已确认近10笔但下载超时" if confirmed else " 未检测到已知弹窗或下载"))
+        raise Stop(market+(" 已确认会籍限量导出但下载超时" if confirmed else " 未检测到已知弹窗或下载"))
     finally:
         page.remove_listener("dialog", handle_dialog)
         page.remove_listener("download", receive)
