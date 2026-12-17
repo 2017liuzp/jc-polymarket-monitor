@@ -1,0 +1,96 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+import subprocess
+import sys
+from collector import run as c
+
+
+class Collector(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)
+        self.now = c.datetime(2026,12,16,21,45,tzinfo=c.bf.BJ_TZ).timestamp()
+        for m in c.MARKETS[:-1]:
+            (self.path/(m+'.csv')).write_text(
+                '开赛时间,联赛,主队,客队,总成交量,市场,选项,价位,大额,占总成交,属性,纪录时间\n'
+                f'"2026/12/17, 04:00",联杯,甲,乙,5510,{m},大,1.7,123,1%,买,"2026/12/16, 21:43"\n')
+        (self.path/'足球.csv').write_text(
+            '"2026/12/17, 04:00 世俱 周三003",买家挂牌,价位,卖家挂牌,价位,成交量,比例,价位,指数,盈亏,凯利\n'
+            + ''.join(team+',1,2,3,4,5,32%,2,3,4,5\n' for team in ['甲','平','乙']))
+
+    def test_validate(self):
+        self.assertEqual(len(c.validate(self.path,self.now)),1)
+        self.assertEqual(c.validate(self.path,self.now+6*3600),[])
+        with self.assertRaises(c.Stop):
+            c.validate(self.path,self.now+86400)
+        (self.path/'大小.csv').write_bytes((self.path/'亚盘.csv').read_bytes())
+        with self.assertRaises(c.Stop):
+            c.validate(self.path,self.now)
+
+    def test_empty_and_missing(self):
+        p=self.path/'大小.csv'
+        p.write_text(p.read_text().splitlines()[0]+'\n')
+        self.assertTrue(c.validate(self.path,self.now))
+        p.unlink()
+        with self.assertRaises(c.Stop):
+            c.validate(self.path,self.now)
+
+    def test_timer(self):
+        self.assertEqual([c.interval(t) for t in [45,90,210,500,800]],[10,15,30,60,120])
+
+    def test_pause(self):
+        with patch.object(c,'STATE',self.path), patch.object(sys,'argv',['run','once']), \
+             patch.object(c,'collect',side_effect=c.LoginRequired('掉线')) as attempt,patch.object(c.os,'umask'):
+            with self.assertRaises(SystemExit):
+                c.main()
+            c.main()
+            attempt.assert_called_once()
+
+    def test_atomic_push(self):
+        root=self.path/'git'
+        root.mkdir()
+        def git(*args):
+            return subprocess.check_output(['git',*args],cwd=root,stderr=subprocess.PIPE).decode().strip()
+        git('init','-b','main')
+        git('-c','user.name=test','-c','user.email=test@example.com','commit','--allow-empty','-m','init')
+        git('clone','--bare','.',str(self.path/'remote'))
+        git('remote','add','origin',str(self.path/'remote'))
+        (root/'secret').write_text('never commit')
+        real=subprocess.run
+        def local(cmd,**opts):
+            if cmd[1]=='remote':
+                return subprocess.CompletedProcess(cmd,0,b'git@github.com:2017liuzp/jc-polymarket-monitor.git')
+            return real(cmd,**opts)
+        with patch.object(c,'ROOT',root),patch.object(subprocess,'run',local):
+            self.assertIn('已提交',c.publish(self.path))
+            self.assertIn('未变化',c.publish(self.path))
+        self.assertEqual(git('rev-list','--count','FETCH_HEAD'),'2')
+        self.assertEqual(set(git('-c','core.quotePath=false','ls-tree','-r','--name-only','FETCH_HEAD').splitlines()),set(c.FILES.values()))
+
+    @unittest.skipUnless(c.os.getenv('BF43_TEST_BROWSER'),'optional browser test')
+    def test_download(self):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(chromium_sandbox=True)
+            page=browser.new_page()
+            page.route('**/*',lambda route:route.fulfill(content_type='text/html',body="""
+            <button onclick="this.remove()">PC 精细版</button><button onclick="m='足球'">足球</button>
+            <button>大额交易</button><button>未开赛</button>
+            <button onclick="m='亚盘'">亚盘</button><button onclick="m='大小'">大小球</button>
+            <button onclick="m='标盘'">标盘</button>
+            <select><option>今日赛事</option><option>竞彩赛事</option></select>
+            <button onclick="downloadCSV()">导出数据</button>
+            <script>let m;function downloadCSV(){let a=document.createElement('a');
+            a.href=URL.createObjectURL(new Blob([m]));a.download=m+'_'+document.querySelector('select').value+'_1.csv';a.click()}</script>"""))
+            c.enter(page,False)
+            c.export(page,self.path)
+            for m in c.MARKETS:
+                self.assertEqual((self.path/(m+'.csv')).read_text(),m)
+            page.set_content('<input type=password><button>登录</button>')
+            with self.assertRaises(c.LoginRequired):
+                c.click(page,['足球'])
+            browser.close()

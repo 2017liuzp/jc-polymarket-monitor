@@ -1,0 +1,282 @@
+"""Single-session BFindex exporter. Only the explicit login command submits credentials."""
+import argparse
+import csv
+import fcntl
+import getpass
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import warnings
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import bfindex_csv_parser as bf
+
+STATE = Path.home() / ".local/state/bf43"
+MARKETS = ("亚盘", "大小", "标盘", "足球")
+ALIASES = {"亚盘": ["亚盘","亚指","亞盤","亞指"], "大小":["大小","大小球"], "标盘":["标盘","標盤"]}
+FILES = {m:f"bfindex_data/{m}_竞彩赛事_latest.csv" for m in MARKETS}
+
+
+class Stop(Exception):
+    pass
+
+
+class LoginRequired(Stop):
+    pass
+
+
+def save(name, data):
+    tmp = STATE / (name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False))
+    tmp.replace(STATE / name)
+
+
+def validate(folder, now):
+    for m in MARKETS:
+        file = folder / (m + ".csv")
+        if not file.is_file() or not 0 < file.stat().st_size <= 12_000_000:
+            raise Stop(m + " 文件缺失或大小异常")
+        with file.open(encoding="utf-8-sig", newline="") as f:
+            rows = [r for r in csv.reader(f, strict=True) if any(c.strip() for c in r)]
+        if not rows or len(rows[0]) != (11 if m=="足球" else 12) or any(len(r) != len(rows[0]) for r in rows):
+            raise Stop(m + " 空文件或列数错误")
+        if m != "足球":
+            if not {"开赛时间","主队","客队","市场","大额","纪录时间","属性","选项","价位"} <= set(rows[0]):
+                raise Stop(m + " 缺少交易列")
+            trades = bf.parse_bfindex_big_trades_csv(str(file))
+            if len(trades) != len(rows)-1 or any(t["market"] != m or not t["record_ts"]
+                    or not t["option"] or not t["price"] or t["price"] <= 1
+                    or not t["kickoff_ts"] or t["record_ts"] > now+300
+                    or t["record_ts"] > t["kickoff_ts"] for t in trades):
+                raise Stop(m + " 交易市场、记录或时间异常")
+            continue
+        data = bf.parse_bfindex_csv(str(file))
+        blocks = sum(len(r)>5 and "买家挂牌" in r[1] and "成交量" in r[5] for r in rows)
+        if not data or "买家挂牌" not in rows[0][1] or len(data)!=blocks or any(not re.fullmatch(r"周[一二三四五六日]\d{3}",k)
+                or not v["home"] or not v["away"] or not v["kickoff_ts"]
+                or not now-300 < v["kickoff_ts"] <= now+48*3600 for k,v in data.items()):
+            raise Stop("未开赛竞彩编号、球队或时间异常")
+        future = [v["kickoff_ts"] for v in data.values() if v["kickoff_ts"] > now+1800]
+        if not future:
+            return []
+        return sorted(future)
+
+
+def publish(folder):
+    # Private temporary index: never stage the working tree or credentials.
+    env = dict(os.environ, GIT_INDEX_FILE=str(folder/"index"), GIT_TERMINAL_PROMPT="0")
+    def git(*args, data=None):
+        return subprocess.run(["git",*args], cwd=ROOT, env=env, input=data, check=True,
+                              capture_output=True, timeout=75).stdout.decode().strip()
+    remote = git("remote","get-url","--push","origin")
+    if remote not in ("git@github.com:2017liuzp/jc-polymarket-monitor.git",
+                      "https://github.com/2017liuzp/jc-polymarket-monitor.git"):
+        raise Stop("仓库地址不符")
+    git("fetch","--no-tags","origin","main")
+    head = git("rev-parse","FETCH_HEAD")
+    git("read-tree",head)
+    for m,path in FILES.items():
+        blob = git("hash-object","-w","--stdin",data=(folder/(m+".csv")).read_bytes())
+        git("update-index","--add","--cacheinfo","100644",blob,path)
+    tree = git("write-tree")
+    if tree == git("rev-parse",head+"^{tree}"):
+        return "数据未变化，跳过推送"
+    commit = git("-c","user.name=BFindex Collector","-c","user.email=bf43@users.noreply.github.com",
+                 "commit-tree",tree,"-p",head,"-m","data: BFindex complete snapshot")
+    git("push","origin",commit+":refs/heads/main")
+    return "已提交四类数据 " + commit[:10]
+
+
+def trusted(page):
+    u = urlsplit(page.url)
+    if u.scheme != "https" or u.hostname not in {"bfindex.com","www.bfindex.com"}:
+        raise Stop("请核对 BFindex 官方域名")
+
+
+def find(page, labels):
+    for label in labels:
+        loc = page.get_by_text(label, exact=True)
+        for el in loc.all():
+            if el.is_visible():
+                return el
+    return None
+
+
+def click(page, labels):
+    for _ in range(24):
+        trusted(page)
+        el = find(page,labels)
+        if el:
+            el.click()
+            return
+        if page.locator('input[type=password]:visible').count() or find(page,["重新登录","重新登入","登录","登入"]):
+            raise LoginRequired("登录已失效")
+        page.wait_for_timeout(250)
+    raise Stop("未找到控件 " + labels[0])
+
+
+def enter(page, login):
+    page.goto("https://bfindex.com/",wait_until="domcontentloaded")
+    buttons = ["登录","登入","登錄","会员登录","會員登入"]
+    for _ in range(40):
+        trusted(page)
+        if find(page,["PC 精细版","PC 精細版","PC精细版","PC精細版"]) or find(page,["大额交易","大額交易"]) and not find(page,buttons):
+            break
+        if find(page,buttons) or page.locator("input[type=password]:visible").count():
+            if not login:
+                raise LoginRequired("需要手动登录")
+            if not page.locator("input[type=password]:visible").count():
+                click(page,buttons)
+            pwd = page.locator("input[type=password]:visible")
+            pwd.wait_for()
+            trusted(page)
+            user = page.locator('input[type=text]:visible,input[type=email]:visible,input[type=tel]:visible,input:not([type]):visible')
+            if user.count()!=1 or pwd.count()!=1:
+                raise Stop("请核对登录表单")
+            user.fill(input("BFindex 账号："))
+            trusted(page)
+            secret = getpass.getpass("BFindex 密码（不保存）：")
+            trusted(page)
+            pwd.fill(secret)
+            del secret
+            pwd.press("Enter")
+            login = False
+            page.wait_for_timeout(2000)
+            continue
+        page.wait_for_timeout(250)
+    pc = find(page,["PC 精细版","PC 精細版","PC精细版","PC精細版"])
+    if pc:
+        pc.click()
+    click(page,["足球"])
+    click(page,["大额交易","大額交易"])
+
+
+def export(page, folder):
+    for market in MARKETS:
+        if market=="足球":
+            click(page,["足球"])
+            click(page,["未开赛","未開賽"])
+        else:
+            click(page,ALIASES[market])
+        labels = ["竞彩赛事","競彩賽事"]
+        pattern = re.compile("竞彩赛事|競彩賽事")
+        drop = page.locator("select:visible").filter(has=page.locator("option",has_text=pattern))
+        if drop.count()==1:
+            label = drop.locator("option",has_text=pattern).first.text_content().strip()
+            drop.select_option(label=label)
+        elif not find(page,labels):
+            click(page,["今日赛事","今日賽事","全部赛事","全部賽事"])
+            click(page,labels)
+        page.wait_for_timeout(1600)
+        with page.expect_download(timeout=25000) as result:
+            click(page,["导出数据","導出數據","匯出資料"])
+        download = result.value
+        if not download.suggested_filename.startswith(market+"_竞彩赛事_") or not download.suggested_filename.lower().endswith(".csv"):
+            raise Stop(market+" 导出文件名或筛选条件不符")
+        download.save_as(folder/(market+".csv"))
+
+
+def collect(mode,folder):
+    from playwright.sync_api import sync_playwright
+    auth = STATE/"session.json"
+    login = mode=="login"
+    if not login and not auth.exists():
+        raise LoginRequired("请先手动登录")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True, chromium_sandbox=True, args=["--disable-gpu"])
+        ctx = browser.new_context(storage_state=None if login else str(auth), timezone_id="Asia/Shanghai",
+                                  locale="zh-CN",accept_downloads=True, viewport={"width":1440,"height":960})
+        page = ctx.new_page()
+        page.set_default_timeout(15000)
+        enter(page,login)
+        trusted(page)
+        save("session.json",ctx.storage_state(indexed_db=True))
+        if not login:
+            export(page,folder)
+            trusted(page)
+            save("session.json",ctx.storage_state(indexed_db=True))
+        browser.close()
+
+
+def interval(minutes):
+    return 10 if minutes<=60 else 15 if minutes<=180 else 30 if minutes<=360 else 60 if minutes<=720 else 120
+
+
+def main():
+    os.umask(0o077)
+    warnings.simplefilter("error",getpass.GetPassWarning)
+    parser=argparse.ArgumentParser()
+    parser.add_argument("mode",choices=["login","test","once","timer","pause","status"])
+    mode=parser.parse_args().mode
+    STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
+    with (STATE/"lock").open("a") as lock:
+        run_locked(mode,lock)
+
+
+def run_locked(mode,lock):
+    try:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("正在采集，本次跳过")
+        return
+    pause=STATE/"paused"
+    status=STATE/"status"
+    if mode=="status":
+        print("暂停" if pause.exists() else "未暂停",status.read_text() if status.exists() else "未运行")
+        return
+    if mode=="pause":
+        pause.touch()
+        return
+    if mode=="login" and not sys.stdin.isatty():
+        raise SystemExit("请使用交互终端登录")
+    if pause.exists() and mode!="login":
+        print("已暂停，需手动 login")
+        return
+    now=time.time()
+    bj=datetime.fromtimestamp(now,bf.BJ_TZ)
+    previous = json.loads(status.read_text()) if status.exists() else {}
+    if mode=="timer" and (6<=bj.hour<11 or (previous.get("next",0)>now and not (bj.hour==11 and bj.minute<5))):
+        return
+    try:
+        with tempfile.TemporaryDirectory(dir=STATE) as tmp:
+            folder=Path(tmp)
+            collect(mode,folder)
+            if mode=="login":
+                pause.unlink(missing_ok=True)
+                save("status",dict(time=str(bj),message="已登录",next=0))
+                print("已进入大额交易，登录状态已保存")
+                return
+            future=validate(folder,time.time())
+            if not future:
+                print("没有距开赛超过30分钟的场次，不推送")
+                save("status",dict(time=str(bj),message="无可更新场次",next=now+3600))
+                return
+            message="校验通过，未推送" if mode=="test" else publish(folder)
+            delay=interval((future[0]-time.time())/60)
+            due = now + delay*60 - 30
+            if due >= future[-1]-1800:
+                # Rest until the next 11:00 Beijing collection window.
+                start = bj.replace(hour=11,minute=0,second=0,microsecond=0).timestamp()
+                due = start if bj.hour < 11 else start+86400
+            print(message,len(future),"场")
+            save("status",dict(time=str(bj),message=message,next=0 if mode=="test" else due))
+    except Exception as exc:
+        failures = previous.get("failures",0)+1
+        if isinstance(exc,LoginRequired) or mode=="login" or failures>=3:
+            pause.touch()
+        reason=str(exc) if isinstance(exc,Stop) else type(exc).__name__
+        save("status",dict(time=str(bj),message=reason,failures=failures,next=now+1800))
+        print("采集未完成",reason,flush=True)
+        raise SystemExit(1)
+
+
+if __name__=="__main__":
+    main()
