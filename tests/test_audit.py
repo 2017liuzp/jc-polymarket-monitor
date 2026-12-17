@@ -121,10 +121,27 @@ class TestAudit(unittest.TestCase):
         pm = {"totals": {"A队 1.5球": {"vol":900, "over_prob":55}, "2.5球":{"vol":100, "over_prob":50}}}
         self.assertEqual(_extract_total_line_and_odds({}, pm)[0], 2.5)
 
+    @patch.dict("os.environ", {"MONITOR_MODE": "采集并发送邮件"})
     def test_pipeline(self):
+        self._pipeline(True)
+
+    @patch.dict("os.environ", {"MONITOR_MODE": "仅采集"})
+    def test_collect_only(self):
+        self._pipeline(False)
+
+    def test_unconfirmed_dispatch(self):
+        with patch.dict("os.environ", {"GITHUB_EVENT_NAME": "workflow_dispatch"}, clear=True), patch.object(monitor, "fetch_jc_today") as fetch:
+            monitor.main()
+            for mode in ("", "请选择操作（不执行）", "unknown"):
+                with patch.dict("os.environ", {"MONITOR_MODE": mode}):
+                    monitor.main()
+            fetch.assert_not_called()
+
+    def _pipeline(self, send):
         pm = {"total_vol": 3000, "1x2": {"Juventus": dict(prob=60, vol=3000, bid=0, obi=None)},
               "scores": {}, "totals": {}, "spreads": {}}
         answer = {"500:77": {"text":"【评级与倾向】主胜", "primary_1x2":"HOME"}}
+        answer["_strategies"] = {"稳胆": {"legs": [{"match_num": "周一002", "pick": "胜"}]}}
         with ExitStack() as stack:
             obj = lambda module, field, value: stack.enter_context(patch.object(module, field, value))
             obj(monitor, "RECORDS_FILE", self.csv)
@@ -151,7 +168,9 @@ class TestAudit(unittest.TestCase):
             }.items():
                 stack.enter_context(patch.object(monitor, name, return_value=value))
             monitor.main()
-            self.assertTrue(mail.return_value.__enter__.return_value.sendmail.called)
+            self.assertEqual(mail.called, send)
+            self.assertEqual(mail.return_value.__enter__.return_value.sendmail.called, send)
+            self.assertEqual(monitor.upsert_strategies_to_sheet.called, send)
             self.assertTrue((self.path/"index.html").exists())
             self.assertEqual(ledger.read_rows(self.csv)[0]["primary_1x2"], "HOME")
             for name, val in (("is_past_finish_window", True), ("fetch_scores_espn", []),
