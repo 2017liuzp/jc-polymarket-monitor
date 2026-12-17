@@ -58,6 +58,13 @@ def validate(folder, now):
                     or not t["kickoff_ts"] or t["record_ts"] > now+300
                     or t["record_ts"] > t["kickoff_ts"] for t in trades):
                 raise Stop(m + " 交易市场、记录或时间异常")
+            if trades:
+                stamps = [t["record_ts"] for t in trades]
+                def stamp(ts):
+                    return datetime.fromtimestamp(ts,bf.BJ_TZ).strftime("%m-%d %H:%M")
+                print(m, len(trades), "笔，北京时间", stamp(min(stamps)), "至", stamp(max(stamps)))
+            else:
+                print(m, "0 笔")
             continue
         data = bf.parse_bfindex_csv(str(file))
         blocks = sum(len(r)>5 and "买家挂牌" in r[1] and "成交量" in r[5] for r in rows)
@@ -65,6 +72,7 @@ def validate(folder, now):
                 or not v["home"] or not v["away"] or not v["kickoff_ts"]
                 or not now-300 < v["kickoff_ts"] <= now+48*3600 for k,v in data.items()):
             raise Stop("未开赛竞彩编号、球队或时间异常")
+        print("足球 CSV 解析",len(data),"场")
         future = [v["kickoff_ts"] for v in data.values() if v["kickoff_ts"] > now+1800]
         if not future:
             return []
@@ -231,6 +239,13 @@ def trade_notice(text):
                 and not re.search("付费|付費|支付|扣|购买|購買|充值|续费|續費|订阅|訂閱|授权|授權|协议|協議|条款|條款|开通|開通", text))
 
 
+def export_notice(market, notice):
+    # Football uses the same HTML quota dialog, never the legacy trade prompt.
+    if market == "足球" and "最早" not in notice:
+        return False
+    return trade_notice(notice)
+
+
 def download_market(page, market):
     downloads = []
     confirmed = False
@@ -258,7 +273,7 @@ def download_market(page, market):
             if rejected:
                 raise Stop(market+" 未知或重复弹窗，已停止")
             if downloads:
-                print(market, "已确认会籍限量导出交易提示" if confirmed else "直接下载")
+                print(market, "已确认会籍限量导出提示" if confirmed else "直接下载")
                 return downloads[0]
             if not confirmed:
                 panels = page.locator(
@@ -268,7 +283,7 @@ def download_market(page, market):
                 if panels.count():
                     panel = panels.last
                     notice = panel.inner_text()
-                    if market=="足球" or not trade_notice(notice):
+                    if not export_notice(market, notice):
                         raise Stop(market+" 未识别导出弹窗，未确认")
                     button = panel.locator('button:visible,[role=button]:visible').filter(
                         has_text=re.compile(r"^\s*(?:继续|繼續|同意|确定|確定|确认|確認|OK|Continue)(?:采集|採集|下载|下載|导出|導出)?\s*$",re.I))

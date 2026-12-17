@@ -87,7 +87,7 @@ class Collector(unittest.TestCase):
             <dialog>温馨提示 此级别会籍只能导出最早10笔数据，要导出更多数据用于AI助手或其他个人分析程序，请联系客服申请升级。是否继续导出当前数据？<button>取消</button>
             <button onclick="this.parentElement.close();downloadCSV()">确认</button></dialog>
             <script>function startExport(){
-              if(m==='亚盘')return document.querySelector('dialog').showModal();
+              if(m==='亚盘'||m==='足球')return document.querySelector('dialog').showModal();
               if(m==='大小' && !confirm('当前会籍只能获取近10笔交易，是否继续？'))return;
               downloadCSV();
             }</script>
@@ -148,3 +148,10 @@ class Collector(unittest.TestCase):
         for extra in ['需支付费用','立即升级','授权','是否开通','购买会员','扣款','确认升级']:
             self.assertFalse(c.trade_notice(extra+msg))
         self.assertFalse(c.trade_notice(msg.replace('１０','１１０')))
+
+    def test_football_export_notice(self):
+        notice = ('温馨提示\n\n此级别会籍只能导出最早10笔数据，要导出更多数据用于AI助手或其他个人分析程序，'
+                  '请联系客服申请升级。是否继续导出当前数据？\n\n取消\n确认')
+        self.assertTrue(c.export_notice('足球',notice))
+        self.assertFalse(c.export_notice('足球',notice.replace('继续导出当前数据','确认升级')))
+        self.assertFalse(c.export_notice('足球','会员只能查看10笔交易，是否继续？'))
