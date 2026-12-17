@@ -47,6 +47,7 @@ class MatchInput:
     pm_probs: dict[str, float] | None = None
     pm_fav_obi: float | None = None  # Order book imbalance on favorite side (negative = sell pressure)
     pm_vol: float = 0.0
+    pm_asks: dict[str, float] = field(default_factory=dict)
     bf_fav_hot_index: float | None = None
     bf_big_trade_std: dict[str, dict[str, int]] | None = None
     bf_prices: tuple[float, float, float] | None = None
@@ -189,6 +190,8 @@ def derive_conditional_scorelines(
         "btts_prob": round(float(btts_prob), 4),
         "draw_prob": round(d_p, 4),
         "is_clean_fav": is_clean_fav,
+        "raw_top": [{"score": f"{i}:{j}", "prob": round(p, 4)}
+                    for _, p, i, j in sorted(scored, key=lambda x: -x[1])[:3]],
         "picks": picks[:4],
     }
 
@@ -265,9 +268,9 @@ def compute_upset_score(
 
     # 4. Smart Money / Polymarket / Betfair Divergence (up to 30 pts)
     pm_gap = (fav_prob - float(pm_probs[fav_side])) if (pm_probs and fav_side in pm_probs) else None
-    if pm_fav_obi is not None and pm_fav_obi <= -0.25:
-        # 强队PM挂单常态偏负：仅当PM定价也同步低于欧赔(>=2%)或无PM价对照时给满权重，否则大幅降权避免误杀正路
-        if pm_gap is None or pm_gap >= 0.02:
+    if pm_gap is not None and pm_fav_obi is not None and pm_fav_obi <= -0.25:
+        # 强队PM挂单常态偏负：仅当PM定价也同步低于欧赔(>=2%)时给满权重，否则大幅降权避免误杀正路
+        if pm_gap >= 0.02:
             pts = min(18.0, abs(pm_fav_obi) * 28.0)
             score += pts
             reasons.append(f"PM订单簿卖压(OBI={pm_fav_obi:+.2f})")
@@ -547,7 +550,7 @@ def analyze_match(
 
     # 6. Cross-Market EV & Kelly
     cross_market = (
-        compare_cross_market_1x2(blended_1x2, jc_odds=inp.jc_odds, pm_probs=inp.pm_probs)
+        compare_cross_market_1x2(blended_1x2, jc_odds=inp.jc_odds, pm_probs=inp.pm_probs, pm_asks=inp.pm_asks)
         if blended_1x2
         else {}
     )
@@ -559,7 +562,7 @@ def analyze_match(
     microstructure = evaluate_microstructure_factors(
         sharp_1x2=sharp_1x2,
         jc_odds=inp.jc_odds,
-        pm_probs=inp.pm_probs,
+        pm_probs=inp.pm_asks,
         bf_prices=inp.bf_prices,
         bf_sides=inp.bf_sides,
         bf_big_trade_std=inp.bf_big_trade_std,

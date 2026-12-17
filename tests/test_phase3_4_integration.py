@@ -96,6 +96,8 @@ class TestPhase34Integration(unittest.TestCase):
         self.assertIn("二串≥3.0", raw)
         self.assertIn("博单≥10.0", raw)
         self.assertIn("风险避坑", raw)
+        for it in items:
+            it["jc"]["kickoff_ts"] = 4102444800
         validated, html = validate_and_build_strategies(items, raw)
         self.assertEqual(len(validated), 4)
         self.assertIn("二串≥2.0", html)

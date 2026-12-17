@@ -143,6 +143,18 @@ def parse_asian_line_str(asian_text: str) -> dict[str, float | str] | None:
         str(asian_text),
     )
     if not m:
+        # Nowscore: positive means home gives goals. Water is Hong Kong format.
+        ns = re.search(r"即\(\s*([+-]?)([0-9.]+)(?:/([0-9.]+))?\s*\|\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*\)", str(asian_text))
+        if ns:
+            sign, left, right, home, away = ns.groups()
+            try:
+                low, high = float(left), float(right or left)
+            except ValueError:
+                return None
+            if (right and abs(low - high) != 0.5) or low % 0.25 or high % 0.25:
+                return None
+            line = (low + high) / 2 * (1 if sign == "-" else -1)
+            return parse_asian_line_str(f"捷报：主({line:+g}) {1+float(home):.4f} | 客 {1+float(away):.4f}")
         return None
     ho = float(m.group("ho"))
     ao = float(m.group("ao"))
@@ -195,6 +207,7 @@ def compare_cross_market_1x2(
     reference_probs: dict[str, float],
     jc_odds: tuple[float, float, float] | None = None,
     pm_probs: dict[str, float] | None = None,
+    pm_asks: dict[str, float] | None = None,
 ) -> dict[str, dict[str, float]]:
     """
     Compare a fair reference probability distribution (model or sharp devigged)
@@ -217,8 +230,13 @@ def compare_cross_market_1x2(
             p_pm = pm_probs.get(side)
             p_ref = reference_probs.get(side)
             if p_pm and 0.01 < p_pm < 0.99 and p_ref is not None:
-                pm_odds = 1.0 / p_pm
+                pm_edge[f"{side}_theoretical_ev"] = round(p_ref / p_pm - 1, 4)
                 pm_edge[f"{side}_prob_gap"] = round(p_ref - p_pm, 4)
+                ask = (pm_asks or {}).get(side)
+                if not ask or not 0 < ask < 1:
+                    continue
+                pm_odds = 1.0 / ask
+                pm_edge[f"{side}_ask"] = ask
                 pm_edge[f"{side}_ev"] = round(calc_ev(p_ref, pm_odds), 4)
                 pm_edge[f"{side}_kelly"] = round(calc_kelly(p_ref, pm_odds), 4)
         if pm_edge:

@@ -1,4 +1,4 @@
-import csv
+import audit_records as audit
 import json
 import os
 import re
@@ -20,9 +20,9 @@ except Exception:
     build_evaluation_html = lambda *a, **kw: ""
 
 # ================= 基础配置 =================
-SENDER_EMAIL = os.getenv("QQ_EMAIL", "1419589082@qq.com")
+SENDER_EMAIL = os.getenv("QQ_EMAIL", "")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
-RECEIVER_EMAIL = os.getenv("TO_EMAIL", "1419589082@qq.com")
+RECEIVER_EMAIL = os.getenv("TO_EMAIL") or SENDER_EMAIL
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 PROXY_500_URL = os.getenv("PROXY_500_URL", "").strip()
 
@@ -149,45 +149,9 @@ def extract_pred_and_eval(r: dict) -> dict:
     res = (r.get("result") or "").strip()
 
     # 1. 赛前预测方向（1x2）
-    pred_1x2 = ""
-    if head:
-        # 剥离“由XXX转”旧观点前缀，以及“主胜不追/客胜不单博”等否定表述，防止误截胡
-        clean_head = re.sub(r"由[^，,；;。转]{1,12}转", "", head)
-        clean_head = re.sub(r"(?:主胜|客胜|平局|主|客)不(?:追|单博|重注|重|博)", "", clean_head)
-        # 优先识别显式主/客双选（先判长词“客胜、平/主胜、平”，避免“客胜、平”被短词“胜、平”误截胡）
-        explicit_away_dc = (
-            "客不败", f"{away}不败",
-            "客胜/平", "平/客胜", "客胜、平", "平、客胜",
-            "客胜/平局", "平局/客胜", "客胜、平局", "平局、客胜",
-            "客/平", "平/客", "客、平", "平、客",
-            "平/负", "负/平", "平负", "平、负", "负、平",
-            "平局/负", "负/平局", "平局、负", "负、平局",
-        )
-        explicit_home_dc = (
-            "主不败", f"{home}不败",
-            "主胜/平", "平/主胜", "主胜、平", "平、主胜",
-            "主胜/平局", "平局/主胜", "主胜、平局", "平局、主胜",
-            "主/平", "平/主", "主、平", "平、主",
-            "胜/平", "平/胜", "胜平", "胜、平", "平、胜",
-            "平局/胜", "胜/平局", "平局、胜", "胜、平局",
-        )
-        if any(k in clean_head for k in explicit_away_dc):
-            pred_1x2 = "客不败"
-        elif any(k in clean_head for k in explicit_home_dc):
-            pred_1x2 = "主不败"
-        else:
-            if any(k in clean_head for k in ("主胜", f"{home}胜", f"{home}赢")):
-                pred_1x2 = "主胜"
-            elif any(k in clean_head for k in ("客胜", "主负", f"{away}胜", f"{away}赢")):
-                pred_1x2 = "客胜"
-            elif "平局" in clean_head or "防平" in clean_head:
-                pred_1x2 = "平局"
-    if not pred_1x2:
-        odds = _parse_had(r)
-        if odds:
-            pred_1x2 = ["主胜", "平局", "客胜"][min(range(3), key=lambda i: odds[i])]
-        elif (line := _parse_asian_home_line(r.get("asian") or "")) is not None:
-            pred_1x2 = "主胜" if line < 0 else ("客胜" if line > 0 else "平局")
+    structured = bool(r.get("model_version") or r.get("primary_1x2"))
+    pred_1x2 = (audit.SIDES.get(r.get("primary_1x2"), "") if structured
+                else audit.legacy_pick(head, home, away))
 
     # 判定方向是否命中
     hit_1x2 = None
@@ -208,7 +172,15 @@ def extract_pred_and_eval(r: dict) -> dict:
     # 2. 让球方向与判定（优先截取“亚指...”子句避免被竞彩让球+1干扰，再剥离“防xxx”次要防备词）
     line = _parse_asian_home_line(r.get("asian") or "")
     hc_side = ""  # "主" 或 "客"
-    if head:
+    if structured:
+        hc_side = {"HOME": "主", "AWAY": "客"}.get(r.get("asian_side"), "")
+        try:
+            locked = float(r["asian_line"])
+            if locked != line:
+                hc_side = ""
+        except (TypeError, ValueError, KeyError):
+            hc_side = ""
+    elif head:
         hc_head = re.sub(r"防[^，,；;。]+", "", head)
         home_short = home[:2] if len(home) >= 2 else home
         away_short = away[:2] if len(away) >= 2 else away
@@ -233,8 +205,6 @@ def extract_pred_and_eval(r: dict) -> dict:
             hc_side = _match_hc_clause(m_az.group(1))
         if not hc_side:
             hc_side = _match_hc_clause(hc_head)
-    if not hc_side and line is not None:
-        hc_side = "主" if line < 0 else ("客" if line > 0 else "")
 
     if hc_side and line is not None:
         disp_line = line if hc_side == "主" else -line
@@ -273,6 +243,8 @@ def extract_pred_and_eval(r: dict) -> dict:
 
 def is_past_finish_window(row: dict, now_bj: datetime) -> bool:
     """时间锁：只有超过开赛时间 2小时20分 的比赛才允许结算，彻底杜绝未开赛场次误结算"""
+    if row.get("kickoff_ts"):
+        return now_bj.timestamp() >= float(row["kickoff_ts"]) + 8400
     biz_date = (row.get("biz_date") or "").strip()
     kickoff = (row.get("kickoff") or "").strip()
     if not biz_date:
@@ -345,6 +317,7 @@ def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
                     seen_ids.add(ev_id)
                     ht, at = home_c.get("team") or {}, away_c.get("team") or {}
                     finished_matches.append({
+                        "event_id": str(ev_id or ""), "league": slug, "date": ev.get("date", ""),
                         "home": strip_accents(ht.get("displayName", "")),
                         "home_short": strip_accents(ht.get("shortDisplayName", "")),
                         "away": strip_accents(at.get("displayName", "")),
@@ -373,6 +346,16 @@ def _team_match_any(en_name: str, full_n: str, short_n: str) -> bool:
 
 
 def lookup_espn_score(row: dict, finished_matches: list[dict]) -> str:
+    if row.get("espn_event_id"):
+        finished_matches = [m for m in finished_matches if m.get("event_id") == str(row["espn_event_id"])]
+    elif row.get("kickoff_ts"):
+        def nearby(m):
+            try:
+                dt = datetime.fromisoformat(m.get("date", "").replace("Z", "+00:00"))
+                return abs(dt.timestamp() - float(row["kickoff_ts"])) <= 7200
+            except (ValueError, TypeError):
+                return False
+        finished_matches = [m for m in finished_matches if nearby(m)]
     h_en = strip_accents(TEAM_NAME_MAP.get((row.get("home") or "").strip(), ""))
     a_en = strip_accents(TEAM_NAME_MAP.get((row.get("away") or "").strip(), ""))
     if not h_en or not a_en:
@@ -466,8 +449,7 @@ def settle_records() -> tuple[list[dict], list[dict]]:
     if not os.path.exists(RECORDS_FILE):
         print("未找到 records.csv")
         return [], []
-    with open(RECORDS_FILE, "r", encoding="utf-8-sig", newline="") as f:
-        rows = list(csv.DictReader(f))
+    rows = audit.read_rows(RECORDS_FILE)
 
     now_bj = datetime.now(BJ_TZ)
     pending = [r for r in rows if r.get("status") != "settled" and is_past_finish_window(r, now_bj)]
@@ -498,10 +480,7 @@ def settle_records() -> tuple[list[dict], list[dict]]:
         newly_settled.append(r)
 
     if newly_settled:
-        with open(RECORDS_FILE, "w", encoding="utf-8-sig", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore")
-            writer.writeheader()
-            writer.writerows(rows)
+        audit.write_rows(RECORDS_FILE, rows, CSV_FIELDS)
 
     return newly_settled, [r for r in rows if r.get("status") == "settled"]
 
@@ -618,7 +597,8 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
             "tags": r.get("tags"),
             "pre_match_ai": (r.get("ai_verdict") or "")[:180],
             "score": f"{r.get('score')} ({r.get('result')})",
-            "attr": "正路" if r.get("favorite_hit") == "1" else "冷门",
+            "attr": {"1": "正路", "0": "冷门"}.get(r.get("favorite_hit"), "未判定"),
+            "locked_pick": extract_pred_and_eval(r)["pred_1x2"],
         }
         for r in recent[:10]
     ]
@@ -634,8 +614,8 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
 
     prompt = (
         "你是足球量化交易复盘总监。请根据以下赛果复盘数据（含赛前终版AI研判 pre_match_ai），输出一段干练、直击要害的中文诊断（180~260字，分3点，用【核心复盘】【有效/失效信号】【调优建议】分段，不要使用markdown代码块）：\n"
-        "1. 【核心复盘】对照赛前终版研判与真实赛果，点出哪些场次成功识破了散户假象或抓住了机构承接，哪些场次出现了误判；\n"
-        "2. 【有效/失效信号】结合各标签的历史命中率与均注ROI，明确指出哪些标签具备实战盈利价值，哪些标签目前亏损需要警惕；\n"
+        "1. 【核心复盘】只用locked_pick判定胜平负，未判定跳过，禁止根据文字猜测。对照赛前终版研判与真实赛果，点出哪些场次成功识破了散户假象或抓住了机构承接，哪些场次出现了误判；\n"
+        "2. 【有效/失效信号】结合各标签的历史命中率与模拟ROI，只描述样本表现，不得据此断言实盘盈利；\n"
         "3. 【调优建议】结合赔率区间冷热分布，给出1-2条具体的下一阶段过滤或选场建议。\n"
         f"数据：{json.dumps({'overall': overall, 'recent': recent_brief, 'tags': tag_brief, 'odds_buckets': odds_stats}, ensure_ascii=False)}"
     )
@@ -689,15 +669,14 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
 # ================= 6. 生成 HTML 邮件 =================
 def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     now_str = datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M")
-    v2_settled = [r for r in all_settled if (r.get("biz_date") or "") >= V2_START_DATE] if V2_START_DATE else list(all_settled)
-    v1_count = len(all_settled) - len(v2_settled)
-    eval_settled = v2_settled if v2_settled else all_settled
-    cohort_note = (
-        f"V2新版起算({V2_START_DATE})：<strong>{len(v2_settled)}</strong> 场（V1历史归档 {v1_count} 场已隔离）"
-        if v2_settled
-        else f"V2新版起算({V2_START_DATE})：待首批完赛（当前暂沿用全量 {len(all_settled)} 场）"
-    )
+    v2_settled = audit.cohort(all_settled)
+    eval_settled = v2_settled
+    cohort_note = f"自{V2_START_DATE}起 · 去重后 {len(eval_settled)} 场 · 缺失竞彩赔率不计冷热"
+    newly_settled = audit.cohort(newly_settled)
+    all_settled = eval_settled
 
+    metrics = audit.strategy_report(eval_settled)
+    strategy_html = "<br>".join(f"{k} · {v}" for k, v in metrics.items())
     overall, tag_stats, odds_stats, league_stats = calc_analytics(eval_settled)
     ai_html, ai_mode = fetch_gemini_review(newly_settled, eval_settled, overall, tag_stats, odds_stats)
 
@@ -854,6 +833,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
           {ai_html}
         </div>
         {build_evaluation_html(evaluate_settled_records(eval_settled))}
+        <div>{strategy_html}</div>
 
         <h3 style="margin:14px 0 6px;color:#1e3a8a;font-size:14px;">{sec1_title}</h3>
         {detail_html}
@@ -884,6 +864,8 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
 
 def main():
     newly_settled, all_settled = settle_records()
+    all_settled = audit.unique_rows(all_settled)
+    newly_settled = audit.unique_rows(newly_settled)
     settle_sheet_strategies(all_settled)
     html = build_email_html(newly_settled, all_settled)
     today_str = datetime.now(BJ_TZ).strftime("%m-%d")

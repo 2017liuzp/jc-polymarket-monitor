@@ -131,7 +131,7 @@ class TestMicrostructureFactors(unittest.TestCase):
             tactical={},
             dynamic={},
             weather={},
-            pm_fav_obi=-0.37,
+            pm_fav_obi=-0.37, pm_probs={"away": 0.38},
             microstructure=micro,
             bf_net_loss_ratio=0.798,
         )
@@ -184,7 +184,7 @@ class TestMicrostructureFactors(unittest.TestCase):
             "pin_factor": {"evs": [-4.0, -8.0, -10.0]},
         }
         init_good = {"had": [1.66, 3.75, 4.70], "euro_pin": [1.73, 3.85, 4.95]}
-        pm_good = {"total_vol": 25000, "1x2": {"Home": {"prob": 58.0, "obi": 0.15}}}
+        pm_good = {"total_vol": 25000, "1x2": {"Home": {"prob": 58.0, "obi": 0.15, "vol": 5000}}}
         tags = evaluate_signal_tags(jc_good, init_good, pm_good, euro_flag=False, quant={"upset_alert": {"score": 10}})
         self.assertIn("[稳-低赔防范]", tags)
         self.assertIn("[稳-多维共振]", tags)
