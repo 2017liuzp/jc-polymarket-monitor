@@ -208,6 +208,65 @@ def enter(page, login):
     click(page,["大额交易","大額交易"])
 
 
+def trade_notice(text):
+    text = re.sub(r"\s+", "", text)
+    return bool(re.search("会籍|會籍|会员|會員", text)
+                and re.search(r"(?<!\d)(?:10|十)笔|(?<!\d)(?:10|十)筆", text)
+                and "交易" in text
+                and not re.search("付费|付費|支付|扣|购买|購買|充值|续费|續費|订阅|訂閱|授权|授權|协议|協議|条款|條款|开通|開通", text))
+
+
+def download_market(page, market):
+    downloads = []
+    confirmed = False
+    rejected = False
+
+    def handle_dialog(dialog):
+        nonlocal confirmed, rejected
+        if (market != "足球" and not confirmed and dialog.type == "confirm"
+                and urlsplit(page.url).netloc == "www.tycpzs.com"
+                and page.url.startswith("https://") and trade_notice(dialog.message)):
+            confirmed = True
+            dialog.accept()
+        else:
+            rejected = True
+            dialog.dismiss()
+
+    receive = downloads.append
+    page.on("download", receive)
+    page.on("dialog", handle_dialog)
+    try:
+        click(page,["导出数据","導出數據","匯出資料"])
+        deadline = time.monotonic()+40
+        while time.monotonic()<deadline:
+            trusted(page)
+            if rejected:
+                raise Stop(market+" 未知或重复弹窗，已停止")
+            if downloads:
+                print(market, "已确认近10笔交易提示" if confirmed else "直接下载")
+                return downloads[0]
+            if not confirmed:
+                panels = page.locator(
+                    '[role=dialog]:visible,[role=alertdialog]:visible,dialog:visible,'
+                    '.q-dialog:visible,.swal2-popup:visible,.el-message-box:visible,'
+                    '.v-dialog:visible,.modal-content:visible,.mat-mdc-dialog-container:visible')
+                if panels.count():
+                    panel = panels.last
+                    if market=="足球" or not trade_notice(panel.inner_text()):
+                        raise Stop(market+" 未识别导出弹窗，未确认")
+                    button = panel.locator('button:visible,[role=button]:visible').filter(
+                        has_text=re.compile(r"^\s*(?:继续|繼續|同意|确定|確定|确认|確認|OK|Continue)(?:采集|採集|下载|下載|导出|導出)?\s*$",re.I))
+                    if button.count()!=1:
+                        raise Stop(market+" 近10笔提示中未找到唯一确认按钮")
+                    confirmed = True
+                    step(market+" 确认近10笔",button.click)
+            page.wait_for_timeout(200)
+        raise Stop(market+(" 已确认近10笔但下载超时" if confirmed else " 未检测到已知弹窗或下载"))
+    finally:
+        page.remove_listener("dialog", handle_dialog)
+        page.remove_listener("download", receive)
+
+
 def export(page, folder):
     for market in MARKETS:
         if market=="足球":
@@ -225,9 +284,7 @@ def export(page, folder):
             click(page,["今日赛事","今日賽事","全部赛事","全部賽事"])
             click(page,labels)
         page.wait_for_timeout(1600)
-        with page.expect_download(timeout=25000) as result:
-            click(page,["导出数据","導出數據","匯出資料"])
-        download = result.value
+        download = download_market(page, market)
         if not download.suggested_filename.startswith(market+"_竞彩赛事_") or not download.suggested_filename.lower().endswith(".csv"):
             raise Stop(market+" 导出文件名或筛选条件不符")
         download.save_as(folder/(market+".csv"))
