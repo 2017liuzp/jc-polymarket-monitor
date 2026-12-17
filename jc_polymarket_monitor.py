@@ -1413,7 +1413,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v4.1", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v4.2", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else ("consensus" if jc.get("euro") else ""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -2423,7 +2423,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
     client = Channels()
     models = client.order
     if not models or not items:
-        return {}, "V4.1 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V4.2 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2436,7 +2436,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V4.1 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V4.2 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -2576,7 +2576,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             + json.dumps({"matches": audit_items, "draft_strategies": draft_map.get("_strategies")}, ensure_ascii=False)
         )
         try:
-            res_c, reviewer, err_c = _run_llm(critic_prompt, list(reversed(cand_models)), critic_deadline, sys_inst=critic_sys)
+            res_c, reviewer, err_c = _run_llm(critic_prompt, client.review_order(cand_models), critic_deadline, sys_inst=critic_sys)
             if not isinstance(res_c, dict):
                 if err_c:
                     print(f"[红队审校跳过] {err_c}")

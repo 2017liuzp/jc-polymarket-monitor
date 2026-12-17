@@ -109,4 +109,5 @@ if __name__ == "__main__":
     rows, today = audit.read_rows(Path("records.csv")), datetime.now(BJ).date()
     result = report(rows, today)
     result["v4.1"] = report(rows, today, "v4.1")
+    result["v4.2"] = report(rows, today, "v4.2")
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))

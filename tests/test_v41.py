@@ -15,7 +15,7 @@ def response(content, status=200):
     return Mock(status_code=status, json=Mock(return_value=data))
 
 
-@patch.dict("os.environ", {"DEEPSEEK_API_KEY":"ds", "OPENAI_API_KEY":"oa"}, clear=True)
+@patch.dict("os.environ", {"DEEPSEEK_API_KEY":"ds", "OPENAI_API_KEY":"oa", "AI_PRIMARY":"OPENAI"}, clear=True)
 class Engines(unittest.TestCase):
     @patch("requests.post")
     def test_both_channels(self, post):

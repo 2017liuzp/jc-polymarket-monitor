@@ -106,7 +106,7 @@ def norm_team_key(name: str) -> str:
 
 
 def _favorite_index(r, odds):
-    if r.get("model_version") in ("v4", "v4.1"):
+    if r.get("model_version") in ("v4", "v4.1", "v4.2"):
         return {"HOME": 0, "AWAY": 2}.get(r.get("risk_favorite"))
     return min(range(3), key=lambda i: odds[i]) if odds else None
 

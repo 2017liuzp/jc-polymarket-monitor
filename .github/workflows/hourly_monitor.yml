@@ -55,6 +55,8 @@ jobs:
           QQ_EMAIL: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.QQ_EMAIL || '' }}
           QQ_AUTH_CODE: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.QQ_AUTH_CODE || '' }}
           TO_EMAIL: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.TO_EMAIL || '' }}
+          DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+          DASHSCOPE_WORKSPACE: ${{ vars.DASHSCOPE_WORKSPACE }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           OPENAI_RELAY_KEY: ${{ secrets.OPENAI_RELAY_KEY }}
