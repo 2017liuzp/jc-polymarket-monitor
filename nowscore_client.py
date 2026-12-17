@@ -1,16 +1,10 @@
 import os
 import requests
-from urllib.parse import quote
+from urllib.parse import urlsplit, parse_qs
 
 _raw_relay = os.getenv("PROXY_500_URL", "").strip().strip('"').strip("'")
-if not _raw_relay:
-    RELAY_BASE = "http://47.96.67.182:8899/"
-elif not _raw_relay.startswith(("http://", "https://")):
-    RELAY_BASE = "http://" + _raw_relay
-else:
-    RELAY_BASE = _raw_relay
-
-RELAY_TOKEN = os.getenv("RELAY_TOKEN", "my500key888").strip()
+RELAY_BASE = _raw_relay if "://" in _raw_relay or not _raw_relay else "https://" + _raw_relay
+RELAY_TOKEN = os.getenv("RELAY_TOKEN", "").strip()
 
 EURO_URL = "https://m.nowscore.com/phone/txt/euroOdds_0_0.txt"
 ASIAN_URL = "https://m.nowscore.com/phone/txt/asianOdds_0_0.txt"
@@ -41,24 +35,28 @@ def goal_to_cn(val: str) -> str:
 
 
 def _fetch_via_relay(target_url: str) -> str:
-    if "?" in RELAY_BASE:
-        url = f"{RELAY_BASE}&url={quote(target_url, safe='')}"
-    else:
-        url = f"{RELAY_BASE.rstrip('/')}/?token={RELAY_TOKEN}&url={quote(target_url, safe='')}"
-    try:
-        r = requests.get(url, timeout=(6, 12))
-        r.raise_for_status()
-        r.encoding = "utf-8"
-        return r.text
-    except Exception:
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Referer": "https://m.nowscore.com/",
-        }
-        r = requests.get(target_url, headers=headers, timeout=(6, 12))
-        r.raise_for_status()
-        r.encoding = "utf-8"
-        return r.text
+    if RELAY_BASE:
+        try:
+            params = {"url": target_url}
+            target = urlsplit(RELAY_BASE)
+            if RELAY_TOKEN and "token" not in parse_qs(target.query):
+                if target.scheme != "https":
+                    raise ValueError("单独配置的中转令牌仅通过 HTTPS 发送")
+                params["token"] = RELAY_TOKEN
+            r = requests.get(RELAY_BASE, params=params, timeout=(6, 12), allow_redirects=False)
+            if r.status_code == 200 and r.text.strip():
+                r.encoding = "utf-8"
+                return r.text
+        except (requests.RequestException, ValueError):
+            pass
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": "https://m.nowscore.com/",
+    }
+    r = requests.get(target_url, headers=headers, timeout=(6, 12))
+    r.raise_for_status()
+    r.encoding = "utf-8"
+    return r.text
 
 
 def _parse_nowscore_txt(raw_text: str, is_euro: bool) -> dict:
@@ -137,7 +135,7 @@ def _fmt_delta(a: str, b: str) -> str:
 
 def fetch_nowscore_odds_summary() -> list:
     """
-    返回未开赛场次的欧亚指数及变化摘要列表，便于按队名匹配并喂给 Gemini
+    返回未开赛场次的欧亚指数及变化摘要列表，便于按队名匹配并提交给分析引擎
     """
     euro_data, asian_data = {}, {}
     euro_err = None

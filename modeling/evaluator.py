@@ -164,7 +164,7 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
         try:
             u_score = float(r.get("upset_score") or 0)
             if u_score >= 55:
-                if r.get("model_version") == "v4":
+                if r.get("model_version") in ("v4", "v4.1"):
                     # Settlement is against the actual frozen benchmark, not JC's shortest price.
                     favorite = str(r.get("risk_favorite") or "").lower()
                     if favorite in ("home", "away"):

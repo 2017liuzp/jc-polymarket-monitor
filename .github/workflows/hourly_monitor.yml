@@ -55,8 +55,23 @@ jobs:
           QQ_EMAIL: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.QQ_EMAIL || '' }}
           QQ_AUTH_CODE: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.QQ_AUTH_CODE || '' }}
           TO_EMAIL: ${{ (github.event_name == 'push' || inputs.mode == '采集并发送邮件') && secrets.TO_EMAIL || '' }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENAI_RELAY_KEY: ${{ secrets.OPENAI_RELAY_KEY }}
+          DEEPSEEK_RELAY_KEY: ${{ secrets.DEEPSEEK_RELAY_KEY }}
+          ALIYUN_AI_BASE_URL: ${{ secrets.ALIYUN_AI_BASE_URL }}
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          AI_PRIMARY: ${{ vars.AI_PRIMARY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
+          OPENAI_USE_RELAY: ${{ vars.OPENAI_USE_RELAY }}
+          DEEPSEEK_USE_RELAY: ${{ vars.DEEPSEEK_USE_RELAY }}
+          AI_MAX_CALLS: ${{ vars.AI_MAX_CALLS }}
+          AI_MAX_OUTPUT_TOKENS: ${{ vars.AI_MAX_OUTPUT_TOKENS }}
+          AI_SEARCH_CALLS: ${{ vars.AI_SEARCH_CALLS }}
+          ODDS_BACKUP_CALLS: ${{ vars.ODDS_BACKUP_CALLS }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
           PROXY_500_URL: ${{ secrets.PROXY_500_URL }}
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
         run: python jc_polymarket_monitor.py

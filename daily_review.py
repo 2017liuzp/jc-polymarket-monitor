@@ -23,7 +23,8 @@ except Exception:
 SENDER_EMAIL = os.getenv("QQ_EMAIL", "")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL") or SENDER_EMAIL
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+from ai_channels import Channels
+import html
 PROXY_500_URL = os.getenv("PROXY_500_URL", "").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
@@ -105,7 +106,7 @@ def norm_team_key(name: str) -> str:
 
 
 def _favorite_index(r, odds):
-    if r.get("model_version") == "v4":
+    if r.get("model_version") in ("v4", "v4.1"):
         return {"HOME": 0, "AWAY": 2}.get(r.get("risk_favorite"))
     return min(range(3), key=lambda i: odds[i]) if odds else None
 
@@ -540,43 +541,8 @@ def calc_analytics(all_settled: list[dict]) -> tuple[dict, dict, dict, dict]:
     return overall, dict(tag_stats), odds_stats, dict(league_stats)
 
 
-# ================= 5. Gemini 深度复盘诊断 =================
-def discover_best_gemini_models() -> list[str]:
-    fallback = ["gemini-2.5-pro", "gemini-2.5-flash"]
-    try:
-        resp = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=(6, 12))
-        if resp.status_code != 200:
-            return fallback
-        payload = resp.json()
-        raw_models = (payload.get("models") or []) if isinstance(payload, dict) else []
-        pros, flashes = [], []
-        for m in raw_models:
-            if not isinstance(m, dict):
-                continue
-            name = (m.get("name") or "").replace("models/", "")
-            nl = name.lower()
-            if not nl.startswith("gemini-") or "generateContent" not in (m.get("supportedGenerationMethods") or []):
-                continue
-            if any(x in nl for x in ["tts", "image", "audio", "vision", "embedding", "lyria", "robotics", "thinking"]):
-                continue
-            if "pro" in nl:
-                pros.append(name)
-            elif "flash" in nl:
-                flashes.append(name)
-
-        def sort_ver(name: str):
-            nl = name.lower()
-            ver_m = re.search(r"(\d+\.\d+)", nl)
-            return (-float(ver_m.group(1)) if ver_m else 0.0, 1 if ("preview" in nl or "exp" in nl) else 0, 1 if "lite" in nl else 0, name)
-
-        pros.sort(key=sort_ver)
-        flashes.sort(key=sort_ver)
-        return (pros[:4] + flashes[:4]) or fallback
-    except Exception:
-        return fallback
-
-
-def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], overall: dict, tag_stats: dict, odds_stats: dict) -> tuple[str, str]:
+# ================= 5. 深度复盘诊断 =================
+def fetch_ai_review(newly_settled: list[dict], all_settled: list[dict], overall: dict, tag_stats: dict, odds_stats: dict) -> tuple[str, str]:
     def fallback_text() -> str:
         lines = []
         if overall["total"] > 0:
@@ -591,8 +557,9 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
             lines.append(f"• 当前回报率最高标签为 <strong>{top[0]}</strong>（ROI {top[2]:+.1f}%），表现最弱为 <strong>{bot[0]}</strong>（ROI {bot[2]:+.1f}%）。")
         return "<br/>".join(lines) or "样本积累中，待更多完赛数据后生成深度诊断。"
 
-    if not GEMINI_API_KEY:
-        return fallback_text(), "内置量化规则（未配置 GEMINI_API_KEY）"
+    client = Channels()
+    if not client.order:
+        return fallback_text(), client.status() or "内置量化规则（无可用 AI）"
 
     recent = newly_settled if newly_settled else all_settled[-6:]
     recent_brief = [
@@ -627,50 +594,12 @@ def fetch_gemini_review(newly_settled: list[dict], all_settled: list[dict], over
         f"数据：{json.dumps({'overall': overall, 'recent': recent_brief, 'tags': tag_brief, 'odds_buckets': odds_stats}, ensure_ascii=False)}"
     )
 
-    for model_name in discover_best_gemini_models():
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
-        nl = model_name.lower()
-        is_pro = "pro" in nl
-        ver_m = re.search(r"(\d+\.\d+)", nl)
-        ver_num = float(ver_m.group(1)) if ver_m else 0.0
-        use_thinking = (ver_num >= 2.5) and ("lite" not in nl)
-        gen_cfg: dict = {"temperature": 0.15}
-        if use_thinking:
-            gen_cfg["thinkingConfig"] = {"thinkingBudget": 12288 if is_pro else 6144}
-        try:
-            resp = requests.post(
-                url,
-                json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen_cfg},
-                timeout=(10, 150 if is_pro else 90),
-            )
-            if resp.status_code == 400 and use_thinking:
-                resp = requests.post(
-                    url,
-                    json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.15}},
-                    timeout=(10, 90),
-                )
-            if resp.status_code == 200:
-                payload = resp.json()
-                cands = (payload.get("candidates") or []) if isinstance(payload, dict) else []
-                parts = ((cands[0].get("content") or {}).get("parts") or []) if cands and isinstance(cands[0], dict) else []
-                raw_txt = ""
-                for pt in reversed(parts):
-                    if isinstance(pt, dict) and not pt.get("thought") and pt.get("text"):
-                        raw_txt = str(pt["text"]).strip()
-                        break
-                if not raw_txt and parts and isinstance(parts[0], dict):
-                    raw_txt = (parts[0].get("text") or "").strip()
-                if not raw_txt:
-                    continue
-                text = raw_txt.replace("\n", "<br/>")
-                text = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", text)
-                mode_tag = f"{model_name}(满血深度思考) 深度复盘" if use_thinking else f"{model_name} 深度复盘"
-                return text, mode_tag
-        except Exception as e:
-            print(f"[Gemini复盘] {model_name} 异常: {type(e).__name__}: {e}")
-            continue
-
-    return fallback_text(), "内置量化规则（Gemini暂不可用）"
+    result, model, err = client.ask(prompt, client.order, client.deadline)
+    if not result:
+        return fallback_text(), f"内置量化规则（{err}）"
+    text = html.escape(result).replace("\n", "<br/>")
+    text = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", text)
+    return text, model + " 深度复盘 " + client.status()
 
 
 # ================= 6. 生成 HTML 邮件 =================
@@ -685,7 +614,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     metrics = audit.strategy_report(eval_settled)
     strategy_html = "<br>".join(f"{k} · {v}" for k, v in metrics.items())
     overall, tag_stats, odds_stats, league_stats = calc_analytics(eval_settled)
-    ai_html, ai_mode = fetch_gemini_review(newly_settled, eval_settled, overall, tag_stats, odds_stats)
+    ai_html, ai_mode = fetch_ai_review(newly_settled, eval_settled, overall, tag_stats, odds_stats)
 
     fav_rate = (overall["fav"] / overall["total"] * 100) if overall["total"] else 0.0
     upset_rate = (overall["upset"] / overall["total"] * 100) if overall["total"] else 0.0

@@ -93,18 +93,20 @@ def summarize(rows):
     }
 
 
-def report(records, today):
+def report(records, today, version="v4"):
     start = today - timedelta(days=7)
-    eligible = [r for r in audit.unique_rows(records) if r.get("model_version") == "v4"]
+    eligible = audit.unique_rows([r for r in records if r.get("model_version") == version])
     settled = [r for r in eligible if r.get("status") == "settled" and frozen(r)
                and r.get("result") in ("主胜", "平局", "客胜") and r.get("biz_date", "") < today.isoformat()]
     recent = [r for r in settled if r["biz_date"] >= start.isoformat()]
-    return {"version": "v4", "from": start.isoformat(), "until_exclusive": today.isoformat(),
+    return {"version": version, "from": start.isoformat(), "until_exclusive": today.isoformat(),
             "excluded_or_pending": len(eligible)-len(settled),
             "last_7_business_dates": summarize(recent), "cumulative": summarize(settled),
             "by_phase": {p: summarize([r for r in settled if r.get("phase") == p]) for p in ("早盘", "临场")}}
 
 
 if __name__ == "__main__":
-    result = report(audit.read_rows(Path("records.csv")), datetime.now(BJ).date())
+    rows, today = audit.read_rows(Path("records.csv")), datetime.now(BJ).date()
+    result = report(rows, today)
+    result["v4.1"] = report(rows, today, "v4.1")
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))

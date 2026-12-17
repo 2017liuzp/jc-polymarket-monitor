@@ -132,7 +132,7 @@ class V4(unittest.TestCase):
              return_value=([m],"周四","2026-12-17",None,None)), patch.object(monitor,"load_latest_bfindex_data",
              return_value=({},"")), patch.object(monitor,"fetch_nowscore_odds_summary",return_value=[]), \
              patch("time.time",return_value=7900), patch("smtplib.SMTP_SSL") as smtp, \
-             patch.object(monitor,"fetch_gemini_batch_analysis") as ai:
+             patch.object(monitor,"fetch_batch_analysis") as ai:
             root = Path(tmp)
             v4_sampler.collect(root)
             v4_sampler.collect(root)

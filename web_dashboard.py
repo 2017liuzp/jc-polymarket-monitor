@@ -63,7 +63,8 @@ def _serialize_item(it: dict[str, Any], ai_text: str, idx: int) -> dict[str, Any
         "kickoff": jc.get("kickoff_str") or "",
         "phase": jc.get("phase") or "早盘",
         "hours_left": jc.get("hours_left"),
-        "is_hot": bool(it.get("anomalies")),
+        "is_hot": bool(it.get("anomalies")) and it.get("alert_level") != "普通波动",
+        **({"alert_level": it["alert_level"]} if it.get("alert_level") else {}),
         "anomalies": list(it.get("anomalies") or []),
         "tags": list(it.get("signal_tags") or []),
         "had": jc.get("had"),
@@ -604,7 +605,7 @@ function renderSidebar() {
     else if (u >= 30) tags.push(`<span class="mini-tag tag-amber">冷${u}</span>`);
     if (m.quant?.best_value_bet) tags.push(`<span class="mini-tag tag-green">EV+${(m.quant.best_value_bet.ev*100).toFixed(0)}%</span>`);
     else if ((m.pin_factor?.best_ev || -99) > 0) tags.push(`<span class="mini-tag tag-green">+EV</span>`);
-    if (m.is_hot) tags.push('<span class="mini-tag tag-amber">异动</span>');
+    if (m.alert_level || m.is_hot) tags.push('<span class="mini-tag tag-amber">' + (['普通波动','值得关注','重大异动'].includes(m.alert_level) ? m.alert_level : '异动') + '</span>');
     return `
       <a class="nav-item" href="#${m.id}" data-target="${m.id}">
         <div class="nav-item-top"><span class="nav-num">${esc(m.match_num)}</span><span>${esc(m.league)} · ${esc(m.kickoff.slice(-5))}</span></div>

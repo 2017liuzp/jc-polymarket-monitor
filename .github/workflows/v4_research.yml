@@ -34,6 +34,7 @@ jobs:
       - run: pip install requests gspread google-auth
       - run: python v4_sampler.py
         env:
+          RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
           PROXY_500_URL: ${{ secrets.PROXY_500_URL }}
       - name: Commit observations without overwriting concurrent predictions
         run: |

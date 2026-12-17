@@ -561,7 +561,7 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
 
 def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dict[str, Any]:
     """
-    Pure-quantitative 4-tier strategy builder (fallback when Gemini/LLM hits 429 or timeout).
+    Pure-quantitative 4-tier strategy builder (fallback when LLM hits 429 or timeout).
     Produces the exact `_strategies` schema expected by gsheets_manager.validate_and_build_strategies:
     稳胆 / 二串≥2.0 / 二串≥3.0 / 博单≥10.0 / 风险避坑.
     """

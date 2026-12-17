@@ -1,6 +1,7 @@
 import csv
 import audit_records as audit
 import market_v4 as market
+import backup_odds
 from modeling.devig import parse_asian_line_str
 import html as html_lib
 import json
@@ -161,8 +162,7 @@ def analyze_asian_lean(ns_asian: str, intl_asian: str) -> dict:
 SENDER_EMAIL = os.getenv("QQ_EMAIL", "")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL") or SENDER_EMAIL
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_PREFERRED_MODEL = os.getenv("GEMINI_PREFERRED_MODEL", "").strip()
+from ai_channels import Channels
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
 PROXY_500_URL = os.getenv("PROXY_500_URL", "").strip()
 
@@ -1413,7 +1413,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v4", "goal_line": jc.get("goal_line", ""),
+            "model_version": "v4.1", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else ("consensus" if jc.get("euro") else ""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -1460,7 +1460,11 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         url = f"https://api.the-odds-api.com/v4/sports/{sk}/odds"
         resp = None
         # 省流优化：去掉冗余的 h2h_lay（已有 BFindex），单次只拉 h2h,spreads（省 33% 额度）
-        for mk_try in ("h2h,spreads", "h2h"):
+        # A cached zero may be from the previous quota period. Allow one refresh probe.
+        if str(remaining) == "0" and fetched_now:
+            break
+        markets = ("h2h",) if str(remaining) in ("0", "1") else ("h2h,spreads", "h2h")
+        for mk_try in markets:
             try:
                 resp = requests.get(url, params={"apiKey": ODDS_API_KEY, "regions": "eu", "markets": mk_try, "oddsFormat": "decimal"}, timeout=(6, 15))
                 if "x-requests-remaining" in resp.headers:
@@ -1471,8 +1475,10 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
                 remaining, resp = f"异常 {type(e).__name__}", None
                 break
         if not resp or resp.status_code != 200:
-            if resp:
+            if resp is not None:
                 remaining = f"报错 HTTP {resp.status_code}"
+                if resp.status_code in (401, 402, 403, 429):
+                    break
             continue
         try:
             raw_events = resp.json()
@@ -1583,7 +1589,10 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         league_cache[sk] = {"ts": now_ts, "events": ev_list}
         fetched_now.append(sk)
     all_events = [ev for v in league_cache.values() for ev in v.get("events", [])]
-    note = f"早盘省流(仅临场7.5h内点射，剩余额度：{remaining})" if not due_sports else (f"本次点射 {len(fetched_now)} 个联赛（平博欧亚，剩余额度：{remaining}）" if fetched_now else f"命中缓存 0 消耗（剩余额度：{remaining}）")
+    note = ("早盘省流（仅临场7.5h内）" if not due_sports else
+            f"更新{len(fetched_now)}个联赛" if fetched_now else
+            "使用缓存" if due_sports.issubset(league_cache) else "未获取全部联赛")
+    note += f" · The Odds API 额度状态 {remaining}"
     return all_events, {"leagues": league_cache, "remaining": remaining}, note
 
 
@@ -2130,7 +2139,8 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
                 reasons.append(f"胜平负{lbl}降水{abs(diff):.2f}")
             elif diff >= 0.08:
                 reasons.append(f"胜平负{lbl}大幅升水+{diff:.2f}")
-    base_hhad = init.get("hhad") or prev.get("hhad")
+    base_hhad = next((q.get("hhad") for q in (init, prev) if q.get("hhad") and
+                      q.get("goal_line") == jc.get("goal_line")), None)
     if jc["hhad"] and len(jc["hhad"]) >= 3 and base_hhad and len(base_hhad) >= 3:
         for i, lbl in enumerate(("让胜", "让平", "让负")):
             if jc["hhad"][i] is None or base_hhad[i] is None:
@@ -2142,12 +2152,34 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
     pf = jc.get("pin_factor")
     if pf:
         if pf.get("steam_dir"):
-            reasons.append(f"平博概率上调→{pf['steam_dir']}+{pf['steam_delta']:.1f}%")
+            reasons.append(f"{pf.get('source') or '参考'}概率上调→{pf['steam_dir']}+{pf['steam_delta']:.1f}%")
         if pf.get("jc_evs") and any(ev > 0 for ev in pf["jc_evs"]):
             best_i = max(range(3), key=lambda i: pf["jc_evs"][i])
             lbl = ["主胜", "平局", "客胜"][best_i]
-            reasons.append(f"平博锚定{lbl}+EV({pf['jc_evs'][best_i]:+.1f}%)")    
+            reasons.append(f"{pf.get('source') or '参考'}锚定{lbl}+EV({pf['jc_evs'][best_i]:+.1f}%)")
     return reasons
+
+
+def alert_level(jc, init, prev, reasons):
+    """Provisional thresholds on de-vigged probability changes, not outcome probabilities."""
+    if not reasons:
+        return ""
+    pf = jc.get("pin_factor") or {}
+    label = pf.get("steam_dir")
+    notable = bool(label or any(x.startswith(("PM成交激增", "竞彩/欧赔", "欧赔凯利")) for x in reasons))
+    for field in ("had", "hhad"):
+        base = next((r.get(field) for r in (init, prev) if market.triple(r.get(field))
+                     and (field == "had" or jc.get("goal_line") == r.get("goal_line"))), None)
+        cur = market.triple(jc.get(field))
+        if not base or not cur:
+            continue
+        moves = [round(a-b, 1) for a, b in zip(norm_probs(cur), norm_probs(market.triple(base)))]
+        if max(map(abs, moves)) >= 2:
+            notable = True
+        if field == "had" and label in ("主胜", "平局", "客胜") and (pf.get("steam_delta") or 0) >= 3:
+            if moves[("主胜", "平局", "客胜").index(label)] >= 2:
+                return "重大异动"
+    return "值得关注" if notable else "普通波动"
 
 
 def build_clear_rule_analysis(item: dict) -> str:
@@ -2244,41 +2276,6 @@ def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None) 
     )
 
 
-def discover_best_gemini_models() -> list[str]:
-    fallback = ["gemini-2.5-pro", "gemini-2.5-flash"]
-    try:
-        resp = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=(6, 12))
-        if resp.status_code != 200:
-            return ([GEMINI_PREFERRED_MODEL] + fallback) if GEMINI_PREFERRED_MODEL else fallback
-        payload = resp.json()
-        raw_models = (payload.get("models") or []) if isinstance(payload, dict) else []
-        pros, flashes = [], []
-        for m in raw_models:
-            if not isinstance(m, dict):
-                continue
-            name = (m.get("name") or "").replace("models/", "")
-            nl = name.lower()
-            if not nl.startswith("gemini-") or "generateContent" not in (m.get("supportedGenerationMethods") or []):
-                continue
-            if any(x in nl for x in ["tts", "image", "audio", "vision", "embedding", "lyria", "robotics", "thinking"]):
-                continue
-            (pros if "pro" in nl else flashes).append(name) if ("pro" in nl or "flash" in nl) else None
-
-        def sort_ver(name: str):
-            nl = name.lower()
-            ver_m = re.search(r"(\d+\.\d+)", nl)
-            # 版本号降序优先（让最新旗舰 Pro 如 4.x/3.x-pro 排在最前），同版本正式版优先于 preview，非 lite 优先于 lite
-            return (-float(ver_m.group(1)) if ver_m else 0.0, 1 if ("preview" in nl or "exp" in nl) else 0, 1 if "lite" in nl else 0, name)
-
-        pros.sort(key=sort_ver); flashes.sort(key=sort_ver)
-        ordered = (pros[:4] + flashes[:4]) or fallback
-        if GEMINI_PREFERRED_MODEL:
-            ordered = [GEMINI_PREFERRED_MODEL] + [x for x in ordered if x != GEMINI_PREFERRED_MODEL]
-        return ordered
-    except Exception:
-        return ([GEMINI_PREFERRED_MODEL] + fallback) if GEMINI_PREFERRED_MODEL else fallback
-
-
 def _parse_ai_json_dict(raw_txt: str) -> dict | None:
     """兼容 AI 返回纯对象、嵌套对象或 JSON 数组（如 [{key, analysis}] / [{match_key: text}]），统一归一化为 dict"""
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw_txt or "").strip())
@@ -2323,97 +2320,6 @@ def _parse_ai_json_dict(raw_txt: str) -> dict | None:
                         out[str(k).strip()] = v
         return out or None
     return None
-
-
-def _call_gemini_json(
-    prompt: str,
-    models: list[str],
-    deadline: float,
-    sys_inst: str | None = None,
-) -> tuple[dict | None, str, str]:
-    last_err = ""
-    if sys_inst is None:
-        sys_inst = (
-            "你是顶级足球量化交易与盘口微观结构研究总监。"
-            "在输出每场最终结论前，必须在内部深度思考中严格完成五步推演："
-            "1) 平博/欧赔去水真概率与亚盘盘口水位基准校验；"
-            "2) 必发挂牌失衡(LOB)、大单占比(>=10%)、扣佣倒挂与换手形态核验；"
-            "3) Polymarket 胜率与平博价差及 OBI 交叉确认（剔除强队常态负OBI噪点）；"
-            "4) 静态底模与真金白银资金冲突排雷（发生冲突时优先采信资金与盘口）；"
-            "5) 自检竞彩胜平负与亚盘/让球方向完全一致，杜绝左右互搏与逢热必反。"
-        )
-    for model_name in models:
-        if time.monotonic() >= deadline:
-            last_err = last_err or "总耗时超限"
-            break
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
-        nl = model_name.lower()
-        is_pro = "pro" in nl
-        read_timeout = 240 if is_pro else 180
-        ver_m = re.search(r"(\d+\.\d+)", nl)
-        ver_num = float(ver_m.group(1)) if ver_m else 0.0
-        use_thinking = (ver_num >= 2.5) and ("lite" not in nl)
-        thinking_budget = 16384 if is_pro else 8192
-        for attempt in range(2):
-            if time.monotonic() >= deadline:
-                break
-            gen_cfg: dict = {
-                "responseMimeType": "application/json",
-                "temperature": 0.15,
-            }
-            if use_thinking:
-                gen_cfg["thinkingConfig"] = {"thinkingBudget": thinking_budget}
-            try:
-                resp = requests.post(
-                    url,
-                    json={
-                        "systemInstruction": {"parts": [{"text": sys_inst}]},
-                        "contents": [{"parts": [{"text": prompt}]}],
-                        "generationConfig": gen_cfg,
-                    },
-                    timeout=(10, read_timeout),
-                )
-                if resp.status_code == 200:
-                    payload = resp.json()
-                    cands = (payload.get("candidates") or []) if isinstance(payload, dict) else []
-                    parts = ((cands[0].get("content") or {}).get("parts") or []) if cands and isinstance(cands[0], dict) else []
-                    # thinking 模型可能返回多个 part（thought part + 最终文本 part），取最后一个非 thought 文本
-                    raw_txt = ""
-                    for pt in reversed(parts):
-                        if isinstance(pt, dict) and not pt.get("thought") and pt.get("text"):
-                            raw_txt = str(pt["text"]).strip()
-                            break
-                    if not raw_txt and parts and isinstance(parts[0], dict):
-                        raw_txt = str(parts[0].get("text") or "").strip()
-                    if not raw_txt:
-                        last_err = f"{model_name} 空响应"
-                        print(f"[Gemini] 跳过: {last_err}")
-                        break
-                    parsed = _parse_ai_json_dict(raw_txt)
-                    if isinstance(parsed, dict):
-                        mode_tag = f"{model_name}(满血深度思考) 智能体研判" if use_thinking else f"{model_name} 智能体深度研判"
-                        return parsed, mode_tag, ""
-                    last_err = f"{model_name} 返回非dict JSON"
-                    print(f"[Gemini] 跳过: {last_err} | 片段={raw_txt[:120]!r}")
-                    break
-                if resp.status_code == 400 and use_thinking:
-                    # 若个别模型不支持高 thinkingBudget 或 thinkingConfig，先降档到 4096 再降级关闭
-                    if thinking_budget > 4096:
-                        thinking_budget = 4096
-                    else:
-                        use_thinking = False
-                    continue
-                last_err = f"{model_name} HTTP {resp.status_code}"
-                print(f"[Gemini] 跳过: {last_err}")
-                if resp.status_code in (429, 503) and attempt == 0:
-                    time.sleep(8 if resp.status_code == 429 else 3)
-                    continue
-                break
-            except Exception as e:
-                last_err = f"{model_name} {type(e).__name__}"
-                print(f"[Gemini] 跳过: {last_err}")
-                break
-    return None, "", last_err
 
 
 def _build_match_brief(it: dict) -> dict:
@@ -2501,7 +2407,7 @@ def _build_match_brief(it: dict) -> dict:
         "euro_avg": jc["euro"], "euro_pinnacle": jc["euro_pin"], "euro_soft": jc.get("euro_soft"), "ah_water_split": jc.get("ah_water_split"), "kelly_variance": jc["kelly_var"],
         "odds_trajectory": (jc.get("odds_trajectory") or None) if len(jc.get("odds_trajectory") or []) >= 2 else None,
         "pinnacle_price_discovery": jc.get("pin_factor") or None,
-        "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": bf_arb_brief, "betfair_500_volume": bf500_brief,
+        "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": None if bfindex_brief or bf500_brief else bf_arb_brief, "betfair_500_volume": None if bfindex_brief else bf500_brief,
         "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
         "nowscore_euro": jc.get("ns_euro") or None, "nowscore_asian": jc.get("ns_asian") or None,
         "cross_validation": it["cross_data"], "signal_tags": it["signal_tags"],
@@ -2513,167 +2419,25 @@ def _build_match_brief(it: dict) -> dict:
     }
 
 
-def fetch_gemini_injury_intel(
-    items: list,
-    max_matches: int = 12,
-    api_key: str | None = None,
-    timeout: tuple[int, int] = (8, 40),
-    chunk_size: int = 3,
-    models: list[str] | None = None,
-    diag_out: list[str] | None = None,
-) -> int:
-    """Fallback Google Search grounding via Gemini Flash for matches lacking ESPN injury data."""
-    key_tok = api_key if api_key is not None else GEMINI_API_KEY
-    if not key_tok or not items:
-        return 0
-
-    targets: list[dict] = []
+def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = None) -> tuple[dict, str]:
+    client = Channels()
+    models = client.order
+    if not models or not items:
+        return {}, "V4.1 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+    targets = []
     for it in items:
-        jc = it.get("jc") or {}
-        if jc.get("web_injury_note") or jc.get("web_injury_status"):
-            continue
-        q_ctx = (it.get("quant") or {}).get("context") or {}
-        lu = q_ctx.get("lineup_injury") or {}
-        has_espn_injuries = bool(lu.get("home_injuries") or lu.get("away_injuries"))
-        if has_espn_injuries:
-            continue
-        targets.append(it)
+        jc = it["jc"]
+        lu = ((it.get("quant") or {}).get("context") or {}).get("lineup_injury") or {}
+        if not (jc.get("web_injury_note") or jc.get("web_injury_status") or lu.get("home_injuries") or lu.get("away_injuries")):
+            targets.append(jc)
+    targets.sort(key=lambda j: j.get("kickoff_ts") or float("inf"))
+    injury = client.injuries(targets)
+    def summary(result, tag=""):
+        count = sum(bool(result.get(it["jc"]["key"])) for it in items)
+        modes = "、".join(client.used) or "内置规则"
+        note = " · " + client.status() if client.errors else ""
+        return result, f"V4.1 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
-    # 优先临场场次，最多查 max_matches 场
-    targets.sort(key=lambda x: (0 if (x.get("jc") or {}).get("phase") == "临场" else 1))
-    targets = targets[:max_matches]
-    if not targets:
-        return 0
-
-    from concurrent.futures import ThreadPoolExecutor
-    from modeling.entity_mapper import cn_to_en_key
-
-    # Prefer discovered Flash models (faster & higher quota for Google Search grounding), then fallback
-    raw_models = list(models) if models else discover_best_gemini_models()
-    flash_first = [m for m in raw_models if "flash" in m.lower()] + [m for m in raw_models if "flash" not in m.lower()]
-    for fb in ("gemini-2.5-flash", "gemini-2.0-flash"):
-        if fb not in flash_first:
-            flash_first.append(fb)
-    search_models = flash_first[:4]
-
-    def _query_chunk(chunk_items: list[dict]) -> tuple[int, int, str]:
-        match_lines: list[str] = []
-        id_map: dict[str, dict] = {}
-        key_map: dict[str, dict] = {}
-        for idx, it in enumerate(chunk_items, start=1):
-            jc = it["jc"]
-            k = jc.get("key") or f"{jc.get('home','')}_{jc.get('away','')}"
-            id_map[str(idx)] = jc
-            key_map[k] = jc
-            h_cn, a_cn = jc.get("home", ""), jc.get("away", "")
-            h_en, a_en = cn_to_en_key(h_cn), cn_to_en_key(a_cn)
-            en_tag = f" ({h_en} vs {a_en})" if (h_en and a_en) else ""
-            ko = jc.get("kickoff_str") or ""
-            match_lines.append(f"[{idx}] {k} | {jc.get('league','')} | {h_cn} vs {a_cn}{en_tag} | {ko}")
-
-        prompt = (
-            "请联网检索以下足球比赛的官方公告与权威体育媒体赛前伤停/停赛/大名单情报（优先俱乐部官网、联赛官方、ESPN、BBC、Sky Sports、L'Équipe、Transfermarkt等，严禁编造）。\n"
-            "重点排查：核心前锋/射手/主力门将/主力中卫的伤病、停赛、国家队征召或未入大名单（ruled out / injured / suspended / not in squad）。\n"
-            "严格按如下格式每场只输出一行：`[编号] 伤停摘要(信源)`（不超过70字；若未见重要缺阵则输出 `[编号] 无重大伤停情报`）：\n"
-            + "\n".join(match_lines)
-        )
-
-        raw_txt = ""
-        last_err = ""
-        for model_name in search_models:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key_tok}"
-            try:
-                resp = requests.post(
-                    url,
-                    json={
-                        "contents": [{"parts": [{"text": prompt}]}],
-                        "tools": [{"google_search": {}}],
-                        "generationConfig": {"temperature": 0.1},
-                    },
-                    timeout=timeout,
-                )
-                if resp.status_code != 200:
-                    last_err = f"{model_name} HTTP {resp.status_code}: {resp.text[:100]}"
-                    continue
-                payload = resp.json()
-                cands = (payload.get("candidates") or []) if isinstance(payload, dict) else []
-                parts = ((cands[0].get("content") or {}).get("parts") or []) if cands and isinstance(cands[0], dict) else []
-                # Skip thought parts if any; join actual text parts
-                raw_txt = "\n".join(
-                    str(p.get("text") or "")
-                    for p in parts
-                    if isinstance(p, dict) and not p.get("thought") and p.get("text")
-                )
-                if raw_txt.strip():
-                    break
-                last_err = f"{model_name} 返回空文本"
-            except Exception as e:
-                last_err = f"{model_name} 异常: {e}"
-
-        if not raw_txt.strip():
-            print(f"[伤停联网兜底] 分批失败({len(chunk_items)}场): {last_err}")
-            return 0, 0, last_err
-
-        c_filled = 0
-        c_checked = 0
-        for line in raw_txt.splitlines():
-            m = re.match(r"^\s*(?:[-*•]\s*)?[`*]*\[([^\]]+)\][`*]*\s*[:：\-]?\s*(.+?)\s*$", line)
-            if not m:
-                continue
-            tag_id, note = m.group(1).strip(), m.group(2).strip()
-            jc_target = id_map.get(tag_id) or key_map.get(tag_id)
-            if not jc_target:
-                for jc_cand in id_map.values():
-                    h_c, a_c = jc_cand.get("home", ""), jc_cand.get("away", "")
-                    if h_c and a_c and (h_c in tag_id or (h_c in line and a_c in line)):
-                        jc_target = jc_cand
-                        break
-            if jc_target and note:
-                c_checked += 1
-                if "无重大伤停" in note or "暂无" in note[:4]:
-                    jc_target["web_injury_status"] = "未见重大伤停/停赛公告"
-                else:
-                    jc_target["web_injury_note"] = note[:120]
-                    c_filled += 1
-        if c_checked == 0:
-            err_msg = f"解析0场({raw_txt[:80]!r})"
-            print(f"[伤停联网兜底] {err_msg}")
-            return 0, 0, err_msg
-        return c_checked, c_filled, ""
-
-    chunks = [targets[i : i + max(1, chunk_size)] for i in range(0, len(targets), max(1, chunk_size))]
-    total_checked = 0
-    total_filled = 0
-    chunk_errs: list[str] = []
-    if len(chunks) == 1:
-        ch, fi, err = _query_chunk(chunks[0])
-        total_checked, total_filled = ch, fi
-        if err:
-            chunk_errs.append(err)
-    else:
-        with ThreadPoolExecutor(max_workers=min(3, len(chunks))) as ex:
-            for ch, fi, err in ex.map(_query_chunk, chunks):
-                total_checked += ch
-                total_filled += fi
-                if err:
-                    chunk_errs.append(err)
-    print(f"[伤停联网兜底] Gemini Search 核查 {total_checked}/{len(targets)} 场，补充伤停/轮换风险 {total_filled} 场")
-    if diag_out is not None:
-        if total_checked == 0 and chunk_errs:
-            diag_out.append(f"伤停检索失败({chunk_errs[0][:60]})")
-        else:
-            diag_out.append(f"伤停核查{total_checked}/{len(targets)}场")
-    return total_filled
-
-
-def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = None) -> tuple[dict, str]:
-    if not GEMINI_API_KEY or not items:
-        return {}, "内置量化规则"
-
-    models = discover_best_gemini_models()
-    inj_diag: list[str] = []
-    fetch_gemini_injury_intel(items[:15], max_matches=12, timeout=(8, 40), models=models, diag_out=inj_diag)
-    inj_suffix = f" | {inj_diag[0]}" if inj_diag else ""
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
 
@@ -2704,7 +2468,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
         "  2) 若同为临场期，仅当至少两项机构核心指标异动（亚指升降盘或水位>=0.05、平博真概率变动>=3%、BFindex亚盘/挂牌反转、PM OBI反转>=0.20）时才推翻原结论；\n"
         "  3) 无论是否变观点，必须在【评级与倾向】最前面标出【观点延续】/【观点微调】/【临场反转】，一旦方向或星级变化，必须用具体前后数值说明变观点的依据！\n"
         "【平博价格发现因子规则】\n"
-        "- 若 pinnacle_price_discovery 存在，平博去水概率代表聪明钱公允定价；若出现 steam_dir（⚡锐利资金），代表职业资金修正定价，严禁盲目反买；正期望(+EV)优先考量，仅当热门EV相对同场另两项明显偏低(差值>=6%)且伴随盘口/资金背离时才规避单博。\n"
+        "- 按 pinnacle_price_discovery.source 标明实际来源。只有平博可称为平博，不能把欧赔汇总、捷报或必发标为平博。价格变化不能证明资金身份或动机。\n"
         "为每场输出一段果断、专业的中文研判（140~190字），严格按以下3行格式输出（用 \\n 换行）：\n"
         "【评级与倾向】若有历史观点先标【观点延续】/【观点微调】/【临场反转】，再给信心星级（★★★★★极稳 / ★★★★较稳 / ★★★常规 / ★★防冷 / ★高危）；明确竞彩胜平负、让球方向；若有亚指，必须写出具体队名和让球/受让盘口；\n"
         "【筹码与资金博弈】明确拆解“散户端是否过热”与“机构端（平博+BFindex标盘/亚盘+PM盘口）是顺势承接还是借势出货”，如观点有变化点明具体突变指标；\n"
@@ -2736,9 +2500,15 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
         deadline: float,
         sys_inst: str | None = None,
     ) -> tuple[dict | None, str, str]:
-        if GEMINI_API_KEY:
-            return _call_gemini_json(prompt_txt, models, deadline, sys_inst=sys_inst)
-        return None, "", "未配置 GEMINI_API_KEY"
+        def valid(data):
+            if not isinstance(data, dict):
+                return False
+            if sys_inst:
+                return isinstance(data.get("revised_verdicts"), dict) and isinstance(data.get("revised_strategies"), dict)
+            if prompt_txt.startswith(base_rules):
+                return any(k != "_strategies" for k in _normalize_ai_match_keys(data))
+            return any(isinstance(data.get(k), dict) for k in ("_strategies", "稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0", "风险避坑"))
+        return client.ask(prompt_txt, models, deadline, sys_inst, _parse_ai_json_dict, valid)
 
     def _run_red_team_critic(
         draft_map: dict,
@@ -2794,7 +2564,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             "请对以下主分析师的初版研判（draft_verdict）及策略组合（draft_strategies）逐场执行 5 项红队硬核审计：\n"
             "1. 检查方向与来源，分清主平客。禁止将盈亏模拟、成交额或单一挂单当成反向证据。\n"
             "2. 同源反演、交易所多项因子不能重复加权，不按标签数量强制改判。\n"
-            "3. 【方向自洽审计】竞彩1X2与让球/亚盘方向是否左右互搏（如写主/平却推客受让）？有矛盾必须强制统一！\n"
+            "3. 【方向自洽审计】分开核对胜平负、竞彩让球、亚盘及盘口符号。赢球未赢盘可以共存。\n"
             "4. 【中盘、伤停与领头庄审计】1.60~2.10中盘热门过热、核心伤停/轮换、尖庄领动/散户庄偏热、或上盘低位换手(防小胜难穿盘)是否遗漏？\n"
             "5. 【策略组合审计】若 draft_strategies 存在，检查稳胆/二串是否混入证据C/D级、冷门分>=30或被你改判降星的场次，若有则修正。\n"
             "严格返回纯 JSON 对象（不要 markdown 代码块）：\n"
@@ -2806,7 +2576,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             + json.dumps({"matches": audit_items, "draft_strategies": draft_map.get("_strategies")}, ensure_ascii=False)
         )
         try:
-            res_c, _, err_c = _run_llm(critic_prompt, cand_models, critic_deadline, sys_inst=critic_sys)
+            res_c, reviewer, err_c = _run_llm(critic_prompt, list(reversed(cand_models)), critic_deadline, sys_inst=critic_sys)
             if not isinstance(res_c, dict):
                 if err_c:
                     print(f"[红队审校跳过] {err_c}")
@@ -2825,7 +2595,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
                     out_map["_strategies"] = rev_s
             tag = f" + 红队风控改判{revised_cnt}场" if revised_cnt > 0 else " + 红队风控复核通过"
             print(f"[红队审校完成] 审校 {len(target_keys)} 场，改判 {revised_cnt} 场")
-            return out_map, tag
+            return out_map, " · " + reviewer.split("/")[0] + tag
         except Exception as e:
             print(f"[红队审校异常] {type(e).__name__}: {e}")
             return draft_map, ""
@@ -2850,9 +2620,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
                 out.setdefault(matches[0], v)
         return out
 
-    if models:
-        print(f"[Gemini] 候选模型顺序: {models}")
-    deadline = time.monotonic() + 540.0
+    deadline = client.deadline
 
     base_rules += audit.SCHEMA
     batch_prompt_tail = "返回纯JSON对象，按比赛key逐场输出。"+audit.SCHEMA
@@ -2875,11 +2643,11 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
                             parsed[mk] = mv
                     mode = mode_m or mode
             critic_deadline = max(deadline, time.monotonic() + 120.0)
-            hit_m = mode.split("(")[0].split(" ")[0]
+            hit_m = mode.split("/")[0]
             c_models = ([hit_m] + [x for x in models if x != hit_m]) if hit_m in models else list(models)
             parsed, critic_tag = _run_red_team_critic(parsed, c_models, critic_deadline)
-            return parsed, f"{mode}{critic_tag}{inj_suffix}"
-        return {}, f"AI 暂不可用({last_err})，已使用结构化规则分析{inj_suffix}"
+            return summary(parsed, critic_tag)
+        return summary({})
 
     merged: dict = {}
     used_mode = ""
@@ -2890,17 +2658,17 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
         p_chunk = base_rules + batch_prompt_tail + f"数据：{json.dumps(chunk, ensure_ascii=False)}"
         res, mode, err = _run_llm(p_chunk, cur_models, deadline)
         if res:
-            merged.update({k: v for k, v in _normalize_ai_match_keys(res).items() if k != "_strategies"})
+            merged.update({k: v for k, v in _normalize_ai_match_keys(res).items() if k in {b["key"] for b in chunk}})
             used_mode = used_mode or mode
             # 复用已成功的模型置顶，避免下一批重复撞限流模型
-            hit_m = mode.split("(")[0].split(" ")[0]
+            hit_m = mode.split("/")[0]
             if hit_m in cur_models:
                 cur_models = [hit_m] + [x for x in cur_models if x != hit_m]
         else:
             last_err = err
 
     if not merged:
-        return {}, f"AI 暂不可用({last_err})，已使用结构化规则分析{inj_suffix}"
+        return summary({})
 
     if eligible_nums:
         elig_compact = []
@@ -2952,7 +2720,7 @@ def fetch_gemini_batch_analysis(items: list, strategy_eligible_nums: set[str] | 
             print(f"[策略终审失败] {err_s}")
     critic_deadline = max(deadline, time.monotonic() + 120.0)
     merged, critic_tag = _run_red_team_critic(merged, cur_models, critic_deadline)
-    return merged, f"{used_mode or '智能体分批深度研判'}{critic_tag}{inj_suffix}"
+    return summary(merged, critic_tag)
 
 
 # ================= 主流程 =================
@@ -3029,6 +2797,8 @@ def main():
                        if audit.open_for_prediction(m)}.values())
     odds_events, new_odds_cache, odds_note = fetch_odds_api_smart(jc_matches, prev_odds_cache) if jc_matches else ([], prev_odds_cache, "")
     pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
+    if jc_matches:
+        odds_note += " · " + backup_odds.supplement(jc_matches, lambda j: match_odds_api_event(j, odds_events), _get_en_pair, _norm_en_text)
     arb_rows, arb_note = fetch_arbworld_moneyway() if jc_matches else ([], "未拉取")
     bfindex_map, bfindex_note = load_latest_bfindex_data(biz_date) if jc_matches else ({}, "")
     bf_big_trades, bf_big_note = load_latest_bfindex_big_trades() if jc_matches else ([], "")
@@ -3091,6 +2861,9 @@ def main():
         jc["home_logo"], jc["away_logo"], jc["espn_event_id"] = espn_ev["home_logo"], espn_ev["away_logo"], espn_ev["event_id"]
         jc["league_logo"] = get_league_logo_url(jc.get("league", ""))
         jc["euro"], jc["euro_pin"], jc["kelly_var"] = ev_o.get("euro"), ev_o.get("euro_pin"), ev_o.get("kelly_var")
+        if not market.triple(jc.get("euro_pin")):
+            jc["euro_pin"] = jc.get("backup_pin")
+        jc["pin_feed"] = "API-Football" if jc.get("backup_pin") else "The Odds API" if jc["euro_pin"] else ""
         jc["euro_soft"], jc["ah_water_split"] = ev_o.get("euro_soft"), ev_o.get("ah_water_split")
         jc["bf_back"], jc["bf_lay"], jc["asian"] = ev_o.get("bf_back"), ev_o.get("bf_lay"), ev_o.get("asian", "")
         jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
@@ -3150,6 +2923,8 @@ def main():
         jc["anchor_source"] = source
         if prices:
             def earlier(snapshot):
+                if source == "Pinnacle" and snapshot.get("pin_feed", "The Odds API") != jc["pin_feed"]:
+                    return None
                 return snapshot.get("anchor_prices") if snapshot.get("anchor_source") == source else None
             jc["pin_factor"] = calc_pinnacle_price_discovery(
                 list(prices), jc["had"], earlier(init_d), earlier(prev_d),
@@ -3171,7 +2946,7 @@ def main():
                 hist_pts = hist_pts[-12:]
 
         cur_state = {
-            "anchor_source": source, "anchor_prices": prices,
+            "anchor_source": source, "anchor_prices": prices, "pin_feed": jc["pin_feed"], "goal_line": jc.get("goal_line"),
             "home": jc["home"], "away": jc["away"], "bf_back": jc.get("bf_back"),
             "had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"], "euro_pin": jc["euro_pin"], "asian": jc["asian"],
             "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"], "jqs": jc["jqs"], "bf": jc["bf"],
@@ -3202,6 +2977,7 @@ def main():
             "bf500_html": build_bfindex_html(jc.get("bfindex"), bf500=jc.get("bf500")) or build_betfair_500_html(jc["bf500"]),
             "quant": quant_data, "observation_v4": observation,
             "quant_html": build_quant_html(quant_data),
+            "alert_level": alert_level(jc, init_d, prev_d, anomalies),
             "cross_data": cross_data, "anomalies": anomalies, "signal_tags": signal_tags, "bf_top": bf_top,
         })
         odds_traj = list(prev_entry.get("odds_trajectory") or [])
@@ -3211,7 +2987,7 @@ def main():
             "t": now_hm,
             "bucket": t_bucket,
             "hrs": hrs_v,
-            "pin": jc.get("euro_pin"),
+            "pin": jc.get("euro_pin"), "pin_feed": jc.get("pin_feed"),
             "soft": jc.get("euro_soft") or jc.get("euro"),
             "asian": jc.get("asian") or None,
         }
@@ -3232,10 +3008,11 @@ def main():
 
     items = [it for it in items if audit.open_for_prediction(it["jc"])]
     eligible_nums = {it["jc"]["match_num"] for it in items if it["jc"]["phase"] == "临场"}
-    ai_map, ai_mode = fetch_gemini_batch_analysis(items, strategy_eligible_nums=eligible_nums)
+    ai_map, ai_mode = fetch_batch_analysis(items, strategy_eligible_nums=eligible_nums)
     items = [it for it in items if audit.open_for_prediction(it["jc"])]
     for it_q in items:
         key = it_q["jc"]["key"]
+        it_q["engine_status"] = ai_mode
         if key in ai_map:
             ai_map[key], it_q["decision"] = audit.unpack(ai_map[key])
         w_note = it_q["jc"].get("web_injury_note") or it_q["jc"].get("web_injury_status")
@@ -3285,8 +3062,15 @@ def main():
 
     cards = []
     matched_cnt = sum(1 for x in items if x["pm"])
-    anomaly_cnt = sum(1 for x in items if x["anomalies"])
-    euro_cnt = sum(1 for x in items if x["jc"]["euro"] or x["jc"]["asian"] or x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
+    def has_pm_prices(item):
+        quotes = (item.get("pm") or {}).get("by_side") or {}
+        prices = [market.number((quotes.get(k) or {}).get("prob")) for k in market.SIDES]
+        return all(p is not None and 0 <= p <= 100 for p in prices)
+    pm_full = sum(map(has_pm_prices, items))
+    had_count = sum(bool(x["jc"].get("had")) for x in items)
+    hhad_count = sum(bool(x["jc"].get("hhad")) for x in items)
+    anomaly_cnt = sum(1 for x in items if x["anomalies"] and x.get("alert_level") != "普通波动")
+    euro_cnt = sum(1 for x in items if x["jc"].get("euro_pin") or x["jc"]["euro"] or x["jc"]["asian"] or x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
     ns_matched_cnt = sum(1 for x in items if x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
     bfindex_cnt = sum(1 for x in items if x["jc"].get("bfindex"))
     bf500_cnt, arb_matched_cnt = sum(1 for x in items if x["bf500_html"] and not x["jc"].get("bfindex")), sum(1 for x in items if x["jc"].get("bf_arb"))
@@ -3490,7 +3274,9 @@ def main():
         ai_html = "".join(ai_paras)
         evo_html = _build_ai_evolution_html(it.get("ai_history") or [], jc, pm)
 
-        is_hot = bool(it["anomalies"])
+        level = it.get("alert_level") or ("异动预警" if it["anomalies"] else "")
+        is_hot = bool(level and level != "普通波动")
+        tone = {"普通波动":"#7dd3fc", "值得关注":"#fbbf24"}.get(level, "#fb7185")
         border_color = "#fb7185" if is_hot else "#38bdf8"
         phase_pill = _mail_badge("临场", "#34d399") if jc.get("phase") == "临场" else _mail_badge("早盘", "#fbbf24")
         lg_logo = jc.get("league_logo") or ""
@@ -3518,7 +3304,7 @@ def main():
             <div style="font-size:18px;font-weight:600;margin:4px 0;">
               {h_logo_img}{jc['home']} <span style="color:#aabad0;font-size:13px;">vs</span> {jc['away']}{a_logo_img}
             </div>
-            <div>{_mail_badge("异动预警", "#fb7185") if is_hot else ""}{''.join(badges)}{quick_links}</div>
+            <div>{_mail_badge(level, tone) if level else ""}{''.join(badges)}{quick_links}</div>
           </div>
           <div style="padding:0 10px 12px;">
             {kpi_strip_html}
@@ -3627,9 +3413,9 @@ def main():
           <div style="margin-bottom:6px;"><strong style="color:#7dd3fc;font-size:14px;">数据来源与引擎</strong>　<span style="color:#aabad0;font-size:12px;">已归档 records.csv</span></div>
           <div><strong style="color:#aabad0;">欧亚状态：</strong>{odds_note}</div>
           <div><strong style="color:#aabad0;">捷报：</strong>{ns_note}（命中 {ns_matched_cnt} 场）</div>
-          <div><strong style="color:#aabad0;">选号盈亏：</strong>{jc_rate_note}（命中 {jc_off_cnt} 场）</div>
+          <div><strong style="color:#aabad0;">选号盈亏：</strong>{jc_rate_note}（命中 {jc_off_cnt} 场）· 胜平负赔率 {had_count} 场，竞彩让球 {hhad_count} 场</div>
           <div><strong style="color:#aabad0;">必发：</strong>{bf_status}</div>
-          <div><strong style="color:#aabad0;">Polymarket：</strong>匹配 {matched_cnt} 场</div>
+          <div><strong style="color:#aabad0;">Polymarket：</strong>匹配 {matched_cnt} 场，胜平负三项齐全 {pm_full} 场</div>
           <div><strong style="color:#aabad0;">引擎：</strong>{ai_mode}</div>
         </div>
         {_mail_panel(err_banner)}
