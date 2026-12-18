@@ -4,25 +4,110 @@
     "fails": 0,
     "reason": "人机验证",
     "probe": false,
-    "until": 1797596486.430294
+    "until": 1797599497.4792345
   },
-  "_updated_at": "2026-12-18 20:11",
+  "_updated_at": "2026-12-18 20:41",
   "_bf_window": {
     "标盘": {
       "ids": [
-        "1797615000.0|弗洛西诺内|拉齐奥|1797593880.0|2.16|标盘|客胜|买|27096|2/18  19:38",
-        "1797615000.0|弗洛西诺内|拉齐奥|1797594420.0|2.18|标盘|客胜|卖|13288|2/18  19:47",
         "1797615000.0|弗洛西诺内|拉齐奥|1797595020.0|2.18|标盘|客胜|卖|24000|2/18  19:57",
         "1797615000.0|弗洛西诺内|拉齐奥|1797595320.0|2.16|标盘|客胜|买|11248|2/18  20:02",
         "1797615000.0|弗洛西诺内|拉齐奥|1797595560.0|2.16|标盘|客胜|平|11842|2/18  20:06",
         "1797622200.0|拜仁慕尼黑|云达不莱梅|1797595320.0|1.38|标盘|主胜|卖|103961|2/18  20:02",
+        "1797622200.0|拜仁慕尼黑|云达不莱梅|1797596160.0|1.37|标盘|主胜|平|24332|2/18  20:16",
         "1797624000.0|西布罗姆维奇|谢菲尔德联|1797594660.0|3.45|标盘|平局|平|15076|2/18  19:51",
-        "1797692400.0|利兹联|富勒姆|1797592860.0|1.87|标盘|主胜|平|13509|2/18  19:21",
-        "1797692400.0|曼彻斯特城|赫尔城|1797594660.0|1.29|标盘|主胜|卖|109762|2/18  19:51",
-        "1797701400.0|利物浦|托特纳姆热刺|1797592680.0|4.0|标盘|平局|平|14072|2/18  19:18"
+        "1797784200.0|阿森纳|曼彻斯特联|1797596880.0|1.43|标盘|主胜|卖|29089|2/18  20:28",
+        "1797795900.0|亚特兰大|那不勒斯|1797596460.0|2.58|标盘|主胜|买|53730|2/18  20:21",
+        "1797795900.0|亚特兰大|那不勒斯|1797596460.0|4.1|标盘|平局|卖|12582|2/18  20:21",
+        "1797795900.0|亚特兰大|那不勒斯|1797597240.0|2.58|标盘|主胜|平|14025|2/18  20:34"
       ],
-      "latest": 1797595560.0,
+      "latest": 1797597240.0,
       "recent": [
+        {
+          "kickoff_ts": 1797795900.0,
+          "record_ts": 1797597240.0,
+          "hours_before_kickoff": 55.18,
+          "league": "意甲",
+          "home": "亚特兰大",
+          "away": "那不勒斯",
+          "total_vol": 235580,
+          "market": "标盘",
+          "option": "主胜",
+          "price": 2.58,
+          "amount": 14025,
+          "pct": 6.0,
+          "pct_str": "6%",
+          "side": "平",
+          "record_time": "2/18  20:34"
+        },
+        {
+          "kickoff_ts": 1797784200.0,
+          "record_ts": 1797596880.0,
+          "hours_before_kickoff": 52.03,
+          "league": "英超",
+          "home": "阿森纳",
+          "away": "曼彻斯特联",
+          "total_vol": 200072,
+          "market": "标盘",
+          "option": "主胜",
+          "price": 1.43,
+          "amount": 29089,
+          "pct": 14.5,
+          "pct_str": "15%",
+          "side": "卖",
+          "record_time": "2/18  20:28"
+        },
+        {
+          "kickoff_ts": 1797795900.0,
+          "record_ts": 1797596460.0,
+          "hours_before_kickoff": 55.4,
+          "league": "意甲",
+          "home": "亚特兰大",
+          "away": "那不勒斯",
+          "total_vol": 221555,
+          "market": "标盘",
+          "option": "主胜",
+          "price": 2.58,
+          "amount": 53730,
+          "pct": 24.2,
+          "pct_str": "24%",
+          "side": "买",
+          "record_time": "2/18  20:21"
+        },
+        {
+          "kickoff_ts": 1797795900.0,
+          "record_ts": 1797596460.0,
+          "hours_before_kickoff": 55.4,
+          "league": "意甲",
+          "home": "亚特兰大",
+          "away": "那不勒斯",
+          "total_vol": 60324,
+          "market": "标盘",
+          "option": "平局",
+          "price": 4.1,
+          "amount": 12582,
+          "pct": 20.9,
+          "pct_str": "21%",
+          "side": "卖",
+          "record_time": "2/18  20:21"
+        },
+        {
+          "kickoff_ts": 1797622200.0,
+          "record_ts": 1797596160.0,
+          "hours_before_kickoff": 7.23,
+          "league": "德甲",
+          "home": "拜仁慕尼黑",
+          "away": "云达不莱梅",
+          "total_vol": 2207512,
+          "market": "标盘",
+          "option": "主胜",
+          "price": 1.37,
+          "amount": 24332,
+          "pct": 1.1,
+          "pct_str": "1%",
+          "side": "平",
+          "record_time": "2/18  20:16"
+        },
         {
           "kickoff_ts": 1797615000.0,
           "record_ts": 1797595560.0,
@@ -141,92 +226,194 @@
           "pct_str": "2%",
           "side": "卖",
           "record_time": "2/18  19:47"
-        },
-        {
-          "kickoff_ts": 1797615000.0,
-          "record_ts": 1797593880.0,
-          "hours_before_kickoff": 5.87,
-          "league": "意甲",
-          "home": "弗洛西诺内",
-          "away": "拉齐奥",
-          "total_vol": 860341,
-          "market": "标盘",
-          "option": "客胜",
-          "price": 2.16,
-          "amount": 27096,
-          "pct": 3.1,
-          "pct_str": "3%",
-          "side": "买",
-          "record_time": "2/18  19:38"
-        },
-        {
-          "kickoff_ts": 1797692400.0,
-          "record_ts": 1797592860.0,
-          "hours_before_kickoff": 27.65,
-          "league": "英超",
-          "home": "利兹联",
-          "away": "富勒姆",
-          "total_vol": 190123,
-          "market": "标盘",
-          "option": "主胜",
-          "price": 1.87,
-          "amount": 13509,
-          "pct": 7.1,
-          "pct_str": "7%",
-          "side": "平",
-          "record_time": "2/18  19:21"
-        },
-        {
-          "kickoff_ts": 1797701400.0,
-          "record_ts": 1797592680.0,
-          "hours_before_kickoff": 30.2,
-          "league": "英超",
-          "home": "利物浦",
-          "away": "托特纳姆热刺",
-          "total_vol": 103675,
-          "market": "标盘",
-          "option": "平局",
-          "price": 4.0,
-          "amount": 14072,
-          "pct": 13.6,
-          "pct_str": "14%",
-          "side": "平",
-          "record_time": "2/18  19:18"
-        },
-        {
-          "kickoff_ts": 1797775200.0,
-          "record_ts": 1797592560.0,
-          "hours_before_kickoff": 50.73,
-          "league": "英超",
-          "home": "桑德兰",
-          "away": "水晶宫",
-          "total_vol": 103669,
-          "market": "标盘",
-          "option": "平局",
-          "price": 3.45,
-          "amount": 48464,
-          "pct": 46.8,
-          "pct_str": "47%",
-          "side": "卖",
-          "record_time": "2/18  19:16"
         }
       ]
     },
     "大小": {
       "ids": [
-        "1797613200.0|尼斯|图卢兹|1797594240.0|1.68|大小|大|买|812|2/18  19:44",
-        "1797613200.0|尼斯|图卢兹|1797594240.0|2.48|大小|小|卖|411|2/18  19:44",
-        "1797613200.0|尼斯|图卢兹|1797594780.0|1.68|大小|大|买|593|2/18  19:53",
-        "1797615000.0|纽伦堡|奥斯纳布克|1797594840.0|1.61|大小|大|卖|158|2/18  19:54",
-        "1797624000.0|西布罗姆维奇|谢菲尔德联|1797595200.0|1.76|大小|小|买|178|2/18  20:00",
-        "1797690600.0|美因茨|科隆|1797594660.0|2.54|大小|小|买|282|2/18  19:51",
-        "1797701400.0|利物浦|托特纳姆热刺|1797594720.0|1.7|大小|大|平|323|2/18  19:52",
-        "1797771600.0|巴列卡诺|马拉加|1797595020.0|1.72|大小|大|买|249|2/18  19:57",
-        "1797775200.0|桑德兰|水晶宫|1797594300.0|2.06|大小|大|卖|3451|2/18  19:45",
-        "1797779700.0|维戈塞尔塔|马德里竞技队|1797595380.0|1.95|大小|小|卖|2371|2/18  20:03"
+        "1797613200.0|尼斯|图卢兹|1797597360.0|2.46|大小|小|平|217|2/18  20:36",
+        "1797615000.0|弗洛西诺内|拉齐奥|1797596160.0|1.41|大小|大|平|201|2/18  20:16",
+        "1797615000.0|纽伦堡|奥斯纳布克|1797596580.0|1.63|大小|大|卖|412|2/18  20:23",
+        "1797615000.0|纽伦堡|奥斯纳布克|1797596580.0|2.58|大小|小|平|183|2/18  20:23",
+        "1797615000.0|纽伦堡|奥斯纳布克|1797597420.0|1.63|大小|大|平|206|2/18  20:37",
+        "1797622200.0|拜仁慕尼黑|云达不莱梅|1797596160.0|1.28|大小|大|买|367|2/18  20:16",
+        "1797658200.0|长崎航海|浦和红钻|1797597120.0|2.2|大小|小|买|445|2/18  20:32",
+        "1797683400.0|布伦特福德|纽卡斯尔联|1797596580.0|2.46|大小|小|平|673|2/18  20:23",
+        "1797692400.0|伯恩茅斯|考文垂|1797596040.0|1.63|大小|大|卖|835|2/18  20:14",
+        "1797701400.0|利物浦|托特纳姆热刺|1797596460.0|1.7|大小|大|平|329|2/18  20:21"
       ],
-      "latest": 1797595380.0,
+      "latest": 1797597420.0,
       "recent": [
+        {
+          "kickoff_ts": 1797615000.0,
+          "record_ts": 1797597420.0,
+          "hours_before_kickoff": 4.88,
+          "league": "德乙",
+          "home": "纽伦堡",
+          "away": "奥斯纳布克",
+          "total_vol": 11796,
+          "market": "大小",
+          "option": "大",
+          "price": 1.63,
+          "amount": 206,
+          "pct": 1.8,
+          "pct_str": "2%",
+          "side": "平",
+          "record_time": "2/18  20:37"
+        },
+        {
+          "kickoff_ts": 1797613200.0,
+          "record_ts": 1797597360.0,
+          "hours_before_kickoff": 4.4,
+          "league": "法杯",
+          "home": "尼斯",
+          "away": "图卢兹",
+          "total_vol": 4060,
+          "market": "大小",
+          "option": "小",
+          "price": 2.46,
+          "amount": 217,
+          "pct": 5.3,
+          "pct_str": "5%",
+          "side": "平",
+          "record_time": "2/18  20:36"
+        },
+        {
+          "kickoff_ts": 1797658200.0,
+          "record_ts": 1797597120.0,
+          "hours_before_kickoff": 16.97,
+          "league": "日联",
+          "home": "长崎航海",
+          "away": "浦和红钻",
+          "total_vol": 462,
+          "market": "大小",
+          "option": "小",
+          "price": 2.2,
+          "amount": 445,
+          "pct": 96.2,
+          "pct_str": "96%",
+          "side": "买",
+          "record_time": "2/18  20:32"
+        },
+        {
+          "kickoff_ts": 1797683400.0,
+          "record_ts": 1797596580.0,
+          "hours_before_kickoff": 24.12,
+          "league": "英超",
+          "home": "布伦特福德",
+          "away": "纽卡斯尔联",
+          "total_vol": 7065,
+          "market": "大小",
+          "option": "小",
+          "price": 2.46,
+          "amount": 673,
+          "pct": 9.5,
+          "pct_str": "10%",
+          "side": "平",
+          "record_time": "2/18  20:23"
+        },
+        {
+          "kickoff_ts": 1797615000.0,
+          "record_ts": 1797596580.0,
+          "hours_before_kickoff": 5.12,
+          "league": "德乙",
+          "home": "纽伦堡",
+          "away": "奥斯纳布克",
+          "total_vol": 11546,
+          "market": "大小",
+          "option": "大",
+          "price": 1.63,
+          "amount": 412,
+          "pct": 3.6,
+          "pct_str": "4%",
+          "side": "卖",
+          "record_time": "2/18  20:23"
+        },
+        {
+          "kickoff_ts": 1797615000.0,
+          "record_ts": 1797596580.0,
+          "hours_before_kickoff": 5.12,
+          "league": "德乙",
+          "home": "纽伦堡",
+          "away": "奥斯纳布克",
+          "total_vol": 2349,
+          "market": "大小",
+          "option": "小",
+          "price": 2.58,
+          "amount": 183,
+          "pct": 7.8,
+          "pct_str": "8%",
+          "side": "平",
+          "record_time": "2/18  20:23"
+        },
+        {
+          "kickoff_ts": 1797701400.0,
+          "record_ts": 1797596460.0,
+          "hours_before_kickoff": 29.15,
+          "league": "英超",
+          "home": "利物浦",
+          "away": "托特纳姆热刺",
+          "total_vol": 10155,
+          "market": "大小",
+          "option": "大",
+          "price": 1.7,
+          "amount": 329,
+          "pct": 3.2,
+          "pct_str": "3%",
+          "side": "平",
+          "record_time": "2/18  20:21"
+        },
+        {
+          "kickoff_ts": 1797622200.0,
+          "record_ts": 1797596160.0,
+          "hours_before_kickoff": 7.23,
+          "league": "德甲",
+          "home": "拜仁慕尼黑",
+          "away": "云达不莱梅",
+          "total_vol": 12265,
+          "market": "大小",
+          "option": "大",
+          "price": 1.28,
+          "amount": 367,
+          "pct": 3.0,
+          "pct_str": "3%",
+          "side": "买",
+          "record_time": "2/18  20:16"
+        },
+        {
+          "kickoff_ts": 1797615000.0,
+          "record_ts": 1797596160.0,
+          "hours_before_kickoff": 5.23,
+          "league": "意甲",
+          "home": "弗洛西诺内",
+          "away": "拉齐奥",
+          "total_vol": 12439,
+          "market": "大小",
+          "option": "大",
+          "price": 1.41,
+          "amount": 201,
+          "pct": 1.6,
+          "pct_str": "2%",
+          "side": "平",
+          "record_time": "2/18  20:16"
+        },
+        {
+          "kickoff_ts": 1797692400.0,
+          "record_ts": 1797596040.0,
+          "hours_before_kickoff": 26.77,
+          "league": "英超",
+          "home": "伯恩茅斯",
+          "away": "考文垂",
+          "total_vol": 6713,
+          "market": "大小",
+          "option": "大",
+          "price": 1.63,
+          "amount": 835,
+          "pct": 12.4,
+          "pct_str": "12%",
+          "side": "卖",
+          "record_time": "2/18  20:14"
+        },
         {
           "kickoff_ts": 1797779700.0,
           "record_ts": 1797595380.0,
@@ -430,200 +617,12 @@
           "pct_str": "3%",
           "side": "平",
           "record_time": "2/18  19:43"
-        },
-        {
-          "kickoff_ts": 1797613200.0,
-          "record_ts": 1797593940.0,
-          "hours_before_kickoff": 5.35,
-          "league": "法杯",
-          "home": "尼斯",
-          "away": "图卢兹",
-          "total_vol": 63374,
-          "market": "大小",
-          "option": "大",
-          "price": 1.69,
-          "amount": 175,
-          "pct": 0.3,
-          "pct_str": "0%",
-          "side": "买",
-          "record_time": "2/18  19:39"
-        },
-        {
-          "kickoff_ts": 1797692400.0,
-          "record_ts": 1797593880.0,
-          "hours_before_kickoff": 27.37,
-          "league": "英超",
-          "home": "曼彻斯特城",
-          "away": "赫尔城",
-          "total_vol": 1121,
-          "market": "大小",
-          "option": "大",
-          "price": 1.46,
-          "amount": 589,
-          "pct": 52.5,
-          "pct_str": "53%",
-          "side": "卖",
-          "record_time": "2/18  19:38"
-        },
-        {
-          "kickoff_ts": 1797624000.0,
-          "record_ts": 1797593820.0,
-          "hours_before_kickoff": 8.38,
-          "league": "英冠",
-          "home": "西布罗姆维奇",
-          "away": "谢菲尔德联",
-          "total_vol": 10632,
-          "market": "大小",
-          "option": "大",
-          "price": 2.28,
-          "amount": 448,
-          "pct": 4.2,
-          "pct_str": "4%",
-          "side": "买",
-          "record_time": "2/18  19:37"
-        },
-        {
-          "kickoff_ts": 1797615000.0,
-          "record_ts": 1797593580.0,
-          "hours_before_kickoff": 5.95,
-          "league": "意甲",
-          "home": "弗洛西诺内",
-          "away": "拉齐奥",
-          "total_vol": 12194,
-          "market": "大小",
-          "option": "大",
-          "price": 1.41,
-          "amount": 326,
-          "pct": 2.7,
-          "pct_str": "3%",
-          "side": "买",
-          "record_time": "2/18  19:33"
-        },
-        {
-          "kickoff_ts": 1797683400.0,
-          "record_ts": 1797593340.0,
-          "hours_before_kickoff": 25.02,
-          "league": "英超",
-          "home": "布伦特福德",
-          "away": "纽卡斯尔联",
-          "total_vol": 11571,
-          "market": "大小",
-          "option": "大",
-          "price": 1.68,
-          "amount": 974,
-          "pct": 8.4,
-          "pct_str": "8%",
-          "side": "买",
-          "record_time": "2/18  19:29"
-        },
-        {
-          "kickoff_ts": 1797615000.0,
-          "record_ts": 1797592740.0,
-          "hours_before_kickoff": 6.18,
-          "league": "意甲",
-          "home": "弗洛西诺内",
-          "away": "拉齐奥",
-          "total_vol": 4296,
-          "market": "大小",
-          "option": "小",
-          "price": 3.4,
-          "amount": 495,
-          "pct": 11.5,
-          "pct_str": "12%",
-          "side": "平",
-          "record_time": "2/18  19:19"
-        },
-        {
-          "kickoff_ts": 1797658200.0,
-          "record_ts": 1797592740.0,
-          "hours_before_kickoff": 18.18,
-          "league": "日联",
-          "home": "长崎航海",
-          "away": "浦和红钻",
-          "total_vol": 775,
-          "market": "大小",
-          "option": "大",
-          "price": 1.76,
-          "amount": 251,
-          "pct": 32.4,
-          "pct_str": "32%",
-          "side": "买",
-          "record_time": "2/18  19:19"
-        },
-        {
-          "kickoff_ts": 1797615000.0,
-          "record_ts": 1797592740.0,
-          "hours_before_kickoff": 6.18,
-          "league": "意甲",
-          "home": "弗洛西诺内",
-          "away": "拉齐奥",
-          "total_vol": 11865,
-          "market": "大小",
-          "option": "大",
-          "price": 1.42,
-          "amount": 146,
-          "pct": 1.2,
-          "pct_str": "1%",
-          "side": "平",
-          "record_time": "2/18  19:19"
-        },
-        {
-          "kickoff_ts": 1797613200.0,
-          "record_ts": 1797592560.0,
-          "hours_before_kickoff": 5.73,
-          "league": "法杯",
-          "home": "尼斯",
-          "away": "图卢兹",
-          "total_vol": 63180,
-          "market": "大小",
-          "option": "大",
-          "price": 1.7,
-          "amount": 2006,
-          "pct": 3.2,
-          "pct_str": "3%",
-          "side": "平",
-          "record_time": "2/18  19:16"
-        },
-        {
-          "kickoff_ts": 1797622200.0,
-          "record_ts": 1797592440.0,
-          "hours_before_kickoff": 8.27,
-          "league": "德甲",
-          "home": "拜仁慕尼黑",
-          "away": "云达不莱梅",
-          "total_vol": 11707,
-          "market": "大小",
-          "option": "大",
-          "price": 1.28,
-          "amount": 2569,
-          "pct": 21.9,
-          "pct_str": "22%",
-          "side": "买",
-          "record_time": "2/18  19:14"
-        },
-        {
-          "kickoff_ts": 1797692400.0,
-          "record_ts": 1797592320.0,
-          "hours_before_kickoff": 27.8,
-          "league": "英超",
-          "home": "伯恩茅斯",
-          "away": "考文垂",
-          "total_vol": 5856,
-          "market": "大小",
-          "option": "大",
-          "price": 1.62,
-          "amount": 636,
-          "pct": 10.9,
-          "pct_str": "11%",
-          "side": "平",
-          "record_time": "2/18  19:12"
         }
       ]
     },
     "亚盘": {
       "ids": [
         "1797613200.0|尼斯|图卢兹|1797593400.0|2.02|亚盘|Nice -0.25|买|7450|2/18  19:30",
-        "1797613200.0|尼斯|图卢兹|1797593400.0|2.32|亚盘|Nice -0.5|买|3516|2/18  19:30",
         "1797613200.0|尼斯|图卢兹|1797594240.0|1.94|亚盘|Nice -0.25|买|26120|2/18  19:44",
         "1797692400.0|利兹联|富勒姆|1797594360.0|1.87|亚盘|Fulham 0.75|平|3841|2/18  19:46",
         "1797692400.0|曼彻斯特城|赫尔城|1797593880.0|1.96|亚盘|Manchester City -1.75|卖|10664|2/18  19:38",
@@ -631,10 +630,28 @@
         "1797775200.0|桑德兰|水晶宫|1797595560.0|2.36|亚盘|Crystal Palace 0|卖|3598|2/18  20:06",
         "1797775200.0|都灵|卡利亚里|1797594300.0|2.06|亚盘|Torino -0.5|平|4149|2/18  19:45",
         "1797784200.0|柏林联合|霍芬海姆|1797594660.0|1.85|亚盘|Hoffenheim -0.5|卖|4122|2/18  19:51",
-        "1797784200.0|阿森纳|曼彻斯特联|1797594120.0|1.06|亚盘|Man Utd 4|买|3451|2/18  19:42"
+        "1797784200.0|阿森纳|曼彻斯特联|1797594120.0|1.06|亚盘|Man Utd 4|买|3451|2/18  19:42",
+        "1797795900.0|亚特兰大|那不勒斯|1797596460.0|2.58|亚盘|Atalanta -0.5|买|2820|2/18  20:21"
       ],
-      "latest": 1797595560.0,
+      "latest": 1797596460.0,
       "recent": [
+        {
+          "kickoff_ts": 1797795900.0,
+          "record_ts": 1797596460.0,
+          "hours_before_kickoff": 55.4,
+          "league": "意甲",
+          "home": "亚特兰大",
+          "away": "那不勒斯",
+          "total_vol": 22072,
+          "market": "亚盘",
+          "option": "Atalanta -0.5",
+          "price": 2.58,
+          "amount": 2820,
+          "pct": 12.8,
+          "pct_str": "13%",
+          "side": "买",
+          "record_time": "2/18  20:21"
+        },
         {
           "kickoff_ts": 1797775200.0,
           "record_ts": 1797595560.0,
@@ -753,91 +770,6 @@
           "pct_str": "16%",
           "side": "平",
           "record_time": "2/18  19:42"
-        },
-        {
-          "kickoff_ts": 1797692400.0,
-          "record_ts": 1797593880.0,
-          "hours_before_kickoff": 27.37,
-          "league": "英超",
-          "home": "曼彻斯特城",
-          "away": "赫尔城",
-          "total_vol": 12209,
-          "market": "亚盘",
-          "option": "Manchester City -1.75",
-          "price": 1.96,
-          "amount": 10664,
-          "pct": 87.3,
-          "pct_str": "87%",
-          "side": "卖",
-          "record_time": "2/18  19:38"
-        },
-        {
-          "kickoff_ts": 1797613200.0,
-          "record_ts": 1797593400.0,
-          "hours_before_kickoff": 5.5,
-          "league": "法杯",
-          "home": "尼斯",
-          "away": "图卢兹",
-          "total_vol": 32525,
-          "market": "亚盘",
-          "option": "Nice -0.25",
-          "price": 2.02,
-          "amount": 7450,
-          "pct": 22.9,
-          "pct_str": "23%",
-          "side": "买",
-          "record_time": "2/18  19:30"
-        },
-        {
-          "kickoff_ts": 1797613200.0,
-          "record_ts": 1797593400.0,
-          "hours_before_kickoff": 5.5,
-          "league": "法杯",
-          "home": "尼斯",
-          "away": "图卢兹",
-          "total_vol": 14924,
-          "market": "亚盘",
-          "option": "Nice -0.5",
-          "price": 2.32,
-          "amount": 3516,
-          "pct": 23.6,
-          "pct_str": "24%",
-          "side": "买",
-          "record_time": "2/18  19:30"
-        },
-        {
-          "kickoff_ts": 1797613200.0,
-          "record_ts": 1797593400.0,
-          "hours_before_kickoff": 5.5,
-          "league": "法杯",
-          "home": "尼斯",
-          "away": "图卢兹",
-          "total_vol": 5471,
-          "market": "亚盘",
-          "option": "Toulouse 0.25",
-          "price": 1.98,
-          "amount": 3384,
-          "pct": 61.9,
-          "pct_str": "62%",
-          "side": "卖",
-          "record_time": "2/18  19:30"
-        },
-        {
-          "kickoff_ts": 1797613200.0,
-          "record_ts": 1797593100.0,
-          "hours_before_kickoff": 5.58,
-          "league": "法杯",
-          "home": "尼斯",
-          "away": "图卢兹",
-          "total_vol": 25075,
-          "market": "亚盘",
-          "option": "Nice -0.25",
-          "price": 2.07,
-          "amount": 19343,
-          "pct": 77.1,
-          "pct_str": "77%",
-          "side": "买",
-          "record_time": "2/18  19:25"
         }
       ]
     }
@@ -845,7 +777,7 @@
   "_odds_cache": {
     "daily": {
       "day": "2026-12-18",
-      "used": 12,
+      "used": 14,
       "cap": 36
     },
     "leagues": {
@@ -2875,29 +2807,515 @@
           }
         ],
         "separate_books": true
+      },
+      "soccer_efl_champ": {
+        "ts": 1797597677.4891691,
+        "events": [
+          {
+            "euro_updated": "2026-12-18T12:40:19Z",
+            "home": "West Bromwich Albion",
+            "away": "Sheffield United",
+            "sport_key": "soccer_efl_champ",
+            "commence_ts": 1797624000.0,
+            "euro": [
+              2.05,
+              3.27,
+              3.51
+            ],
+            "euro_pin": [
+              2.16,
+              3.37,
+              3.68
+            ],
+            "pin_updated": "2026-12-18T12:41:13Z",
+            "euro_soft": [
+              2.08,
+              3.2,
+              3.49
+            ],
+            "ah_water_split": null,
+            "kelly_var": [
+              0.14,
+              0.09,
+              0.18
+            ],
+            "bf_back": [
+              2.22,
+              3.4,
+              3.8
+            ],
+            "bf_lay": [
+              2.24,
+              3.45,
+              3.85
+            ],
+            "asian": "平博：主(-0.25) 1.85 | 客 2.06"
+          },
+          {
+            "euro_updated": "2026-12-18T12:40:19Z",
+            "home": "Birmingham City",
+            "away": "West Ham United",
+            "sport_key": "soccer_efl_champ",
+            "commence_ts": 1797683400.0,
+            "euro": [
+              2.77,
+              3.44,
+              2.32
+            ],
+            "euro_pin": [
+              2.94,
+              3.52,
+              2.43
+            ],
+            "pin_updated": "2026-12-18T12:41:13Z",
+            "euro_soft": [
+              2.82,
+              3.35,
+              2.33
+            ],
+            "ah_water_split": null,
+            "kelly_var": [
+              0.17,
+              0.09,
+              0.15
+            ],
+            "bf_back": [
+              2.98,
+              3.7,
+              2.5
+            ],
+            "bf_lay": [
+              3.05,
+              3.8,
+              2.52
+            ],
+            "asian": "平博：主(+0.25) 1.81 | 客 2.10"
+          },
+          {
+            "euro_updated": "2026-12-18T12:40:19Z",
+            "home": "Watford",
+            "away": "Bolton Wanderers",
+            "sport_key": "soccer_efl_champ",
+            "commence_ts": 1797683400.0,
+            "euro": [
+              2.32,
+              3.44,
+              2.78
+            ],
+            "euro_pin": [
+              2.38,
+              3.6,
+              2.95
+            ],
+            "pin_updated": "2026-12-18T12:41:13Z",
+            "euro_soft": [
+              2.34,
+              3.38,
+              2.79
+            ],
+            "ah_water_split": null,
+            "kelly_var": [
+              0.16,
+              0.08,
+              0.19
+            ],
+            "bf_back": [
+              2.42,
+              3.7,
+              3.0
+            ],
+            "bf_lay": [
+              2.5,
+              3.8,
+              3.1
+            ],
+            "asian": "平博：主(-0.25) 2.07 | 客 1.83"
+          },
+          {
+            "euro_updated": "2026-12-18T12:40:19Z",
+            "home": "Bristol City",
+            "away": "Cardiff City",
+            "sport_key": "soccer_efl_champ",
+            "commence_ts": 1797683400.0,
+            "euro": [
+              2.6,
+              3.59,
+              2.39
+            ],
+            "euro_pin": [
+              2.77,
+              3.73,
+              2.46
+            ],
+            "pin_updated": "2026-12-18T12:41:13Z",
+            "euro_soft": [
+              2.64,
+              3.5,
+              2.39
+            ],
+            "ah_water_split": 0.11,
+            "kelly_var": [
+              0.12,
+              0.12,
+              0.19
+            ],
+            "bf_back": [
+              2.78,
+              3.9,
+              2.52
+            ],
+            "bf_lay": [
+              2.82,
+              4.0,
+              2.56
+            ],
+            "asian": "平博：主(0) 2.07 | 客 1.83"
+          },
+          {
+            "euro_updated": "2026-12-18T12:40:19Z",
+            "home": "Millwall",
+            "away": "Charlton Athletic",
+            "sport_key": "soccer_efl_champ",
+            "commence_ts": 1797683400.0,
+            "euro": [
+              1.77,
+              3.65,
+              4.17
+            ],
+            "euro_pin": [
+              1.81,
+              3.82,
+              4.42
+            ],
+            "pin_updated": "2026-12-18T12:41:13Z",
+            "euro_soft": [
+              1.79,
+              3.62,
+              4.14
+            ],
+            "ah_water_split": null,
+            "kelly_var": [
+              0.08,
+              0.14,
+              0.32
+            ],
+            "bf_back": [
+              1.86,
+              3.95,
+              4.5
+            ],
+            "bf_lay": [
+              1.89,
+              4.1,
+              4.8
+            ],
+            "asian": "平博：主(-0.75) 2.05 | 客 1.84"
+          },
+          {
+            "euro_updated": "2026-12-18T12:40:19Z",
+            "home": "Swansea City",
+            "away": "Preston North End",
+            "sport_key": "soccer_efl_champ",
+            "commence_ts": 1797683400.0,
+            "euro": [
+              1.52,
+              4.19,
+              5.46
+            ],
+            "euro_pin": [
+              1.56,
+              4.45,
+              5.67
+            ],
+            "pin_updated": "2026-12-18T12:41:13Z",
+            "euro_soft": [
+              1.54,
+              4.12,
+              5.45
+            ],
+            "ah_water_split": null,
+            "kelly_var": [
+              0.06,
+              0.14,
+              0.39
+            ],
+            "bf_back": [
+              1.58,
+              4.4,
+              6.2
+            ],
+            "bf_lay": [
+              1.61,
+              4.6,
+              6.8
+            ],
+            "asian": "平博：主(-1) 1.94 | 客 1.94"
+          },
+          {
+            "euro_updated": "2026-12-18T12:40:19Z",
+            "home": "Southampton",
+            "away": "Blackburn Rovers",
+            "sport_key": "soccer_efl_champ",
+            "commence_ts": 1797692400.0,
+            "euro": [
+              1.6,
+              4.1,
+              4.76
+            ],
+            "euro_pin": [
+              1.61,
+              4.32,
+              4.99
+            ],
+            "pin_updated": "2026-12-18T12:41:13Z",
+            "euro_soft": [
+              1.65,
+              4.03,
+              4.6
+            ],
+            "ah_water_split": null,
+            "kelly_var": [
+              0.11,
+              0.15,
+              0.52
+            ],
+            "bf_back": [
+              1.69,
+              4.4,
+              5.2
+            ],
+            "bf_lay": [
+              1.7,
+              4.6,
+              5.5
+            ],
+            "asian": "平博：主(-1) 2.05 | 客 1.83"
+          },
+          {
+            "euro_updated": "2026-12-18T12:40:19Z",
+            "home": "Burnley",
+            "away": "Stoke City",
+            "sport_key": "soccer_efl_champ",
+            "commence_ts": 1797692400.0,
+            "euro": [
+              2.49,
+              3.32,
+              2.64
+            ],
+            "euro_pin": [
+              2.6,
+              3.49,
+              2.66
+            ],
+            "pin_updated": "2026-12-18T12:41:13Z",
+            "euro_soft": [
+              2.46,
+              3.31,
+              2.67
+            ],
+            "ah_water_split": 0.12,
+            "kelly_var": [
+              0.17,
+              0.1,
+              0.13
+            ],
+            "bf_back": [
+              2.74,
+              3.6,
+              2.74
+            ],
+            "bf_lay": [
+              2.8,
+              3.7,
+              2.8
+            ],
+            "asian": "平博：主(0) 1.91 | 客 1.96"
+          },
+          {
+            "euro_updated": "2026-12-18T12:40:19Z",
+            "home": "Derby County",
+            "away": "Lincoln City",
+            "sport_key": "soccer_efl_champ",
+            "commence_ts": 1797692400.0,
+            "euro": [
+              2.26,
+              3.26,
+              3.01
+            ],
+            "euro_pin": [
+              2.33,
+              3.34,
+              3.14
+            ],
+            "pin_updated": "2026-12-18T12:41:13Z",
+            "euro_soft": [
+              2.27,
+              3.27,
+              3.0
+            ],
+            "ah_water_split": null,
+            "kelly_var": [
+              0.1,
+              0.1,
+              0.12
+            ],
+            "bf_back": [
+              2.42,
+              3.45,
+              3.2
+            ],
+            "bf_lay": [
+              2.46,
+              3.5,
+              3.35
+            ],
+            "asian": "平博：主(-0.25) 2.02 | 客 1.86"
+          },
+          {
+            "euro_updated": "2026-12-18T12:40:19Z",
+            "home": "Middlesbrough",
+            "away": "Portsmouth",
+            "sport_key": "soccer_efl_champ",
+            "commence_ts": 1797692400.0,
+            "euro": [
+              1.4,
+              4.56,
+              6.88
+            ],
+            "euro_pin": [
+              1.42,
+              4.74,
+              7.2
+            ],
+            "pin_updated": "2026-12-18T12:41:13Z",
+            "euro_soft": [
+              1.42,
+              4.46,
+              6.73
+            ],
+            "ah_water_split": null,
+            "kelly_var": [
+              0.05,
+              0.17,
+              0.52
+            ],
+            "bf_back": [
+              1.46,
+              4.8,
+              8.0
+            ],
+            "bf_lay": [
+              1.49,
+              5.0,
+              8.6
+            ],
+            "asian": "平博：主(-1.25) 1.99 | 客 1.88"
+          },
+          {
+            "euro_updated": "2026-12-18T12:40:19Z",
+            "home": "Norwich City",
+            "away": "Wolverhampton Wanderers",
+            "sport_key": "soccer_efl_champ",
+            "commence_ts": 1797692400.0,
+            "euro": [
+              3.03,
+              3.44,
+              2.17
+            ],
+            "euro_pin": [
+              3.15,
+              3.58,
+              2.22
+            ],
+            "pin_updated": "2026-12-18T12:41:13Z",
+            "euro_soft": [
+              3.1,
+              3.37,
+              2.17
+            ],
+            "ah_water_split": null,
+            "kelly_var": [
+              0.26,
+              0.13,
+              0.12
+            ],
+            "bf_back": [
+              3.25,
+              3.75,
+              2.3
+            ],
+            "bf_lay": [
+              3.3,
+              3.85,
+              2.36
+            ],
+            "asian": "平博：主(+0.25) 1.93 | 客 1.94"
+          },
+          {
+            "euro_updated": "2026-12-18T12:40:19Z",
+            "home": "Wrexham AFC",
+            "away": "Queens Park Rangers",
+            "sport_key": "soccer_efl_champ",
+            "commence_ts": 1797692400.0,
+            "euro": [
+              2.27,
+              3.18,
+              3.08
+            ],
+            "euro_pin": [
+              2.37,
+              3.34,
+              3.07
+            ],
+            "pin_updated": "2026-12-18T12:41:13Z",
+            "euro_soft": [
+              2.26,
+              3.17,
+              3.09
+            ],
+            "ah_water_split": null,
+            "kelly_var": [
+              0.11,
+              0.08,
+              0.15
+            ],
+            "bf_back": [
+              2.44,
+              3.35,
+              3.3
+            ],
+            "bf_lay": [
+              2.5,
+              3.4,
+              3.4
+            ],
+            "asian": "平博：主(-0.25) 2.05 | 客 1.83"
+          }
+        ],
+        "separate_books": true
       }
     },
-    "remaining": "485",
+    "remaining": "483",
     "quota_retry": 0,
     "backup": {
       "1797613200.0|nice|toulouse": {
-        "attempt": 1797595883.2905517,
+        "attempt": 1797597678.6137476,
         "early_attempt": 1797580876.6445436,
         "prices": [
-          2.38,
-          3.66,
-          2.91
+          2.21,
+          3.79,
+          3.11
         ],
-        "updated": "2026-12-18T09:23:15+00:00",
-        "until": 1797596595.0,
+        "updated": "2026-12-18T12:00:22+00:00",
+        "until": 1797598578.6137476,
         "median": [
-          2.2,
-          3.5,
-          2.8
+          2.17,
+          3.6,
+          2.9
         ],
-        "median_until": 1797596595.0,
-        "pin_fetched": 1797595883.2905517,
-        "median_updated": "2026-12-18T09:23:15+00:00"
+        "median_until": 1797601278.6137476,
+        "pin_fetched": 1797597678.6137476,
+        "median_updated": "2026-12-18T12:00:22+00:00"
       },
       "1797615000.0|1 fc nurnberg|osnabruck": {
         "attempt": 1797580876.6445436,
@@ -2915,7 +3333,7 @@
         "early_attempt": 1797580876.6445436
       },
       "1797620400.0|de graafschap|heracles": {
-        "attempt": 1797595883.2905517,
+        "attempt": 1797597678.6137476,
         "early_attempt": 1797591673.640952,
         "prices": [
           4.13,
@@ -2923,14 +3341,14 @@
           1.68
         ],
         "updated": "2026-12-18T12:04:13+00:00",
-        "until": 1797596783.2905517,
+        "until": 1797598578.6137476,
         "median": [
           4.04,
           4.35,
           1.66
         ],
         "median_until": 1797599483.2905517,
-        "pin_fetched": 1797595883.2905517,
+        "pin_fetched": 1797597678.6137476,
         "median_updated": "2026-12-18T12:04:13+00:00"
       },
       "1797622200.0|bayern|sv werder bremen": {
@@ -2966,8 +3384,8 @@
       },
       "_daily": {
         "day": "2026-12-18",
-        "left": 72,
-        "attempt": 1797595883.2905517
+        "left": 69,
+        "attempt": 1797597678.6137476
       }
     },
     "extra": {}
@@ -107320,6 +107738,7 @@
       "alert_v60": {
         "rank": 1,
         "keys": [
+          "竞彩/欧赔明显背离",
           "胜平负主胜大幅升水",
           "胜平负客胜降水",
           "胜平负平局降水",
@@ -107328,45 +107747,6 @@
         ]
       },
       "samples_v4": [
-        {
-          "t": 1797592881,
-          "ko": 1797613200.0,
-          "source": "bfindex",
-          "book": {
-            "home": {
-              "vol": 975.0,
-              "price": 2.44,
-              "bid_vol": 10.0,
-              "ask_vol": 417.0
-            },
-            "draw": {
-              "vol": 546.0,
-              "price": 3.85,
-              "bid_vol": 40.0,
-              "ask_vol": 51.0
-            },
-            "away": {
-              "vol": 678.0,
-              "price": 3.0,
-              "bid_vol": 277.0,
-              "ask_vol": 72.0
-            }
-          },
-          "had": [
-            2.07,
-            3.06,
-            3.03
-          ],
-          "asian": {
-            "company": "捷报",
-            "home_handicap": -0.25,
-            "home_odds": 1.98,
-            "away_odds": 1.83,
-            "home_fair_prob": 0.478777,
-            "away_fair_prob": 0.521223,
-            "overround": 0.051499
-          }
-        },
         {
           "t": 1797594682,
           "ko": 1797613200.0,
@@ -107433,6 +107813,45 @@
           "had": [
             2.11,
             3.06,
+            2.95
+          ],
+          "asian": {
+            "company": "捷报",
+            "home_handicap": -0.25,
+            "home_odds": 1.9,
+            "away_odds": 1.9,
+            "home_fair_prob": 0.5,
+            "away_fair_prob": 0.5,
+            "overround": 0.052632
+          }
+        },
+        {
+          "t": 1797597691,
+          "ko": 1797613200.0,
+          "source": "bfindex",
+          "book": {
+            "home": {
+              "vol": 10310.0,
+              "price": 2.28,
+              "bid_vol": 512.0,
+              "ask_vol": 79.0
+            },
+            "draw": {
+              "vol": 5368.0,
+              "price": 3.9,
+              "bid_vol": 11.0,
+              "ask_vol": 163.0
+            },
+            "away": {
+              "vol": 3793.0,
+              "price": 3.25,
+              "bid_vol": 155.0,
+              "ask_vol": 471.0
+            }
+          },
+          "had": [
+            2.15,
+            2.98,
             2.95
           ],
           "asian": {
@@ -107601,57 +108020,73 @@
       },
       "prev": {
         "raw_pin": [
-          2.38,
-          3.66,
-          2.91
+          2.21,
+          3.79,
+          3.11
         ],
         "raw_consensus": [
-          2.2,
-          3.5,
-          2.8
+          2.17,
+          3.6,
+          2.9
         ],
         "price_quality": {
-          "valid_count": 0,
+          "valid_count": 2,
           "age_seconds": {
-            "euro_pin": 10099.552828073502,
-            "euro": 10099.552828073502
+            "euro_pin": 2467.166032075882,
+            "euro": 2467.166032075882
           },
-          "warning": "平博偏旧168分钟，综合欧赔偏旧168分钟",
-          "transition": "基线",
+          "warning": "",
+          "transition": "变更",
           "pin_feed": "API-Football",
-          "euro_feed": "API-Football 中位数"
+          "euro_feed": "API-Football 中位数",
+          "verdict": {
+            "change": "观点微调",
+            "previous": "HOME",
+            "proposed": "HOME_DRAW",
+            "cross_review": false,
+            "reasons": [],
+            "ev": null
+          }
         },
-        "euro_updated": "2026-12-18T09:23:15+00:00",
-        "anchor_source": "Betfair",
-        "anchor_feed": "BFindex",
+        "euro_updated": "2026-12-18T12:00:22+00:00",
+        "anchor_source": "Pinnacle",
+        "anchor_feed": "API-Football",
         "anchor_prices": [
-          2.26,
-          4.0,
-          3.35
+          2.21,
+          3.79,
+          3.11
         ],
-        "pin_updated": "2026-12-18T09:23:15+00:00",
+        "pin_updated": "2026-12-18T12:00:22+00:00",
         "euro_feed": "API-Football 中位数",
         "pin_feed": "API-Football",
         "goal_line": "-1",
         "home": "尼斯",
         "away": "图卢兹",
         "bf_back": [
-          2.28,
+          2.3,
           4.0,
           3.35
         ],
         "had": [
-          2.11,
-          3.06,
+          2.15,
+          2.98,
           2.95
         ],
         "hhad": [
           4.75,
-          3.7,
-          1.52
+          3.75,
+          1.51
         ],
-        "euro": null,
-        "euro_pin": null,
+        "euro": [
+          2.17,
+          3.6,
+          2.9
+        ],
+        "euro_pin": [
+          2.21,
+          3.79,
+          3.11
+        ],
         "asian": "",
         "ns_euro": "初(2.20/3.5/2.70) -> 即(2.15/3.7/3.00) [主-0.05 平+0.20 客+0.30]",
         "ns_asian": "初(0/0.5 | 1.00/0.80) -> 即(0/0.5 | 0.90/0.90) [主水-0.10 客水+0.10]",
@@ -107697,6 +108132,7 @@
         },
         "bf_big_trades": {
           "uids": [
+            "1797613200.0|尼斯|图卢兹|1797597360.0|2.46|大小|小|平|217|2/18  20:36",
             "1797613200.0|尼斯|图卢兹|1797594780.0|1.68|大小|大|买|593|2/18  19:53",
             "1797613200.0|尼斯|图卢兹|1797594240.0|1.94|亚盘|Nice -0.25|买|26120|2/18  19:44",
             "1797613200.0|尼斯|图卢兹|1797594240.0|1.68|大小|大|买|812|2/18  19:44",
@@ -107715,7 +108151,7 @@
           ],
           "latest": {
             "亚盘": 1797594240.0,
-            "大小": 1797594780.0
+            "大小": 1797597360.0
           },
           "std_net": {
             "home": 0,
@@ -107726,37 +108162,37 @@
           "delta_summary": "新见1笔（限量样本）"
         },
         "pm": {
-          "total_vol": 1097.0,
+          "total_vol": 1303.0,
           "1x2": {
             "OGC Nice": {
               "prob": 44.5,
               "price": 0.445,
               "best_bid": 0.44,
               "best_ask": 0.45,
-              "ask_size": 1584.14,
-              "vol": 376.0,
-              "bid": 9288.0,
-              "obi": -0.36
+              "ask_size": 2439.917777,
+              "vol": 398.0,
+              "bid": 11446.0,
+              "obi": -0.2
             },
             "平局": {
               "prob": 25.5,
               "price": 0.255,
               "best_bid": 0.25,
               "best_ask": 0.26,
-              "ask_size": 3340.858461,
-              "vol": 157.0,
-              "bid": 2913.0,
-              "obi": -0.11
+              "ask_size": 4285.311534,
+              "vol": 247.0,
+              "bid": 4563.0,
+              "obi": -0.03
             },
             "Toulouse FC": {
               "prob": 30.5,
               "price": 0.305,
               "best_bid": 0.3,
               "best_ask": 0.31,
-              "ask_size": 2740.378387,
-              "vol": 564.0,
-              "bid": 2416.0,
-              "obi": -0.7
+              "ask_size": 3827.533867,
+              "vol": 658.0,
+              "bid": 3666.0,
+              "obi": -0.65
             }
           },
           "totals": {},
@@ -107768,45 +108204,37 @@
               "price": 0.445,
               "best_bid": 0.44,
               "best_ask": 0.45,
-              "ask_size": 1584.14,
-              "vol": 376.0,
-              "bid": 9288.0,
-              "obi": -0.36
+              "ask_size": 2439.917777,
+              "vol": 398.0,
+              "bid": 11446.0,
+              "obi": -0.2
             },
             "draw": {
               "prob": 25.5,
               "price": 0.255,
               "best_bid": 0.25,
               "best_ask": 0.26,
-              "ask_size": 3340.858461,
-              "vol": 157.0,
-              "bid": 2913.0,
-              "obi": -0.11
+              "ask_size": 4285.311534,
+              "vol": 247.0,
+              "bid": 4563.0,
+              "obi": -0.03
             },
             "away": {
               "prob": 30.5,
               "price": 0.305,
               "best_bid": 0.3,
               "best_ask": 0.31,
-              "ask_size": 2740.378387,
-              "vol": 564.0,
-              "bid": 2416.0,
-              "obi": -0.7
+              "ask_size": 3827.533867,
+              "vol": 658.0,
+              "bid": 3666.0,
+              "obi": -0.65
             }
           }
         },
-        "ai_verdict": "【评级与倾向】【观点微调】★★★常规；胜平负：HOME；亚盘：尼斯-0.25。\n【筹码与资金博弈】散户主胜支持率34%低于隐含41.6%，未过热；周五002 大单未能唯一核对，请查看分盘口明细。大小球大2.5占95%但大小成交结构极端，需防诱大。\n【实战策略与比分】主胜正路可博，让球谨慎；大小球倾向大2.5球，参考比分2:1、1:1。"
+        "ai_verdict": "【观点微调】【评级与倾向】★★主不败（观察）\n【盘口观察】竞彩/欧赔明显背离；胜平负主胜大幅升水+0.20；胜平负平局降水0.47；参考概率主/平/客 43.6% / 25.4% / 31.0%；模型EV主/平/客 -5.6% / -24.9% / -8.8%\n【证据核对】模型主/平/客 43.9% / 25.2% / 30.9%；无可核算的单项EV"
       },
       "init_time": "2026-12-18 08:41",
       "history": [
-        {
-          "t": "15:31",
-          "had": [
-            2.06,
-            3.15,
-            2.97
-          ]
-        },
         {
           "t": "15:46",
           "had": [
@@ -107894,30 +108322,17 @@
             3.06,
             2.95
           ]
+        },
+        {
+          "t": "20:41",
+          "had": [
+            2.15,
+            2.98,
+            2.95
+          ]
         }
       ],
       "ai_history": [
-        {
-          "t": "2026-12-18 17:36",
-          "phase": "早盘",
-          "stars": "★★",
-          "dir": "主不败",
-          "had": [
-            2.07,
-            3.06,
-            3.03
-          ],
-          "pin_probs": [
-            40.5,
-            26.3,
-            33.1
-          ],
-          "bf_vol": 1643,
-          "pm_vol": 315.0,
-          "pm_direction": "OGC Nice",
-          "pm_obi": -0.12,
-          "asian": "初(0/0.5 | 1.00/0.80) -> 即(0/0.5 | 1.00/0.80) [主水平 客水平]"
-        },
         {
           "t": "2026-12-18 18:16",
           "phase": "早盘",
@@ -108026,23 +108441,51 @@
           "pm_direction": "",
           "pm_obi": null,
           "asian": "初(0/0.5 | 1.00/0.80) -> 即(0/0.5 | 0.90/0.90) [主水-0.10 客水+0.10]"
+        },
+        {
+          "t": "2026-12-18 20:41",
+          "phase": "临场",
+          "accepted": {
+            "side": "HOME_DRAW",
+            "source": "Pinnacle",
+            "feed": "API-Football",
+            "model": [
+              43.8865,
+              25.199700000000004,
+              30.913800000000002
+            ],
+            "mode": "market_implied(1X2+AH+OU)",
+            "price": [
+              43.6,
+              25.4,
+              31.0
+            ],
+            "stars": 2,
+            "risk": "MEDIUM"
+          },
+          "change": "观点微调",
+          "stars": "★★",
+          "dir": "主不败",
+          "had": [
+            2.15,
+            2.98,
+            2.95
+          ],
+          "anchor_source": "Pinnacle",
+          "anchor_feed": "API-Football",
+          "pin_probs": [
+            43.6,
+            25.4,
+            31.0
+          ],
+          "bf_vol": 19471,
+          "pm_vol": null,
+          "pm_direction": "",
+          "pm_obi": null,
+          "asian": "初(0/0.5 | 1.00/0.80) -> 即(0/0.5 | 0.90/0.90) [主水-0.10 客水+0.10]"
         }
       ],
       "odds_trajectory": [
-        {
-          "t": "14:56",
-          "bucket": "6-24h",
-          "hrs": 10.1,
-          "pin": null,
-          "pin_feed": "",
-          "soft": [
-            2.13,
-            3.5,
-            2.97
-          ],
-          "soft_feed": "500网欧赔参考",
-          "asian": null
-        },
         {
           "t": "15:31",
           "bucket": "6-24h",
@@ -108148,6 +108591,24 @@
           ],
           "soft_feed": "API-Football 中位数",
           "asian": null
+        },
+        {
+          "t": "20:41",
+          "bucket": "2-6h",
+          "hrs": 4.3,
+          "pin": [
+            2.21,
+            3.79,
+            3.11
+          ],
+          "pin_feed": "API-Football",
+          "soft": [
+            2.17,
+            3.6,
+            2.9
+          ],
+          "soft_feed": "API-Football 中位数",
+          "asian": null
         }
       ]
     },
@@ -108162,45 +108623,6 @@
         ]
       },
       "samples_v4": [
-        {
-          "t": 1797592882,
-          "ko": 1797615000.0,
-          "source": "bfindex",
-          "book": {
-            "home": {
-              "vol": 64484.0,
-              "price": 1.94,
-              "bid_vol": 152.0,
-              "ask_vol": 190.0
-            },
-            "draw": {
-              "vol": 25417.0,
-              "price": 4.0,
-              "bid_vol": 1312.0,
-              "ask_vol": 1056.0
-            },
-            "away": {
-              "vol": 31870.0,
-              "price": 4.3,
-              "bid_vol": 1.0,
-              "ask_vol": 369.0
-            }
-          },
-          "had": [
-            1.54,
-            3.92,
-            4.25
-          ],
-          "asian": {
-            "company": "平博",
-            "home_handicap": -0.5,
-            "home_odds": 1.87,
-            "away_odds": 2.03,
-            "home_fair_prob": 0.521344,
-            "away_fair_prob": 0.478656,
-            "overround": 0.02737
-          }
-        },
         {
           "t": 1797594683,
           "ko": 1797615000.0,
@@ -108262,6 +108684,45 @@
               "price": 4.3,
               "bid_vol": 11.0,
               "ask_vol": 1463.0
+            }
+          },
+          "had": [
+            1.63,
+            3.66,
+            3.95
+          ],
+          "asian": {
+            "company": "平博",
+            "home_handicap": -0.5,
+            "home_odds": 1.85,
+            "away_odds": 2.06,
+            "home_fair_prob": 0.527886,
+            "away_fair_prob": 0.472114,
+            "overround": 0.025977
+          }
+        },
+        {
+          "t": 1797597692,
+          "ko": 1797615000.0,
+          "source": "bfindex",
+          "book": {
+            "home": {
+              "vol": 70519.0,
+              "price": 1.93,
+              "bid_vol": 1308.0,
+              "ask_vol": 135.0
+            },
+            "draw": {
+              "vol": 28748.0,
+              "price": 4.2,
+              "bid_vol": 2928.0,
+              "ask_vol": 5896.0
+            },
+            "away": {
+              "vol": 33386.0,
+              "price": 4.4,
+              "bid_vol": 9794.0,
+              "ask_vol": 1462.0
             }
           },
           "had": [
@@ -108378,13 +108839,21 @@
         "price_quality": {
           "valid_count": 2,
           "age_seconds": {
-            "euro_pin": 1234.972844362259,
-            "euro": 1290.972844362259
+            "euro_pin": 3030.190238237381,
+            "euro": 3086.190238237381
           },
           "warning": "",
-          "transition": "基线",
+          "transition": "持续",
           "pin_feed": "The Odds API",
-          "euro_feed": "The Odds API"
+          "euro_feed": "The Odds API",
+          "verdict": {
+            "change": "观点延续",
+            "previous": "HOME_DRAW",
+            "proposed": "HOME_DRAW",
+            "cross_review": true,
+            "reasons": [],
+            "ev": null
+          }
         },
         "euro_updated": "2026-12-18T11:50:05Z",
         "anchor_source": "Pinnacle",
@@ -108470,6 +108939,9 @@
         },
         "bf_big_trades": {
           "uids": [
+            "1797615000.0|纽伦堡|奥斯纳布克|1797597420.0|1.63|大小|大|平|206|2/18  20:37",
+            "1797615000.0|纽伦堡|奥斯纳布克|1797596580.0|1.63|大小|大|卖|412|2/18  20:23",
+            "1797615000.0|纽伦堡|奥斯纳布克|1797596580.0|2.58|大小|小|平|183|2/18  20:23",
             "1797615000.0|纽伦堡|奥斯纳布克|1797594840.0|1.61|大小|大|卖|158|2/18  19:54",
             "1797615000.0|纽伦堡|奥斯纳布克|1797591480.0|1.63|大小|大|买|2509|2/18  18:58",
             "1797615000.0|纽伦堡|奥斯纳布克|1797586080.0|2.56|大小|小|卖|901|2/18  17:28",
@@ -108487,7 +108959,7 @@
             "1797615000.0|纽伦堡|奥斯纳布克|1797574620.0|1.66|大小|大|买|601|2/18  14:17"
           ],
           "latest": {
-            "大小": 1797594840.0,
+            "大小": 1797597420.0,
             "标盘": 1797582180.0,
             "亚盘": 1797581640.0
           },
@@ -108496,48 +108968,48 @@
             "draw": 0,
             "away": 0
           },
-          "new_count": 1,
-          "delta_summary": "新见1笔（限量样本）"
+          "new_count": 3,
+          "delta_summary": "新见3笔（限量样本）"
         },
         "pm": {
-          "total_vol": 57363.0,
+          "total_vol": 57384.0,
           "1x2": {
             "1. FC Nürnberg": {
               "prob": 52.5,
               "price": 0.525,
               "best_bid": 0.52,
               "best_ask": 0.53,
-              "ask_size": 5133.651132,
+              "ask_size": 4709.921132,
               "vol": 6580.0,
-              "bid": 5744.0,
-              "obi": -0.7
+              "bid": 6784.0,
+              "obi": -0.67
             },
             "平局": {
               "prob": 24.5,
               "price": 0.245,
               "best_bid": 0.24,
               "best_ask": 0.25,
-              "ask_size": 4584.66,
+              "ask_size": 4917.27,
               "vol": 11317.0,
-              "bid": 8468.0,
-              "obi": 0.09
+              "bid": 9310.0,
+              "obi": 0.17
             },
             "VfL Osnabrück": {
               "prob": 23.5,
               "price": 0.235,
               "best_bid": 0.23,
               "best_ask": 0.24,
-              "ask_size": 5409.133333,
+              "ask_size": 5371.633333,
               "vol": 10684.0,
-              "bid": 6686.0,
-              "obi": -0.36
+              "bid": 6259.0,
+              "obi": -0.37
             }
           },
           "totals": {
             "0.5球": {
-              "over_prob": 95.2,
-              "under_prob": 4.8,
-              "prob": 95.2,
+              "over_prob": 95.3,
+              "under_prob": 4.7,
+              "prob": 95.3,
               "vol": 1.0
             },
             "1.5球": {
@@ -108553,28 +109025,28 @@
               "vol": 2421.0
             },
             "3.5球": {
-              "over_prob": 39.0,
-              "under_prob": 61.0,
-              "prob": 61.0,
+              "over_prob": 38.5,
+              "under_prob": 61.5,
+              "prob": 61.5,
               "vol": 16.0
             },
             "4.5球": {
-              "over_prob": 21.0,
-              "under_prob": 79.0,
-              "prob": 79.0,
+              "over_prob": 20.5,
+              "under_prob": 79.5,
+              "prob": 79.5,
               "vol": 11.0
             },
             "5.5球": {
-              "over_prob": 10.0,
-              "under_prob": 90.0,
-              "prob": 90.0,
+              "over_prob": 9.5,
+              "under_prob": 90.5,
+              "prob": 90.5,
               "vol": 300.0
             },
             "6.5球": {
               "over_prob": 4.0,
               "under_prob": 96.0,
               "prob": 96.0,
-              "vol": 0.0
+              "vol": 21.0
             },
             "7.5球": {
               "over_prob": 1.3,
@@ -108601,9 +109073,9 @@
               "vol": 0.0
             },
             "半场 3.5球": {
-              "over_prob": 34.5,
-              "under_prob": 65.5,
-              "prob": 65.5,
+              "over_prob": 31.0,
+              "under_prob": 69.0,
+              "prob": 69.0,
               "vol": 0.0
             },
             "半场 4.5球": {
@@ -108613,9 +109085,9 @@
               "vol": 0.0
             },
             "FCNürnberg 1球": {
-              "over_prob": 83.5,
-              "under_prob": 16.5,
-              "prob": 83.5,
+              "over_prob": 85.5,
+              "under_prob": 14.5,
+              "prob": 85.5,
               "vol": 7.0
             },
             "VfLOsnabrück 0.5球": {
@@ -108625,15 +109097,15 @@
               "vol": 0.0
             },
             "VfLOsnabrück 1.5球": {
-              "over_prob": 36.0,
-              "under_prob": 64.0,
-              "prob": 64.0,
+              "over_prob": 35.5,
+              "under_prob": 64.5,
+              "prob": 64.5,
               "vol": 0.0
             },
             "VfLOsnabrück 2.5球": {
-              "over_prob": 15.5,
-              "under_prob": 84.5,
-              "prob": 84.5,
+              "over_prob": 13.5,
+              "under_prob": 86.5,
+              "prob": 86.5,
               "vol": 0.0
             },
             "VfLOsnabrück 3.5球": {
@@ -108671,16 +109143,16 @@
               "vol": 94.0
             },
             "1. FC Nürnberg (-2.5)": {
-              "prob": 14.5,
-              "opp_prob": 85.5,
-              "price": 0.145,
+              "prob": 14.0,
+              "opp_prob": 86.0,
+              "price": 0.14,
               "line": -2.5,
               "vol": 0.0
             },
             "VfL Osnabrück (-2.5)": {
-              "prob": 3.8,
-              "opp_prob": 96.2,
-              "price": 0.037,
+              "prob": 2.8,
+              "opp_prob": 97.2,
+              "price": 0.028,
               "line": -2.5,
               "vol": 558.0
             }
@@ -108718,7 +109190,7 @@
             },
             "0:3": {
               "prob": 1.2,
-              "price": 0.012,
+              "price": 0.013,
               "vol": 0.0
             },
             "1:2": {
@@ -108797,8 +109269,8 @@
               "vol": 0.0
             },
             "5:1": {
-              "prob": 1.2,
-              "price": 0.012,
+              "prob": 0.6,
+              "price": 0.006,
               "vol": 0.0
             },
             "3:4": {
@@ -108843,45 +109315,37 @@
               "price": 0.525,
               "best_bid": 0.52,
               "best_ask": 0.53,
-              "ask_size": 5133.651132,
+              "ask_size": 4709.921132,
               "vol": 6580.0,
-              "bid": 5744.0,
-              "obi": -0.7
+              "bid": 6784.0,
+              "obi": -0.67
             },
             "draw": {
               "prob": 24.5,
               "price": 0.245,
               "best_bid": 0.24,
               "best_ask": 0.25,
-              "ask_size": 4584.66,
+              "ask_size": 4917.27,
               "vol": 11317.0,
-              "bid": 8468.0,
-              "obi": 0.09
+              "bid": 9310.0,
+              "obi": 0.17
             },
             "away": {
               "prob": 23.5,
               "price": 0.235,
               "best_bid": 0.23,
               "best_ask": 0.24,
-              "ask_size": 5409.133333,
+              "ask_size": 5371.633333,
               "vol": 10684.0,
-              "bid": 6686.0,
-              "obi": -0.36
+              "bid": 6259.0,
+              "obi": -0.37
             }
           }
         },
-        "ai_verdict": "【评级与倾向】★★★常规；胜平负：HOME_DRAW；亚盘：纽伦堡-0.5。\n【红队审计】初版称支持率60%系硬伤，PM实为52.5%。周五003 大单未能唯一核对，请查看分盘口明细。\n【策略】双选胜/平，参考比分2:1、1:1。"
+        "ai_verdict": "【观点延续】【评级与倾向】★★★主不败（观察）\n【盘口观察】欧赔凯利分歧偏高；胜平负平局降水0.06；让平降水0.43；参考概率主/平/客 52.4% / 24.2% / 23.5%；模型EV主/平/客 -13.9% / -12.4% / -8.3%\n【证据核对】模型主/平/客 52.8% / 23.9% / 23.2%；无可核算的单项EV"
       },
       "init_time": "2026-12-18 08:41",
       "history": [
-        {
-          "t": "15:31",
-          "had": [
-            1.55,
-            3.9,
-            4.2
-          ]
-        },
         {
           "t": "15:46",
           "had": [
@@ -108969,30 +109433,17 @@
             3.66,
             3.95
           ]
+        },
+        {
+          "t": "20:41",
+          "had": [
+            1.63,
+            3.66,
+            3.95
+          ]
         }
       ],
       "ai_history": [
-        {
-          "t": "2026-12-18 17:36",
-          "phase": "早盘",
-          "stars": "★★",
-          "dir": "客胜",
-          "had": [
-            1.54,
-            3.92,
-            4.25
-          ],
-          "pin_probs": [
-            52.4,
-            23.8,
-            23.7
-          ],
-          "bf_vol": 112003,
-          "pm_vol": 4316.0,
-          "pm_direction": "1. FC Nürnberg",
-          "pm_obi": -0.45,
-          "asian": "初(0.5/1 | 0.98/0.83) -> 即(0.5 | 0.85/0.95) [主水-0.13 客水+0.12]"
-        },
         {
           "t": "2026-12-18 18:16",
           "phase": "早盘",
@@ -109100,6 +109551,48 @@
           "pm_vol": 6580.0,
           "pm_direction": "1. FC Nürnberg",
           "pm_obi": -0.7,
+          "asian": "平博：主(-0.5) 1.85 | 客 2.06"
+        },
+        {
+          "t": "2026-12-18 20:41",
+          "phase": "临场",
+          "accepted": {
+            "side": "HOME_DRAW",
+            "source": "Pinnacle",
+            "feed": "The Odds API",
+            "model": [
+              52.830600000000004,
+              23.944,
+              23.2254
+            ],
+            "mode": "market_implied(1X2+AH+OU)",
+            "price": [
+              52.4,
+              24.2,
+              23.5
+            ],
+            "stars": 3,
+            "risk": "MEDIUM"
+          },
+          "change": "观点延续",
+          "stars": "★★★",
+          "dir": "主不败",
+          "had": [
+            1.63,
+            3.66,
+            3.95
+          ],
+          "anchor_source": "Pinnacle",
+          "anchor_feed": "The Odds API",
+          "pin_probs": [
+            52.4,
+            24.2,
+            23.5
+          ],
+          "bf_vol": 132653,
+          "pm_vol": 6580.0,
+          "pm_direction": "1. FC Nürnberg",
+          "pm_obi": -0.67,
           "asian": "平博：主(-0.5) 1.85 | 客 2.06"
         }
       ],
@@ -109234,54 +109727,15 @@
       "alert_v60": {
         "rank": 1,
         "keys": [
+          "PM成交激增",
           "竞彩/欧赔明显背离",
           "胜平负主胜大幅升水",
           "胜平负客胜降水",
-          "胜平负平局大幅升水",
           "让平降水",
           "让负降水"
         ]
       },
       "samples_v4": [
-        {
-          "t": 1797592884,
-          "ko": 1797615000.0,
-          "source": "bfindex",
-          "book": {
-            "home": {
-              "vol": 262757.0,
-              "price": 3.4,
-              "bid_vol": 7729.0,
-              "ask_vol": 9727.0
-            },
-            "draw": {
-              "vol": 127990.0,
-              "price": 4.2,
-              "bid_vol": 36522.0,
-              "ask_vol": 24725.0
-            },
-            "away": {
-              "vol": 823281.0,
-              "price": 2.18,
-              "bid_vol": 11884.0,
-              "ask_vol": 10977.0
-            }
-          },
-          "had": [
-            3.3,
-            4.05,
-            1.7
-          ],
-          "asian": {
-            "company": "平博",
-            "home_handicap": 0.25,
-            "home_odds": 2.05,
-            "away_odds": 1.88,
-            "home_fair_prob": 0.477744,
-            "away_fair_prob": 0.522256,
-            "overround": 0.01972
-          }
-        },
         {
           "t": 1797594685,
           "ko": 1797615000.0,
@@ -109349,6 +109803,45 @@
             3.3,
             4.05,
             1.7
+          ],
+          "asian": {
+            "company": "平博",
+            "home_handicap": 0.25,
+            "home_odds": 2.06,
+            "away_odds": 1.88,
+            "home_fair_prob": 0.476576,
+            "away_fair_prob": 0.523424,
+            "overround": 0.017352
+          }
+        },
+        {
+          "t": 1797597694,
+          "ko": 1797615000.0,
+          "source": "bfindex",
+          "book": {
+            "home": {
+              "vol": 289941.0,
+              "price": 3.45,
+              "bid_vol": 996.0,
+              "ask_vol": 14036.0
+            },
+            "draw": {
+              "vol": 143782.0,
+              "price": 4.2,
+              "bid_vol": 45352.0,
+              "ask_vol": 23401.0
+            },
+            "away": {
+              "vol": 936944.0,
+              "price": 2.14,
+              "bid_vol": 11950.0,
+              "ask_vol": 16307.0
+            }
+          },
+          "had": [
+            3.28,
+            3.85,
+            1.74
           ],
           "asian": {
             "company": "平博",
@@ -109957,13 +110450,21 @@
         "price_quality": {
           "valid_count": 2,
           "age_seconds": {
-            "euro_pin": 1245.9865596294403,
-            "euro": 1364.9865596294403
+            "euro_pin": 3041.4117665290833,
+            "euro": 3160.4117665290833
           },
           "warning": "",
-          "transition": "基线",
+          "transition": "变更",
           "pin_feed": "The Odds API",
-          "euro_feed": "The Odds API"
+          "euro_feed": "The Odds API",
+          "verdict": {
+            "change": "观点延续",
+            "previous": "DRAW_AWAY",
+            "proposed": "DRAW_AWAY",
+            "cross_review": true,
+            "reasons": [],
+            "ev": null
+          }
         },
         "euro_updated": "2026-12-18T11:48:52Z",
         "anchor_source": "Pinnacle",
@@ -109985,14 +110486,14 @@
           2.16
         ],
         "had": [
-          3.3,
-          4.05,
-          1.7
+          3.28,
+          3.85,
+          1.74
         ],
         "hhad": [
-          1.84,
-          3.32,
-          3.4
+          1.8,
+          3.35,
+          3.5
         ],
         "euro": [
           3.13,
@@ -110006,7 +110507,7 @@
         ],
         "asian": "平博：主(+0.25) 2.06 | 客 1.88",
         "ns_euro": "初(2.75/3.75/2.30) -> 即(3.25/4/2.00) [主+0.50 平+0.25 客-0.30]",
-        "ns_asian": "初(-0/0.5 | 0.80/1.05) -> 即(-0/0.5 | 1.03/0.83) [主水+0.23 客水-0.22]",
+        "ns_asian": "初(-0/0.5 | 0.80/1.05) -> 即(-0.5 | 0.83/1.03) [主水+0.03 客水-0.02]",
         "jqs": {
           "0球": 32.0,
           "1球": 10.0,
@@ -110024,22 +110525,22 @@
           "0:3": 21.0,
           "0:4": 45.0,
           "0:5": 90.0,
-          "1:0": 19.0,
+          "1:0": 20.0,
           "1:1": 8.75,
           "1:2": 7.25,
           "1:3": 11.0,
           "1:4": 23.0,
           "1:5": 50.0,
-          "2:0": 23.0,
+          "2:0": 24.0,
           "2:1": 10.0,
-          "2:2": 9.5,
+          "2:2": 9.15,
           "2:3": 11.5,
           "2:4": 25.0,
           "2:5": 60.0,
-          "3:0": 40.0,
+          "3:0": 45.0,
           "3:1": 19.0,
-          "3:2": 18.0,
-          "3:3": 23.0,
+          "3:2": 19.0,
+          "3:3": 21.0,
           "4:0": 90.0,
           "4:1": 50.0,
           "4:2": 50.0,
@@ -110049,6 +110550,7 @@
         },
         "bf_big_trades": {
           "uids": [
+            "1797615000.0|弗洛西诺内|拉齐奥|1797596160.0|1.41|大小|大|平|201|2/18  20:16",
             "1797615000.0|弗洛西诺内|拉齐奥|1797595560.0|2.16|标盘|客胜|平|11842|2/18  20:06",
             "1797615000.0|弗洛西诺内|拉齐奥|1797595320.0|2.16|标盘|客胜|买|11248|2/18  20:02",
             "1797615000.0|弗洛西诺内|拉齐奥|1797595020.0|2.18|标盘|客胜|卖|24000|2/18  19:57",
@@ -110106,47 +110608,47 @@
           "latest": {
             "标盘": 1797595560.0,
             "亚盘": 1797587100.0,
-            "大小": 1797594180.0
+            "大小": 1797596160.0
           },
           "std_net": {
             "home": 0,
             "draw": 0,
-            "away": 1056
+            "away": -26040
           },
-          "new_count": 3,
-          "delta_summary": "新见3笔（限量样本） / 客胜净卖+$12.8k"
+          "new_count": 1,
+          "delta_summary": "新见1笔（限量样本）"
         },
         "pm": {
-          "total_vol": 164033.0,
+          "total_vol": 193218.0,
           "1x2": {
             "Frosinone Calcio": {
-              "prob": 29.5,
-              "price": 0.295,
-              "best_bid": 0.29,
-              "best_ask": 0.3,
-              "ask_size": 34196.879996,
-              "vol": 7547.0,
-              "bid": 29563.0,
-              "obi": -0.57
+              "prob": 28.5,
+              "price": 0.285,
+              "best_bid": 0.28,
+              "best_ask": 0.29,
+              "ask_size": 1850.57,
+              "vol": 35417.0,
+              "bid": 24315.0,
+              "obi": -0.53
             },
             "平局": {
-              "prob": 23.5,
-              "price": 0.235,
-              "best_bid": 0.23,
-              "best_ask": 0.24,
-              "ask_size": 402.578332,
-              "vol": 9294.0,
-              "bid": 33667.0,
-              "obi": -0.18
+              "prob": 24.5,
+              "price": 0.245,
+              "best_bid": 0.24,
+              "best_ask": 0.25,
+              "ask_size": 52608.02,
+              "vol": 9300.0,
+              "bid": 38763.0,
+              "obi": -0.06
             },
             "SS Lazio": {
               "prob": 46.5,
               "price": 0.465,
               "best_bid": 0.46,
               "best_ask": 0.47,
-              "ask_size": 91995.204041,
-              "vol": 74924.0,
-              "bid": 72313.0,
+              "ask_size": 96732.350635,
+              "vol": 75095.0,
+              "bid": 69989.0,
               "obi": -0.45
             }
           },
@@ -110155,13 +110657,13 @@
               "over_prob": 97.2,
               "under_prob": 2.8,
               "prob": 97.2,
-              "vol": 13353.0
+              "vol": 13768.0
             },
             "1.5球": {
               "over_prob": 88.5,
               "under_prob": 11.5,
               "prob": 88.5,
-              "vol": 7164.0
+              "vol": 7166.0
             },
             "2.5球": {
               "over_prob": 70.5,
@@ -110173,7 +110675,7 @@
               "over_prob": 49.5,
               "under_prob": 50.5,
               "prob": 50.5,
-              "vol": 6752.0
+              "vol": 6757.0
             },
             "4.5球": {
               "over_prob": 29.5,
@@ -110185,7 +110687,7 @@
               "over_prob": 15.5,
               "under_prob": 84.5,
               "prob": 84.5,
-              "vol": 801.0
+              "vol": 806.0
             },
             "6.5球": {
               "over_prob": 7.5,
@@ -110230,9 +110732,9 @@
               "vol": 21.0
             },
             "半场 4.5球": {
-              "over_prob": 4.4,
-              "under_prob": 95.6,
-              "prob": 95.6,
+              "over_prob": 4.2,
+              "under_prob": 95.8,
+              "prob": 95.8,
               "vol": 22.0
             },
             "FrosinoneCalcio 0.5球": {
@@ -110242,10 +110744,10 @@
               "vol": 5.0
             },
             "FrosinoneCalcio 1.5球": {
-              "over_prob": 48.0,
-              "under_prob": 52.0,
-              "prob": 52.0,
-              "vol": 59.0
+              "over_prob": 47.0,
+              "under_prob": 53.0,
+              "prob": 53.0,
+              "vol": 141.0
             },
             "FrosinoneCalcio 2.5球": {
               "over_prob": 21.5,
@@ -110260,9 +110762,9 @@
               "vol": 138.0
             },
             "FrosinoneCalcio 4.5球": {
-              "over_prob": 17.0,
-              "under_prob": 83.0,
-              "prob": 83.0,
+              "over_prob": 10.0,
+              "under_prob": 90.0,
+              "prob": 90.0,
               "vol": 0.0
             },
             "FrosinoneCalcio 5.5球": {
@@ -110272,16 +110774,16 @@
               "vol": 0.0
             },
             "SSLazio 0.5球": {
-              "over_prob": 87.5,
-              "under_prob": 12.5,
-              "prob": 87.5,
+              "over_prob": 87.0,
+              "under_prob": 13.0,
+              "prob": 87.0,
               "vol": 100.0
             },
             "SSLazio 1.5球": {
               "over_prob": 60.5,
               "under_prob": 39.5,
               "prob": 60.5,
-              "vol": 238.0
+              "vol": 279.0
             },
             "SSLazio 2.5球": {
               "over_prob": 33.0,
@@ -110308,15 +110810,15 @@
               "vol": 0.0
             },
             "半场 FrosinoneCalcio 0.5球": {
-              "over_prob": 51.5,
-              "under_prob": 48.5,
-              "prob": 51.5,
+              "over_prob": 51.0,
+              "under_prob": 49.0,
+              "prob": 51.0,
               "vol": 0.0
             },
             "半场 FrosinoneCalcio 1.5球": {
-              "over_prob": 24.0,
-              "under_prob": 76.0,
-              "prob": 76.0,
+              "over_prob": 23.5,
+              "under_prob": 76.5,
+              "prob": 76.5,
               "vol": 0.0
             },
             "半场 FrosinoneCalcio 2.5球": {
@@ -110344,15 +110846,15 @@
               "vol": 0.0
             },
             "半场 SSLazio 2.5球": {
-              "over_prob": 6.5,
-              "under_prob": 93.5,
-              "prob": 93.5,
+              "over_prob": 6.0,
+              "under_prob": 94.0,
+              "prob": 94.0,
               "vol": 0.0
             },
             "半场 SSLazio 3.5球": {
-              "over_prob": 27.5,
-              "under_prob": 72.5,
-              "prob": 72.5,
+              "over_prob": 27.6,
+              "under_prob": 72.4,
+              "prob": 72.4,
               "vol": 0.0
             }
           },
@@ -110407,9 +110909,9 @@
               "vol": 1155.0
             },
             "SS Lazio 1st Half (-1.5)": {
-              "prob": 13.5,
-              "opp_prob": 86.5,
-              "price": 0.135,
+              "prob": 14.0,
+              "opp_prob": 86.0,
+              "price": 0.14,
               "line": -1.5,
               "vol": 5.0
             }
@@ -110478,7 +110980,7 @@
             "2:2": {
               "prob": 8.5,
               "price": 0.085,
-              "vol": 4730.0
+              "vol": 4841.0
             },
             "3:1": {
               "prob": 3.6,
@@ -110503,12 +111005,12 @@
             "2:3": {
               "prob": 4.9,
               "price": 0.049,
-              "vol": 1426.0
+              "vol": 1646.0
             },
             "3:2": {
               "prob": 3.8,
               "price": 0.038,
-              "vol": 70.0
+              "vol": 327.0
             },
             "4:1": {
               "prob": 0.8,
@@ -110568,49 +111070,41 @@
           },
           "by_side": {
             "home": {
-              "prob": 29.5,
-              "price": 0.295,
-              "best_bid": 0.29,
-              "best_ask": 0.3,
-              "ask_size": 34196.879996,
-              "vol": 7547.0,
-              "bid": 29563.0,
-              "obi": -0.57
+              "prob": 28.5,
+              "price": 0.285,
+              "best_bid": 0.28,
+              "best_ask": 0.29,
+              "ask_size": 1850.57,
+              "vol": 35417.0,
+              "bid": 24315.0,
+              "obi": -0.53
             },
             "draw": {
-              "prob": 23.5,
-              "price": 0.235,
-              "best_bid": 0.23,
-              "best_ask": 0.24,
-              "ask_size": 402.578332,
-              "vol": 9294.0,
-              "bid": 33667.0,
-              "obi": -0.18
+              "prob": 24.5,
+              "price": 0.245,
+              "best_bid": 0.24,
+              "best_ask": 0.25,
+              "ask_size": 52608.02,
+              "vol": 9300.0,
+              "bid": 38763.0,
+              "obi": -0.06
             },
             "away": {
               "prob": 46.5,
               "price": 0.465,
               "best_bid": 0.46,
               "best_ask": 0.47,
-              "ask_size": 91995.204041,
-              "vol": 74924.0,
-              "bid": 72313.0,
+              "ask_size": 96732.350635,
+              "vol": 75095.0,
+              "bid": 69989.0,
               "obi": -0.45
             }
           }
         },
-        "ai_verdict": "【评级与倾向】★★防冷；胜平负：DRAW_AWAY；亚盘：拉齐奥-0.25。\n【红队审计】初版称亚盘退至平手系硬伤，平博临场仍维持客-0.25@1.88未退盘。周五004 大单未能唯一核对，请查看分盘口明细。\n【策略】双选平/客胜，参考比分1:1、1:2。"
+        "ai_verdict": "【观点延续】【评级与倾向】★★客不败（观察）\n【盘口观察】竞彩/欧赔明显背离；胜平负主胜大幅升水+0.57；胜平负客胜降水0.22；参考概率主/平/客 29.7% / 24.5% / 45.8%；模型EV主/平/客 -7.4% / -11.7% / -15.0%\n【证据核对】模型主/平/客 28.2% / 22.9% / 48.8%；无可核算的单项EV"
       },
       "init_time": "2026-12-18 08:41",
       "history": [
-        {
-          "t": "15:31",
-          "had": [
-            3.03,
-            3.9,
-            1.81
-          ]
-        },
         {
           "t": "15:46",
           "had": [
@@ -110698,30 +111192,17 @@
             4.05,
             1.7
           ]
+        },
+        {
+          "t": "20:41",
+          "had": [
+            3.28,
+            3.85,
+            1.74
+          ]
         }
       ],
       "ai_history": [
-        {
-          "t": "2026-12-18 17:36",
-          "phase": "早盘",
-          "stars": "★★",
-          "dir": "未判定",
-          "had": [
-            3.2,
-            4.01,
-            1.73
-          ],
-          "pin_probs": [
-            30.0,
-            24.1,
-            45.9
-          ],
-          "bf_vol": 1033287,
-          "pm_vol": 30643.0,
-          "pm_direction": "SS Lazio",
-          "pm_obi": -0.59,
-          "asian": "初(-0/0.5 | 0.80/1.05) -> 即(-0/0.5 | 1.00/0.85) [主水+0.20 客水-0.20]"
-        },
         {
           "t": "2026-12-18 18:16",
           "phase": "早盘",
@@ -110827,6 +111308,48 @@
           ],
           "bf_vol": 1329501,
           "pm_vol": 74924.0,
+          "pm_direction": "SS Lazio",
+          "pm_obi": -0.45,
+          "asian": "平博：主(+0.25) 2.06 | 客 1.88"
+        },
+        {
+          "t": "2026-12-18 20:41",
+          "phase": "临场",
+          "accepted": {
+            "side": "DRAW_AWAY",
+            "source": "Pinnacle",
+            "feed": "The Odds API",
+            "model": [
+              28.223599999999998,
+              22.9436,
+              48.8328
+            ],
+            "mode": "summary_stats(espn)",
+            "price": [
+              29.7,
+              24.5,
+              45.8
+            ],
+            "stars": 2,
+            "risk": "HIGH"
+          },
+          "change": "观点延续",
+          "stars": "★★",
+          "dir": "客不败",
+          "had": [
+            3.28,
+            3.85,
+            1.74
+          ],
+          "anchor_source": "Pinnacle",
+          "anchor_feed": "The Odds API",
+          "pin_probs": [
+            29.7,
+            24.5,
+            45.8
+          ],
+          "bf_vol": 1370667,
+          "pm_vol": 75095.0,
           "pm_direction": "SS Lazio",
           "pm_obi": -0.45,
           "asian": "平博：主(+0.25) 2.06 | 客 1.88"
@@ -110968,49 +111491,11 @@
           "胜平负主胜大幅升水",
           "胜平负客胜降水",
           "胜平负平局大幅升水",
+          "让平降水",
           "让负降水"
         ]
       },
       "samples_v4": [
-        {
-          "t": 1797592886,
-          "ko": 1797620400.0,
-          "source": "bfindex",
-          "book": {
-            "home": {
-              "vol": 339.0,
-              "price": 4.3,
-              "bid_vol": 1.0,
-              "ask_vol": 126.0
-            },
-            "draw": {
-              "vol": 96.0,
-              "price": 5.1,
-              "bid_vol": 471.0,
-              "ask_vol": 402.0
-            },
-            "away": {
-              "vol": 931.0,
-              "price": 1.77,
-              "bid_vol": 175.0,
-              "ask_vol": 41.0
-            }
-          },
-          "had": [
-            4.45,
-            4.35,
-            1.46
-          ],
-          "asian": {
-            "company": "捷报",
-            "home_handicap": 0.75,
-            "home_odds": 1.95,
-            "away_odds": 1.85,
-            "home_fair_prob": 0.485775,
-            "away_fair_prob": 0.514225,
-            "overround": 0.053361
-          }
-        },
         {
           "t": 1797594687,
           "ko": 1797620400.0,
@@ -111072,6 +111557,45 @@
               "price": 1.77,
               "bid_vol": 788.0,
               "ask_vol": 130.0
+            }
+          },
+          "had": [
+            4.45,
+            4.35,
+            1.46
+          ],
+          "asian": {
+            "company": "捷报",
+            "home_handicap": 0.75,
+            "home_odds": 1.98,
+            "away_odds": 1.83,
+            "home_fair_prob": 0.478777,
+            "away_fair_prob": 0.521223,
+            "overround": 0.051499
+          }
+        },
+        {
+          "t": 1797597696,
+          "ko": 1797620400.0,
+          "source": "bfindex",
+          "book": {
+            "home": {
+              "vol": 355.0,
+              "price": 4.4,
+              "bid_vol": 42.0,
+              "ask_vol": 120.0
+            },
+            "draw": {
+              "vol": 335.0,
+              "price": 5.0,
+              "bid_vol": 43.0,
+              "ask_vol": 463.0
+            },
+            "away": {
+              "vol": 3629.0,
+              "price": 1.73,
+              "bid_vol": 1.0,
+              "ask_vol": 8.0
             }
           },
           "had": [
@@ -111180,13 +111704,21 @@
         "price_quality": {
           "valid_count": 2,
           "age_seconds": {
-            "euro_pin": 446.26411962509155,
-            "euro": 446.26411962509155
+            "euro_pin": 2241.9589698314667,
+            "euro": 2241.9589698314667
           },
           "warning": "",
-          "transition": "基线",
+          "transition": "变更",
           "pin_feed": "API-Football",
-          "euro_feed": "API-Football 中位数"
+          "euro_feed": "API-Football 中位数",
+          "verdict": {
+            "change": "观点延续",
+            "previous": "AWAY",
+            "proposed": "AWAY",
+            "cross_review": true,
+            "reasons": [],
+            "ev": -0.15999046000000006
+          }
         },
         "euro_updated": "2026-12-18T12:04:13+00:00",
         "anchor_source": "Pinnacle",
@@ -111203,9 +111735,9 @@
         "home": "格拉夫",
         "away": "赫拉克勒",
         "bf_back": [
-          4.4,
+          4.5,
           5.0,
-          1.78
+          1.74
         ],
         "had": [
           4.45,
@@ -111214,8 +111746,8 @@
         ],
         "hhad": [
           2.26,
-          3.7,
-          2.35
+          3.6,
+          2.39
         ],
         "euro": [
           4.04,
@@ -111231,36 +111763,36 @@
         "ns_euro": "初(4.33/4.5/1.57) -> 即(4.00/4.5/1.70) [主-0.33 平平 客+0.13]",
         "ns_asian": "初(-0.5/1 | 1.03/0.78) -> 即(-0.5/1 | 0.98/0.83) [主水-0.05 客水+0.05]",
         "jqs": {
-          "0球": 31.0,
-          "1球": 9.25,
-          "2球": 4.85,
+          "0球": 35.0,
+          "1球": 10.0,
+          "2球": 5.15,
           "3球": 3.7,
-          "4球": 4.2,
-          "5球": 5.8,
-          "6球": 8.6,
-          "7+球": 9.0
+          "4球": 4.1,
+          "5球": 5.5,
+          "6球": 8.4,
+          "7+球": 8.6
         },
         "bf": {
-          "0:0": 31.0,
+          "0:0": 35.0,
           "0:1": 13.5,
           "0:2": 11.5,
           "0:3": 15.0,
           "0:4": 22.0,
           "0:5": 40.0,
           "1:0": 25.0,
-          "1:1": 9.0,
+          "1:1": 9.5,
           "1:2": 7.0,
           "1:3": 9.5,
-          "1:4": 17.0,
+          "1:4": 16.0,
           "1:5": 28.0,
-          "2:0": 32.0,
+          "2:0": 34.0,
           "2:1": 14.5,
           "2:2": 12.0,
-          "2:3": 12.5,
-          "2:4": 23.0,
+          "2:3": 12.0,
+          "2:4": 22.0,
           "2:5": 42.0,
-          "3:0": 55.0,
-          "3:1": 28.0,
+          "3:0": 60.0,
+          "3:1": 29.0,
           "3:2": 22.0,
           "3:3": 26.0,
           "4:0": 150.0,
@@ -111286,17 +111818,17 @@
           "delta_summary": ""
         },
         "pm": {
-          "total_vol": 2604.0,
+          "total_vol": 2772.0,
           "1x2": {
             "De Graafschap": {
               "prob": 22.5,
               "price": 0.225,
               "best_bid": 0.22,
               "best_ask": 0.23,
-              "ask_size": 443.48,
+              "ask_size": 569.54,
               "vol": 352.0,
-              "bid": 312.0,
-              "obi": -0.51
+              "bid": 344.0,
+              "obi": -0.67
             },
             "平局": {
               "prob": 20.5,
@@ -111305,25 +111837,25 @@
               "best_ask": 0.21,
               "ask_size": 171.25,
               "vol": 0.0,
-              "bid": 465.0,
-              "obi": 0.14
+              "bid": 417.0,
+              "obi": -0.02
             },
             "Heracles Almelo": {
               "prob": 57.5,
               "price": 0.575,
               "best_bid": 0.57,
               "best_ask": 0.58,
-              "ask_size": 998.14,
+              "ask_size": 504.0,
               "vol": 402.0,
-              "bid": 626.0,
-              "obi": -0.62
+              "bid": 632.0,
+              "obi": -0.75
             }
           },
           "totals": {
             "0.5球": {
-              "over_prob": 96.9,
-              "under_prob": 3.1,
-              "prob": 96.9,
+              "over_prob": 97.4,
+              "under_prob": 2.6,
+              "prob": 97.4,
               "vol": 9.0
             },
             "1.5球": {
@@ -111333,15 +111865,15 @@
               "vol": 305.0
             },
             "2.5球": {
-              "over_prob": 71.5,
-              "under_prob": 28.5,
-              "prob": 71.5,
+              "over_prob": 72.5,
+              "under_prob": 27.5,
+              "prob": 72.5,
               "vol": 79.0
             },
             "3.5球": {
-              "over_prob": 51.5,
-              "under_prob": 48.5,
-              "prob": 51.5,
+              "over_prob": 51.0,
+              "under_prob": 49.0,
+              "prob": 51.0,
               "vol": 27.0
             },
             "4.5球": {
@@ -111351,9 +111883,9 @@
               "vol": 53.0
             },
             "5.5球": {
-              "over_prob": 17.5,
-              "under_prob": 82.5,
-              "prob": 82.5,
+              "over_prob": 17.0,
+              "under_prob": 83.0,
+              "prob": 83.0,
               "vol": 43.0
             },
             "6.5球": {
@@ -111369,15 +111901,15 @@
               "vol": 0.0
             },
             "8.5球": {
-              "over_prob": 25.5,
-              "under_prob": 74.5,
-              "prob": 74.5,
+              "over_prob": 1.0,
+              "under_prob": 99.0,
+              "prob": 99.0,
               "vol": 0.0
             },
             "半场 0.5球": {
-              "over_prob": 81.5,
-              "under_prob": 18.5,
-              "prob": 81.5,
+              "over_prob": 81.0,
+              "under_prob": 19.0,
+              "prob": 81.0,
               "vol": 45.0
             },
             "半场 1.5球": {
@@ -111393,9 +111925,9 @@
               "vol": 0.0
             },
             "半场 3.5球": {
-              "over_prob": 43.0,
-              "under_prob": 57.0,
-              "prob": 57.0,
+              "over_prob": 44.0,
+              "under_prob": 56.0,
+              "prob": 56.0,
               "vol": 0.0
             },
             "半场 4.5球": {
@@ -111405,27 +111937,27 @@
               "vol": 0.0
             },
             "DeGraafschap 0.5球": {
-              "over_prob": 74.0,
-              "under_prob": 26.0,
-              "prob": 74.0,
+              "over_prob": 73.0,
+              "under_prob": 27.0,
+              "prob": 73.0,
               "vol": 6.0
             },
             "DeGraafschap 1.5球": {
-              "over_prob": 64.5,
-              "under_prob": 35.5,
-              "prob": 64.5,
+              "over_prob": 44.5,
+              "under_prob": 55.5,
+              "prob": 55.5,
               "vol": 0.0
             },
             "DeGraafschap 2.5球": {
-              "over_prob": 19.5,
-              "under_prob": 80.5,
-              "prob": 80.5,
+              "over_prob": 21.0,
+              "under_prob": 79.0,
+              "prob": 79.0,
               "vol": 0.0
             },
             "DeGraafschap 3.5球": {
-              "over_prob": 26.0,
-              "under_prob": 74.0,
-              "prob": 74.0,
+              "over_prob": 27.0,
+              "under_prob": 73.0,
+              "prob": 73.0,
               "vol": 0.0
             },
             "DeGraafschap 4.5球": {
@@ -111441,33 +111973,33 @@
               "vol": 0.0
             },
             "HeraclesAlmelo 0.5球": {
-              "over_prob": 88.5,
-              "under_prob": 11.5,
-              "prob": 88.5,
+              "over_prob": 72.5,
+              "under_prob": 27.5,
+              "prob": 72.5,
               "vol": 0.0
             },
             "HeraclesAlmelo 1.5球": {
-              "over_prob": 60.5,
-              "under_prob": 39.5,
-              "prob": 60.5,
-              "vol": 15.0
+              "over_prob": 61.5,
+              "under_prob": 38.5,
+              "prob": 61.5,
+              "vol": 20.0
             },
             "HeraclesAlmelo 2.5球": {
-              "over_prob": 45.0,
-              "under_prob": 55.0,
-              "prob": 55.0,
+              "over_prob": 46.0,
+              "under_prob": 54.0,
+              "prob": 54.0,
               "vol": 129.0
             },
             "HeraclesAlmelo 3.5球": {
-              "over_prob": 23.5,
-              "under_prob": 76.5,
-              "prob": 76.5,
+              "over_prob": 26.5,
+              "under_prob": 73.5,
+              "prob": 73.5,
               "vol": 0.0
             },
             "HeraclesAlmelo 4.5球": {
-              "over_prob": 27.0,
-              "under_prob": 73.0,
-              "prob": 73.0,
+              "over_prob": 29.5,
+              "under_prob": 70.5,
+              "prob": 70.5,
               "vol": 0.0
             },
             "HeraclesAlmelo 5.5球": {
@@ -111479,38 +112011,38 @@
           },
           "spreads": {
             "De Graafschap (-1.5)": {
-              "prob": 10.0,
-              "opp_prob": 90.0,
-              "price": 0.1,
+              "prob": 9.0,
+              "opp_prob": 91.0,
+              "price": 0.09,
               "line": -1.5,
               "vol": 0.0
             },
             "Heracles Almelo (-1.5)": {
-              "prob": 35.5,
-              "opp_prob": 64.5,
-              "price": 0.355,
+              "prob": 36.0,
+              "opp_prob": 64.0,
+              "price": 0.36,
               "line": -1.5,
               "vol": 0.0
             },
             "De Graafschap (-2.5)": {
-              "prob": 4.5,
-              "opp_prob": 95.5,
-              "price": 0.045,
+              "prob": 3.8,
+              "opp_prob": 96.2,
+              "price": 0.038,
               "line": -2.5,
               "vol": 0.0
             },
             "Heracles Almelo (-2.5)": {
-              "prob": 20.5,
-              "opp_prob": 79.5,
-              "price": 0.205,
+              "prob": 19.5,
+              "opp_prob": 80.5,
+              "price": 0.195,
               "line": -2.5,
               "vol": 656.0
             }
           },
           "scores": {
             "0:0": {
-              "prob": 3.1,
-              "price": 0.031,
+              "prob": 3.0,
+              "price": 0.03,
               "vol": 0.0
             },
             "0:1": {
@@ -111524,8 +112056,8 @@
               "vol": 0.0
             },
             "0:2": {
-              "prob": 5.1,
-              "price": 0.051,
+              "prob": 5.0,
+              "price": 0.05,
               "vol": 0.0
             },
             "1:1": {
@@ -111534,13 +112066,13 @@
               "vol": 0.0
             },
             "2:0": {
-              "prob": 2.5,
-              "price": 0.025,
+              "prob": 2.4,
+              "price": 0.024,
               "vol": 0.0
             },
             "0:3": {
-              "prob": 3.8,
-              "price": 0.038,
+              "prob": 3.7,
+              "price": 0.037,
               "vol": 0.0
             },
             "1:2": {
@@ -111549,8 +112081,8 @@
               "vol": 0.0
             },
             "2:1": {
-              "prob": 4.3,
-              "price": 0.043,
+              "prob": 4.0,
+              "price": 0.04,
               "vol": 0.0
             },
             "3:0": {
@@ -111564,18 +112096,18 @@
               "vol": 0.0
             },
             "1:3": {
-              "prob": 7.0,
-              "price": 0.07,
+              "prob": 5.5,
+              "price": 0.055,
               "vol": 0.0
             },
             "2:2": {
-              "prob": 5.3,
-              "price": 0.053,
+              "prob": 5.1,
+              "price": 0.051,
               "vol": 0.0
             },
             "3:1": {
               "prob": 1.6,
-              "price": 0.016,
+              "price": 0.015,
               "vol": 0.0
             },
             "4:0": {
@@ -111589,13 +112121,13 @@
               "vol": 0.0
             },
             "1:4": {
-              "prob": 8.2,
-              "price": 0.083,
+              "prob": 11.9,
+              "price": 0.119,
               "vol": 0.0
             },
             "2:3": {
-              "prob": 3.9,
-              "price": 0.039,
+              "prob": 3.6,
+              "price": 0.036,
               "vol": 0.0
             },
             "3:2": {
@@ -111700,10 +112232,10 @@
               "price": 0.225,
               "best_bid": 0.22,
               "best_ask": 0.23,
-              "ask_size": 443.48,
+              "ask_size": 569.54,
               "vol": 352.0,
-              "bid": 312.0,
-              "obi": -0.51
+              "bid": 344.0,
+              "obi": -0.67
             },
             "draw": {
               "prob": 20.5,
@@ -111712,33 +112244,25 @@
               "best_ask": 0.21,
               "ask_size": 171.25,
               "vol": 0.0,
-              "bid": 465.0,
-              "obi": 0.14
+              "bid": 417.0,
+              "obi": -0.02
             },
             "away": {
               "prob": 57.5,
               "price": 0.575,
               "best_bid": 0.57,
               "best_ask": 0.58,
-              "ask_size": 998.14,
+              "ask_size": 504.0,
               "vol": 402.0,
-              "bid": 626.0,
-              "obi": -0.62
+              "bid": 632.0,
+              "obi": -0.75
             }
           }
         },
-        "ai_verdict": "【评级与倾向】【观点延续】★★防冷；早盘仅观察；竞彩胜平负：AWAY；亚盘：赫拉克勒-0.75。\n【筹码与资金博弈】客胜支持率60%略高于隐含56.7%，未显著过热；BF客胜成交84%但指数66，PM无深度，早盘成交清淡，机构方向暂未明确。亚盘客让0.75水位平稳。\n【实战策略与比分】早盘观望，临场若客让1球可博让平；大小球倾向大2.5球，参考比分1:2、1:3。"
+        "ai_verdict": "【观点延续】【评级与倾向】★★客胜（观察）\n【盘口观察】竞彩/欧赔明显背离；胜平负主胜大幅升水+0.27；胜平负平局大幅升水+0.15；参考概率主/平/客 23.0% / 20.3% / 56.7%；模型EV主/平/客 +0.8% / -13.8% / -16.0%\n【证据核对】客胜模型EV -16.00%；模型主/平/客 22.7% / 19.8% / 57.5%；未达正值，仅观察"
       },
       "init_time": "2026-12-18 08:41",
       "history": [
-        {
-          "t": "15:31",
-          "had": [
-            4.18,
-            4.2,
-            1.51
-          ]
-        },
         {
           "t": "15:46",
           "had": [
@@ -111826,30 +112350,17 @@
             4.35,
             1.46
           ]
-        }
-      ],
-      "ai_history": [
+        },
         {
-          "t": "2026-12-18 17:36",
-          "phase": "早盘",
-          "stars": "★★",
-          "dir": "客胜",
+          "t": "20:41",
           "had": [
             4.45,
             4.35,
             1.46
-          ],
-          "pin_probs": [
-            23.2,
-            20.4,
-            56.4
-          ],
-          "bf_vol": 707,
-          "pm_vol": 358.0,
-          "pm_direction": "Heracles Almelo",
-          "pm_obi": -0.51,
-          "asian": "初(-0.5/1 | 1.03/0.78) -> 即(-0.5/1 | 0.95/0.85) [主水-0.08 客水+0.07]"
-        },
+          ]
+        }
+      ],
+      "ai_history": [
         {
           "t": "2026-12-18 18:16",
           "phase": "早盘",
@@ -111954,6 +112465,48 @@
             56.7
           ],
           "bf_vol": 3642,
+          "pm_vol": null,
+          "pm_direction": "",
+          "pm_obi": null,
+          "asian": "初(-0.5/1 | 1.03/0.78) -> 即(-0.5/1 | 0.98/0.83) [主水-0.05 客水+0.05]"
+        },
+        {
+          "t": "2026-12-18 20:41",
+          "phase": "临场",
+          "accepted": {
+            "side": "AWAY",
+            "source": "Pinnacle",
+            "feed": "API-Football",
+            "model": [
+              22.6588,
+              19.8063,
+              57.5349
+            ],
+            "mode": "market_implied(1X2+AH+OU)",
+            "price": [
+              23.0,
+              20.3,
+              56.7
+            ],
+            "stars": 2,
+            "risk": "MEDIUM"
+          },
+          "change": "观点延续",
+          "stars": "★★",
+          "dir": "客胜",
+          "had": [
+            4.45,
+            4.35,
+            1.46
+          ],
+          "anchor_source": "Pinnacle",
+          "anchor_feed": "API-Football",
+          "pin_probs": [
+            23.0,
+            20.3,
+            56.7
+          ],
+          "bf_vol": 4319,
           "pm_vol": null,
           "pm_direction": "",
           "pm_obi": null,
@@ -112087,6 +112640,7 @@
       "alert_v60": {
         "rank": 1,
         "keys": [
+          "PM成交激增",
           "欧赔凯利分歧偏高",
           "胜平负主胜降水",
           "胜平负客胜大幅升水",
@@ -112095,18 +112649,6 @@
         ]
       },
       "samples_v4": [
-        {
-          "t": 1797592896,
-          "ko": 1797622200.0,
-          "source": null,
-          "book": {},
-          "had": [
-            1.22,
-            5.45,
-            7.35
-          ],
-          "asian": null
-        },
         {
           "t": 1797594697,
           "ko": 1797622200.0,
@@ -112121,6 +112663,26 @@
         },
         {
           "t": 1797595910,
+          "ko": 1797622200.0,
+          "source": null,
+          "book": {},
+          "had": [
+            1.22,
+            5.45,
+            7.35
+          ],
+          "asian": {
+            "company": "平博",
+            "home_handicap": -1.5,
+            "home_odds": 1.88,
+            "away_odds": 2.06,
+            "home_fair_prob": 0.523424,
+            "away_fair_prob": 0.476576,
+            "overround": 0.017352
+          }
+        },
+        {
+          "t": 1797597708,
           "ko": 1797622200.0,
           "source": null,
           "book": {},
@@ -112672,13 +113234,21 @@
         "price_quality": {
           "valid_count": 2,
           "age_seconds": {
-            "euro_pin": 38.6019823551178,
-            "euro": 98.6019823551178
+            "euro_pin": 1835.4792482852936,
+            "euro": 1895.4792482852936
           },
           "warning": "",
-          "transition": "基线",
+          "transition": "变更",
           "pin_feed": "The Odds API",
-          "euro_feed": "The Odds API"
+          "euro_feed": "The Odds API",
+          "verdict": {
+            "change": "观点延续",
+            "previous": "HOME",
+            "proposed": "HOME",
+            "cross_review": false,
+            "reasons": [],
+            "ev": -0.12982401999999993
+          }
         },
         "euro_updated": "2026-12-18T12:10:02Z",
         "anchor_source": "Pinnacle",
@@ -112726,11 +113296,11 @@
           "0球": 40.0,
           "1球": 12.0,
           "2球": 6.3,
-          "3球": 3.6,
-          "4球": 3.6,
-          "5球": 5.6,
-          "6球": 8.25,
-          "7+球": 7.55
+          "3球": 3.8,
+          "4球": 3.7,
+          "5球": 5.5,
+          "6球": 7.7,
+          "7+球": 7.1
         },
         "bf": {
           "0:0": 40.0,
@@ -112764,37 +113334,37 @@
         },
         "bf_big_trades": null,
         "pm": {
-          "total_vol": 222707.0,
+          "total_vol": 228330.0,
           "1x2": {
             "FC Bayern München": {
               "prob": 73.5,
               "price": 0.735,
               "best_bid": 0.73,
               "best_ask": 0.74,
-              "ask_size": 132898.295142,
-              "vol": 61868.0,
-              "bid": 101886.0,
-              "obi": -0.59
+              "ask_size": 106240.616493,
+              "vol": 67172.0,
+              "bid": 111398.0,
+              "obi": -0.53
             },
             "平局": {
               "prob": 15.5,
               "price": 0.155,
               "best_bid": 0.15,
               "best_ask": 0.16,
-              "ask_size": 14855.495,
-              "vol": 4369.0,
-              "bid": 26827.0,
-              "obi": -0.13
+              "ask_size": 33347.1725,
+              "vol": 4399.0,
+              "bid": 27222.0,
+              "obi": -0.16
             },
             "SV Werder Bremen": {
               "prob": 11.5,
               "price": 0.115,
               "best_bid": 0.11,
               "best_ask": 0.12,
-              "ask_size": 33057.276664,
-              "vol": 19004.0,
-              "bid": 25332.0,
-              "obi": -0.28
+              "ask_size": 33348.789997,
+              "vol": 19006.0,
+              "bid": 24634.0,
+              "obi": -0.29
             }
           },
           "totals": {
@@ -112820,7 +113390,7 @@
               "over_prob": 57.5,
               "under_prob": 42.5,
               "prob": 57.5,
-              "vol": 1410.0
+              "vol": 1419.0
             },
             "4.5球": {
               "over_prob": 36.5,
@@ -112871,9 +113441,9 @@
               "vol": 0.0
             },
             "半场 3.5球": {
-              "over_prob": 30.0,
-              "under_prob": 70.0,
-              "prob": 70.0,
+              "over_prob": 23.0,
+              "under_prob": 77.0,
+              "prob": 77.0,
               "vol": 1.0
             },
             "半场 4.5球": {
@@ -112895,9 +113465,9 @@
               "vol": 131.0
             },
             "FCBayernMünchen 2.5球": {
-              "over_prob": 54.5,
-              "under_prob": 45.5,
-              "prob": 54.5,
+              "over_prob": 55.5,
+              "under_prob": 44.5,
+              "prob": 55.5,
               "vol": 0.0
             },
             "FCBayernMünchen 3.5球": {
@@ -112907,27 +113477,27 @@
               "vol": 28.0
             },
             "FCBayernMünchen 4.5球": {
-              "over_prob": 17.0,
-              "under_prob": 83.0,
-              "prob": 83.0,
+              "over_prob": 18.0,
+              "under_prob": 82.0,
+              "prob": 82.0,
               "vol": 66.0
             },
             "FCBayernMünchen 5.5球": {
-              "over_prob": 6.5,
-              "under_prob": 93.5,
-              "prob": 93.5,
+              "over_prob": 7.5,
+              "under_prob": 92.5,
+              "prob": 92.5,
               "vol": 7060.0
             },
             "SVWerderBremen 0.5球": {
-              "over_prob": 67.5,
-              "under_prob": 32.5,
-              "prob": 67.5,
+              "over_prob": 68.0,
+              "under_prob": 32.0,
+              "prob": 68.0,
               "vol": 0.0
             },
             "SVWerderBremen 1.5球": {
-              "over_prob": 32.0,
-              "under_prob": 68.0,
-              "prob": 68.0,
+              "over_prob": 31.5,
+              "under_prob": 68.5,
+              "prob": 68.5,
               "vol": 1.0
             },
             "SVWerderBremen 2.5球": {
@@ -112955,45 +113525,45 @@
               "vol": 0.0
             },
             "半场 FCBayernMünchen 0.5球": {
-              "over_prob": 55.5,
-              "under_prob": 44.5,
-              "prob": 55.5,
-              "vol": 0.0
-            },
-            "半场 FCBayernMünchen 1.5球": {
-              "over_prob": 37.5,
-              "under_prob": 62.5,
-              "prob": 62.5,
-              "vol": 0.0
-            },
-            "半场 FCBayernMünchen 2.5球": {
-              "over_prob": 15.0,
-              "under_prob": 85.0,
-              "prob": 85.0,
-              "vol": 0.0
-            },
-            "半场 FCBayernMünchen 3.5球": {
-              "over_prob": 27.3,
-              "under_prob": 72.7,
-              "prob": 72.7,
-              "vol": 0.0
-            },
-            "半场 SVWerderBremen 0.5球": {
-              "over_prob": 41.5,
-              "under_prob": 58.5,
-              "prob": 58.5,
-              "vol": 0.0
-            },
-            "半场 SVWerderBremen 1.5球": {
-              "over_prob": 28.0,
-              "under_prob": 72.0,
+              "over_prob": 72.0,
+              "under_prob": 28.0,
               "prob": 72.0,
               "vol": 0.0
             },
+            "半场 FCBayernMünchen 1.5球": {
+              "over_prob": 38.0,
+              "under_prob": 62.0,
+              "prob": 62.0,
+              "vol": 0.0
+            },
+            "半场 FCBayernMünchen 2.5球": {
+              "over_prob": 15.5,
+              "under_prob": 84.5,
+              "prob": 84.5,
+              "vol": 0.0
+            },
+            "半场 FCBayernMünchen 3.5球": {
+              "over_prob": 27.4,
+              "under_prob": 72.6,
+              "prob": 72.6,
+              "vol": 0.0
+            },
+            "半场 SVWerderBremen 0.5球": {
+              "over_prob": 40.5,
+              "under_prob": 59.5,
+              "prob": 59.5,
+              "vol": 0.0
+            },
+            "半场 SVWerderBremen 1.5球": {
+              "over_prob": 9.5,
+              "under_prob": 90.5,
+              "prob": 90.5,
+              "vol": 0.0
+            },
             "半场 SVWerderBremen 2.5球": {
-              "over_prob": 36.4,
-              "under_prob": 63.6,
-              "prob": 63.6,
+              "over_prob": 36.9,
+              "under_prob": 63.1,
+              "prob": 63.1,
               "vol": 0.0
             },
             "半场 SVWerderBremen 3.5球": {
@@ -113005,11 +113575,11 @@
           },
           "spreads": {
             "FC Bayern München (-1.5)": {
-              "prob": 52.5,
-              "opp_prob": 47.5,
-              "price": 0.525,
+              "prob": 53.5,
+              "opp_prob": 46.5,
+              "price": 0.535,
               "line": -1.5,
-              "vol": 8478.0
+              "vol": 8505.0
             },
             "SV Werder Bremen (-1.5)": {
               "prob": 4.0,
@@ -113045,8 +113615,8 @@
               "vol": 118.0
             },
             "1:0": {
-              "prob": 5.2,
-              "price": 0.052,
+              "prob": 5.1,
+              "price": 0.051,
               "vol": 322.0
             },
             "0:2": {
@@ -113171,45 +113741,37 @@
               "price": 0.735,
               "best_bid": 0.73,
               "best_ask": 0.74,
-              "ask_size": 132898.295142,
-              "vol": 61868.0,
-              "bid": 101886.0,
-              "obi": -0.59
+              "ask_size": 106240.616493,
+              "vol": 67172.0,
+              "bid": 111398.0,
+              "obi": -0.53
             },
             "draw": {
               "prob": 15.5,
               "price": 0.155,
               "best_bid": 0.15,
               "best_ask": 0.16,
-              "ask_size": 14855.495,
-              "vol": 4369.0,
-              "bid": 26827.0,
-              "obi": -0.13
+              "ask_size": 33347.1725,
+              "vol": 4399.0,
+              "bid": 27222.0,
+              "obi": -0.16
             },
             "away": {
               "prob": 11.5,
               "price": 0.115,
               "best_bid": 0.11,
               "best_ask": 0.12,
-              "ask_size": 33057.276664,
-              "vol": 19004.0,
-              "bid": 25332.0,
-              "obi": -0.28
+              "ask_size": 33348.789997,
+              "vol": 19006.0,
+              "bid": 24634.0,
+              "obi": -0.29
             }
           }
         },
-        "ai_verdict": "【评级与倾向】【观点延续】★★★常规；早盘仅观察；竞彩胜平负：HOME；亚盘：拜仁-1.5（观望）。\n【筹码与资金博弈】主胜支持率72%与隐含一致，但PM OBI-0.59卖压明显，BF无深度成交，早盘机构未表态。平博主胜概率71.8%，凯利方差0.03极度收敛，但让球盘主队盈利空间有限。\n【实战策略与比分】主胜正路，让球需谨慎；大小球倾向大2.5球，参考比分2:1、3:1。"
+        "ai_verdict": "【观点延续】【评级与倾向】★★★主胜（观察）\n【盘口观察】欧赔凯利分歧偏高；胜平负主胜降水0.03；胜平负平局大幅升水+0.10；参考概率主/平/客 71.8% / 15.6% / 12.6%；模型EV主/平/客 -13.0% / -14.6% / -4.5%\n【证据核对】主胜模型EV -12.98%；模型主/平/客 71.3% / 15.7% / 13.0%；未达正值，仅观察"
       },
       "init_time": "2026-12-18 08:41",
       "history": [
-        {
-          "t": "15:31",
-          "had": [
-            1.22,
-            5.45,
-            7.35
-          ]
-        },
         {
           "t": "15:46",
           "had": [
@@ -113297,30 +113859,17 @@
             5.45,
             7.35
           ]
-        }
-      ],
-      "ai_history": [
+        },
         {
-          "t": "2026-12-18 17:36",
-          "phase": "早盘",
-          "stars": "★★",
-          "dir": "主胜",
+          "t": "20:41",
           "had": [
             1.22,
             5.45,
             7.35
-          ],
-          "pin_probs": [
-            72.0,
-            15.6,
-            12.4
-          ],
-          "bf_vol": 0,
-          "pm_vol": 60553.0,
-          "pm_direction": "FC Bayern München",
-          "pm_obi": -0.54,
-          "asian": ""
-        },
+          ]
+        }
+      ],
+      "ai_history": [
         {
           "t": "2026-12-18 18:16",
           "phase": "早盘",
@@ -113428,6 +113977,48 @@
           "pm_vol": 61868.0,
           "pm_direction": "FC Bayern München",
           "pm_obi": -0.59,
+          "asian": "平博：主(-1.5) 1.88 | 客 2.06"
+        },
+        {
+          "t": "2026-12-18 20:41",
+          "phase": "早盘",
+          "accepted": {
+            "side": "HOME",
+            "source": "Pinnacle",
+            "feed": "The Odds API",
+            "model": [
+              71.3259,
+              15.675,
+              12.998999999999999
+            ],
+            "mode": "summary_stats(espn)",
+            "price": [
+              71.8,
+              15.6,
+              12.6
+            ],
+            "stars": 3,
+            "risk": "MEDIUM"
+          },
+          "change": "观点延续",
+          "stars": "★★★",
+          "dir": "主胜",
+          "had": [
+            1.22,
+            5.45,
+            7.35
+          ],
+          "anchor_source": "Pinnacle",
+          "anchor_feed": "The Odds API",
+          "pin_probs": [
+            71.8,
+            15.6,
+            12.6
+          ],
+          "bf_vol": 0,
+          "pm_vol": 67172.0,
+          "pm_direction": "FC Bayern München",
+          "pm_obi": -0.53,
           "asian": "平博：主(-1.5) 1.88 | 客 2.06"
         }
       ],
@@ -113562,53 +114153,16 @@
       "alert_v60": {
         "rank": 1,
         "keys": [
+          "平博锚定客胜+EV",
+          "欧赔凯利分歧偏高",
+          "竞彩/欧赔明显背离",
           "胜平负主胜大幅升水",
           "胜平负客胜降水",
           "胜平负平局降水",
-          "让平降水",
           "让负降水"
         ]
       },
       "samples_v4": [
-        {
-          "t": 1797592897,
-          "ko": 1797624000.0,
-          "source": "bfindex",
-          "book": {
-            "home": {
-              "vol": 68158.0,
-              "price": 2.2,
-              "bid_vol": 660.0,
-              "ask_vol": 1491.0
-            },
-            "draw": {
-              "vol": 45741.0,
-              "price": 3.45,
-              "bid_vol": 27589.0,
-              "ask_vol": 22854.0
-            },
-            "away": {
-              "vol": 18148.0,
-              "price": 3.8,
-              "bid_vol": 890.0,
-              "ask_vol": 1184.0
-            }
-          },
-          "had": [
-            1.98,
-            2.7,
-            3.8
-          ],
-          "asian": {
-            "company": "捷报",
-            "home_handicap": -0.25,
-            "home_odds": 1.83,
-            "away_odds": 2.03,
-            "home_fair_prob": 0.527423,
-            "away_fair_prob": 0.472577,
-            "overround": 0.039059
-          }
-        },
         {
           "t": 1797594698,
           "ko": 1797624000.0,
@@ -113685,6 +114239,45 @@
             "home_fair_prob": 0.527423,
             "away_fair_prob": 0.472577,
             "overround": 0.039059
+          }
+        },
+        {
+          "t": 1797597709,
+          "ko": 1797624000.0,
+          "source": "bfindex",
+          "book": {
+            "home": {
+              "vol": 86235.0,
+              "price": 2.22,
+              "bid_vol": 1990.0,
+              "ask_vol": 1753.0
+            },
+            "draw": {
+              "vol": 65650.0,
+              "price": 3.4,
+              "bid_vol": 6245.0,
+              "ask_vol": 49429.0
+            },
+            "away": {
+              "vol": 27909.0,
+              "price": 3.85,
+              "bid_vol": 716.0,
+              "ask_vol": 1071.0
+            }
+          },
+          "had": [
+            2.01,
+            2.64,
+            3.8
+          ],
+          "asian": {
+            "company": "平博",
+            "home_handicap": -0.25,
+            "home_odds": 1.85,
+            "away_odds": 2.06,
+            "home_fair_prob": 0.527886,
+            "away_fair_prob": 0.472114,
+            "overround": 0.025977
           }
         }
       ],
@@ -113787,48 +114380,75 @@
         "euro_feed": "500网欧赔参考"
       },
       "prev": {
-        "raw_pin": null,
-        "raw_consensus": null,
-        "price_quality": {
-          "valid_count": 0,
-          "age_seconds": {},
-          "warning": "",
-          "transition": "基线",
-          "pin_feed": "",
-          "euro_feed": ""
-        },
-        "euro_updated": null,
-        "anchor_source": "Betfair",
-        "anchor_feed": "BFindex",
-        "anchor_prices": [
-          2.22,
-          3.4,
-          3.85
+        "raw_pin": [
+          2.16,
+          3.37,
+          3.68
         ],
-        "pin_updated": null,
-        "euro_feed": "",
-        "pin_feed": "",
+        "raw_consensus": [
+          2.05,
+          3.27,
+          3.51
+        ],
+        "price_quality": {
+          "valid_count": 2,
+          "age_seconds": {
+            "euro_pin": 35.08258128166199,
+            "euro": 89.08258128166199
+          },
+          "warning": "",
+          "transition": "变更",
+          "pin_feed": "The Odds API",
+          "euro_feed": "The Odds API",
+          "verdict": {
+            "change": "观点延续",
+            "previous": "DRAW_AWAY",
+            "proposed": "DRAW_AWAY",
+            "cross_review": false,
+            "reasons": [],
+            "ev": null
+          }
+        },
+        "euro_updated": "2026-12-18T12:40:19Z",
+        "anchor_source": "Pinnacle",
+        "anchor_feed": "The Odds API",
+        "anchor_prices": [
+          2.16,
+          3.37,
+          3.68
+        ],
+        "pin_updated": "2026-12-18T12:41:13Z",
+        "euro_feed": "The Odds API",
+        "pin_feed": "The Odds API",
         "goal_line": "-1",
         "home": "西布罗姆",
         "away": "谢菲联",
         "bf_back": [
-          2.24,
-          3.45,
-          3.9
+          2.22,
+          3.4,
+          3.8
         ],
         "had": [
-          1.98,
-          2.7,
+          2.01,
+          2.64,
           3.8
         ],
         "hhad": [
           4.45,
-          3.36,
-          1.62
+          3.45,
+          1.6
         ],
-        "euro": null,
-        "euro_pin": null,
-        "asian": "",
+        "euro": [
+          2.05,
+          3.27,
+          3.51
+        ],
+        "euro_pin": [
+          2.16,
+          3.37,
+          3.68
+        ],
+        "asian": "平博：主(-0.25) 1.85 | 客 2.06",
         "ns_euro": "初(2.00/3.4/3.50) -> 即(2.10/3.2/3.60) [主+0.10 平-0.20 客+0.10]",
         "ns_asian": "初(0.5 | 1.05/0.80) -> 即(0/0.5 | 0.83/1.03) [主水-0.22 客水+0.23]",
         "jqs": {
@@ -113849,26 +114469,26 @@
           "0:4": 200.0,
           "0:5": 400.0,
           "1:0": 6.25,
-          "1:1": 5.5,
+          "1:1": 5.2,
           "1:2": 10.0,
           "1:3": 34.0,
           "1:4": 120.0,
           "1:5": 400.0,
           "2:0": 7.25,
           "2:1": 6.75,
-          "2:2": 13.0,
+          "2:2": 12.5,
           "2:3": 50.0,
           "2:4": 150.0,
           "2:5": 400.0,
-          "3:0": 15.0,
+          "3:0": 16.0,
           "3:1": 14.0,
-          "3:2": 27.0,
+          "3:2": 28.0,
           "3:3": 70.0,
-          "4:0": 40.0,
-          "4:1": 40.0,
+          "4:0": 45.0,
+          "4:1": 45.0,
           "4:2": 75.0,
-          "5:0": 100.0,
-          "5:1": 100.0,
+          "5:0": 110.0,
+          "5:1": 110.0,
           "5:2": 200.0
         },
         "bf_big_trades": {
@@ -113903,41 +114523,41 @@
             "draw": 0,
             "away": 0
           },
-          "new_count": 2,
-          "delta_summary": "新见2笔（限量样本）"
+          "new_count": 0,
+          "delta_summary": ""
         },
         "pm": {
-          "total_vol": 23988.0,
+          "total_vol": 24016.0,
           "1x2": {
             "West Bromwich Albion FC": {
               "prob": 45.5,
               "price": 0.455,
               "best_bid": 0.45,
               "best_ask": 0.46,
-              "ask_size": 9972.716086,
-              "vol": 384.0,
-              "bid": 7414.0,
-              "obi": -0.54
+              "ask_size": 11777.996086,
+              "vol": 399.0,
+              "bid": 8036.0,
+              "obi": -0.52
             },
             "平局": {
-              "prob": 28.5,
-              "price": 0.285,
-              "best_bid": 0.28,
-              "best_ask": 0.29,
-              "ask_size": 9.0,
-              "vol": 98.0,
-              "bid": 20752.0,
-              "obi": 0.24
+              "prob": 29.5,
+              "price": 0.295,
+              "best_bid": 0.29,
+              "best_ask": 0.3,
+              "ask_size": 10039.1,
+              "vol": 107.0,
+              "bid": 18018.0,
+              "obi": 0.05
             },
             "Sheffield United FC": {
               "prob": 26.5,
               "price": 0.265,
               "best_bid": 0.26,
               "best_ask": 0.27,
-              "ask_size": 5109.952218,
-              "vol": 88.0,
-              "bid": 6134.0,
-              "obi": -0.39
+              "ask_size": 12572.690366,
+              "vol": 92.0,
+              "bid": 4277.0,
+              "obi": -0.62
             }
           },
           "totals": {
@@ -113972,15 +114592,15 @@
               "vol": 588.0
             },
             "5.5球": {
-              "over_prob": 3.8,
-              "under_prob": 96.2,
-              "prob": 96.2,
+              "over_prob": 3.7,
+              "under_prob": 96.3,
+              "prob": 96.3,
               "vol": 0.0
             },
             "6.5球": {
-              "over_prob": 1.4,
-              "under_prob": 98.6,
-              "prob": 98.6,
+              "over_prob": 1.2,
+              "under_prob": 98.8,
+              "prob": 98.8,
               "vol": 0.0
             },
             "7.5球": {
@@ -114026,9 +114646,9 @@
               "vol": 0.0
             },
             "WestBromwichAlbionFC 0.5球": {
-              "over_prob": 76.5,
-              "under_prob": 23.5,
-              "prob": 76.5,
+              "over_prob": 75.5,
+              "under_prob": 24.5,
+              "prob": 75.5,
               "vol": 0.0
             },
             "WestBromwichAlbionFC 1.5球": {
@@ -114038,15 +114658,15 @@
               "vol": 0.0
             },
             "WestBromwichAlbionFC 2.5球": {
-              "over_prob": 20.0,
-              "under_prob": 80.0,
-              "prob": 80.0,
+              "over_prob": 19.5,
+              "under_prob": 80.5,
+              "prob": 80.5,
               "vol": 0.0
             },
             "WestBromwichAlbionFC 3.5球": {
-              "over_prob": 15.5,
-              "under_prob": 84.5,
-              "prob": 84.5,
+              "over_prob": 13.5,
+              "under_prob": 86.5,
+              "prob": 86.5,
               "vol": 0.0
             },
             "WestBromwichAlbionFC 4.5球": {
@@ -114068,9 +114688,9 @@
               "vol": 0.0
             },
             "SheffieldUnitedFC 1.5球": {
-              "over_prob": 27.5,
-              "under_prob": 72.5,
-              "prob": 72.5,
+              "over_prob": 28.0,
+              "under_prob": 72.0,
+              "prob": 72.0,
               "vol": 132.0
             },
             "SheffieldUnitedFC 2.5球": {
@@ -114080,9 +114700,9 @@
               "vol": 0.0
             },
             "SheffieldUnitedFC 3.5球": {
-              "over_prob": 23.0,
-              "under_prob": 77.0,
-              "prob": 77.0,
+              "over_prob": 20.0,
+              "under_prob": 80.0,
+              "prob": 80.0,
               "vol": 0.0
             },
             "SheffieldUnitedFC 4.5球": {
@@ -114116,9 +114736,9 @@
               "vol": 0.0
             },
             "半场 WestBromwichAlbionFC 3.5球": {
-              "over_prob": 39.5,
-              "under_prob": 60.5,
-              "prob": 60.5,
+              "over_prob": 39.0,
+              "under_prob": 61.0,
+              "prob": 61.0,
               "vol": 0.0
             },
             "半场 SheffieldUnitedFC 0.5球": {
@@ -114128,9 +114748,9 @@
               "vol": 0.0
             },
             "半场 SheffieldUnitedFC 1.5球": {
-              "over_prob": 23.5,
-              "under_prob": 76.5,
-              "prob": 76.5,
+              "over_prob": 35.0,
+              "under_prob": 65.0,
+              "prob": 65.0,
               "vol": 0.0
             },
             "半场 SheffieldUnitedFC 2.5球": {
@@ -114268,7 +114888,7 @@
               "vol": 0.0
             },
             "5:0": {
-              "prob": 0.6,
+              "prob": 0.7,
               "price": 0.006,
               "vol": 7140.0
             },
@@ -114309,45 +114929,37 @@
               "price": 0.455,
               "best_bid": 0.45,
               "best_ask": 0.46,
-              "ask_size": 9972.716086,
-              "vol": 384.0,
-              "bid": 7414.0,
-              "obi": -0.54
+              "ask_size": 11777.996086,
+              "vol": 399.0,
+              "bid": 8036.0,
+              "obi": -0.52
             },
             "draw": {
-              "prob": 28.5,
-              "price": 0.285,
-              "best_bid": 0.28,
-              "best_ask": 0.29,
-              "ask_size": 9.0,
-              "vol": 98.0,
-              "bid": 20752.0,
-              "obi": 0.24
+              "prob": 29.5,
+              "price": 0.295,
+              "best_bid": 0.29,
+              "best_ask": 0.3,
+              "ask_size": 10039.1,
+              "vol": 107.0,
+              "bid": 18018.0,
+              "obi": 0.05
             },
             "away": {
               "prob": 26.5,
               "price": 0.265,
               "best_bid": 0.26,
               "best_ask": 0.27,
-              "ask_size": 5109.952218,
-              "vol": 88.0,
-              "bid": 6134.0,
-              "obi": -0.39
+              "ask_size": 12572.690366,
+              "vol": 92.0,
+              "bid": 4277.0,
+              "obi": -0.62
             }
           }
         },
-        "ai_verdict": "【评级与倾向】【观点延续】★★防冷；早盘仅观察；竞彩胜平负：DRAW_AWAY；亚盘：谢菲联+0.25。\n【筹码与资金博弈】主胜支持率36%低于隐含44.4%，平局支持率42%偏高，散户防平明显；周五007 大单未能唯一核对，请查看分盘口明细。亚盘退至平手，主队买盘不足。\n【实战策略与比分】双选平/客胜，大小球倾向小2.5球，参考比分1:1、0:1。"
+        "ai_verdict": "【观点延续】【评级与倾向】★★客不败（观察）\n【盘口观察】竞彩/欧赔明显背离；欧赔凯利分歧偏高；胜平负主胜大幅升水+0.24；参考概率主/平/客 44.9% / 28.8% / 26.3%；模型EV主/平/客 -9.2% / -24.3% / -0.5%\n【证据核对】模型主/平/客 45.2% / 28.7% / 26.2%；无可核算的单项EV"
       },
       "init_time": "2026-12-18 08:41",
       "history": [
-        {
-          "t": "15:31",
-          "had": [
-            1.9,
-            2.83,
-            3.85
-          ]
-        },
         {
           "t": "15:46",
           "had": [
@@ -114435,30 +115047,17 @@
             2.7,
             3.8
           ]
+        },
+        {
+          "t": "20:41",
+          "had": [
+            2.01,
+            2.64,
+            3.8
+          ]
         }
       ],
       "ai_history": [
-        {
-          "t": "2026-12-18 17:36",
-          "phase": "早盘",
-          "stars": "★★",
-          "dir": "客不败",
-          "had": [
-            1.98,
-            2.7,
-            3.8
-          ],
-          "pin_probs": [
-            44.5,
-            28.7,
-            26.8
-          ],
-          "bf_vol": 112854,
-          "pm_vol": null,
-          "pm_direction": "",
-          "pm_obi": null,
-          "asian": "初(0.5 | 1.05/0.80) -> 即(0/0.5 | 0.83/1.03) [主水-0.22 客水+0.23]"
-        },
         {
           "t": "2026-12-18 18:16",
           "phase": "早盘",
@@ -114567,23 +115166,51 @@
           "pm_direction": "",
           "pm_obi": null,
           "asian": "初(0.5 | 1.05/0.80) -> 即(0/0.5 | 0.83/1.03) [主水-0.22 客水+0.23]"
+        },
+        {
+          "t": "2026-12-18 20:41",
+          "phase": "早盘",
+          "accepted": {
+            "side": "DRAW_AWAY",
+            "source": "Pinnacle",
+            "feed": "The Odds API",
+            "model": [
+              45.155899999999995,
+              28.662,
+              26.182100000000002
+            ],
+            "mode": "market_implied(1X2+AH+OU)",
+            "price": [
+              44.9,
+              28.8,
+              26.3
+            ],
+            "stars": 2,
+            "risk": "HIGH"
+          },
+          "change": "观点延续",
+          "stars": "★★",
+          "dir": "客不败",
+          "had": [
+            2.01,
+            2.64,
+            3.8
+          ],
+          "anchor_source": "Pinnacle",
+          "anchor_feed": "The Odds API",
+          "pin_probs": [
+            44.9,
+            28.8,
+            26.3
+          ],
+          "bf_vol": 179794,
+          "pm_vol": null,
+          "pm_direction": "",
+          "pm_obi": null,
+          "asian": "平博：主(-0.25) 1.85 | 客 2.06"
         }
       ],
       "odds_trajectory": [
-        {
-          "t": "14:11",
-          "bucket": "6-24h",
-          "hrs": 13.8,
-          "pin": null,
-          "pin_feed": "",
-          "soft": [
-            2.08,
-            3.27,
-            3.52
-          ],
-          "soft_feed": "500网欧赔参考",
-          "asian": null
-        },
         {
           "t": "14:26",
           "bucket": "6-24h",
@@ -114685,6 +115312,24 @@
           ],
           "soft_feed": "API-Football 中位数",
           "asian": null
+        },
+        {
+          "t": "20:41",
+          "bucket": "6-24h",
+          "hrs": 7.3,
+          "pin": [
+            2.16,
+            3.37,
+            3.68
+          ],
+          "pin_feed": "The Odds API",
+          "soft": [
+            2.08,
+            3.2,
+            3.49
+          ],
+          "soft_feed": "The Odds API soft",
+          "asian": "平博：主(-0.25) 1.85 | 客 2.06"
         }
       ]
     },
