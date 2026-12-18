@@ -1,5 +1,6 @@
 """Optional API-Football v3 pre-match Pinnacle 1X2 fallback."""
 from datetime import datetime, timezone
+import os
 import time
 from statistics import median
 import requests
@@ -14,10 +15,16 @@ def diagnose(errors, status):
         return "请求频率或配额受限"
     if any(k in msg for k in ("quota","requests limit","daily limit","request limit","reached the limit")):
         return "请求额度已用尽"
-    if "ip address" in msg or "allowed ip" in msg:
+    if any(k in msg for k in ("account is not active","activate your account","verify your email","confirm your email")):
+        return "账户未激活，请核对注册邮箱与账户状态"
+    if "domain" in msg or "referer" in msg or "referrer" in msg:
+        return "来源域名受限，请检查官方后台域名限制"
+    if any(k in msg for k in ("ip address","allowed ip","your ip","ip is","ip not","ip whitelist")):
         return "出口IP受限"
     if "not subscribed" in msg or "subscription" in msg or "plan" in msg:
         return "套餐限制" + ("（日期或赛季）" if "date" in msg or "season" in msg else "")
+    if "suspended" in msg or "disabled" in msg or "blocked" in msg:
+        return "服务端已限制访问，请在官方后台核对账户"
     if status==401 or any(k in msg for k in ("api key","apikey","api-key","token","invalid key")):
         return "请检查密钥及直连接口"
     if status==403 or "access" in msg:
@@ -134,7 +141,7 @@ def supplement(matches, primary, names, normalize, history=None):
         if r.status_code != 200 or obj.get("errors"):
             reason = diagnose(obj.get("errors"),r.status_code)
             failure += "，" + reason
-            if reason in ("访问被拒绝","请检查密钥及直连接口"):
+            if reason.startswith(("访问被拒绝","请检查密钥","出口IP","来源域名","服务端已限制","账户未激活")):
                 history["_access"] = {"attempt":now}
             if calls < budget and reason in ("访问被拒绝","请检查密钥及直连接口"):
                 failure += "，" + account_status()
@@ -143,6 +150,7 @@ def supplement(matches, primary, names, normalize, history=None):
             raise ValueError
         if not isinstance(obj["response"], list):
             raise ValueError
+        history.pop("_access",None)
         return obj["response"]
 
     active = [j for j in matches if 1800 < (j.get("kickoff_ts") or 0) - now <= 86400]
@@ -170,16 +178,16 @@ def supplement(matches, primary, names, normalize, history=None):
         if triple(state.get("median")) and now < state.get("median_until",0) and not triple(source.get("euro")):
             jc["backup_euro"] = state["median"]
             reused += 1
-        if early and 0 <= now-state.get("early_attempt",-86400) < 3600:
+        if early and not history.get("_access") and 0 <= now-state.get("early_attempt",-86400) < 3600:
             cooling += 1
             continue
         pending.append((ts, home, away, jc, state, not triple(source.get("euro"))))
     if not pending and not missing and not reused and not cooling:
         return "API-Football无需补采（主源已覆盖）"
     gate = history.get("_access") or {}
-    if pending and 0 <= now-gate.get("attempt",-1800) < 1800:
+    manual = os.getenv("BF45_TRIGGER")=="workflow_dispatch"
+    if pending and not manual and 0 <= now-gate.get("attempt",-1800) < 1800:
         return f"API-Football上次访问被拒，暂停补采30分钟（复用{reused}场）"
-    history.pop("_access",None)
     try:
         for index, (ts, home, away, jc, state, need_euro) in enumerate(sorted(
                 pending, key=lambda item: (item[0]-now > 27000, item[4].get("attempt", 0), item[0]))):

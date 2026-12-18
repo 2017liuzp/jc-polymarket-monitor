@@ -1416,7 +1416,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v5.3", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v5.4", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -1448,6 +1448,20 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
 
 
 # ================= The Odds API：欧赔 + 凯利方差 + 必发买卖盘 + 国际亚指 =================
+def probe_odds_quota():
+    """The sports catalog does not consume odds credits."""
+    try:
+        r = requests.get("https://api.the-odds-api.com/v4/sports/",
+                         params={"apiKey":ODDS_API_KEY},allow_redirects=False,timeout=(4,6))
+        if r.status_code == 200 and isinstance(r.json(),list):
+            value = str(r.headers.get("x-requests-remaining",""))
+            if re.fullmatch(r"[0-9]{1,12}",value):
+                return str(int(value))
+    except (requests.RequestException,ValueError,AttributeError):
+        pass
+    return None
+
+
 def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict, str]:
     if not ODDS_API_KEY:
         return [], prev_cache, "未配置 ODDS_API_KEY"
@@ -1458,7 +1472,12 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
     if not str(remaining).isascii() or not str(remaining).isdigit():
         remaining = "未知"
     problem = ""
-    cache_ttl_sec = max(ODDS_CACHE_HOURS, 4.5) * 3600
+    # Pinnacle prices expire at three hours, even if the consensus remains valid.
+    cache_ttl_sec = min(ODDS_CACHE_HOURS, 3) * 3600
+    manual = os.getenv("BF45_TRIGGER") == "workflow_dispatch"
+    checked = probe_odds_quota() if manual and str(remaining) in ("0","未知") else None
+    if checked is not None:
+        remaining = checked
     # If no late games need a fetch, spend at most one h2h credit on an uncovered early league.
     early_only = False
     if not due_sports and str(remaining).isdigit() and int(remaining) > 10:
@@ -1473,9 +1492,17 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
     retry = prev_cache.get("quota_retry",0)
     if not isinstance(retry,(int,float)) or not now_ts < retry <= now_ts+1800:
         retry = 0
+    if checked is not None:
+        retry = now_ts+1800 if checked=="0" else 0
     if retry:
-        problem = "上次额度已用尽，30分钟内暂停探测"
-    for sk in sorted(due_sports):
+        problem = "本次核实额度已用尽" if checked=="0" else "上次额度已用尽，30分钟内暂停探测"
+    earliest = {}
+    for game in jc_matches:
+        sport = LEAGUE_TO_ODDS_API.get(game.get("league"))
+        kickoff = game.get("kickoff_ts") or 0
+        if kickoff>now_ts:
+            earliest[sport] = min(earliest.get(sport,kickoff),kickoff)
+    for sk in sorted(due_sports,key=lambda key:(earliest.get(key,float("inf")),key)):
         if retry:
             break
         if sk in league_cache and (now_ts - league_cache[sk].get("ts", 0)) < cache_ttl_sec:
@@ -1486,7 +1513,9 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         # A cached zero may be from the previous quota period. Allow one refresh probe.
         if str(remaining) == "0" and fetched_now:
             break
-        markets = ("h2h",) if early_only or str(remaining) in ("0", "1") else ("h2h,spreads", "h2h")
+        # Prioritize 1X2 when credits are low.
+        lean = early_only or (str(remaining).isdigit() and int(remaining)<=10)
+        markets = ("h2h",) if lean else ("h2h,spreads", "h2h")
         for mk_try in markets:
             try:
                 resp = requests.get(url, params={"apiKey": ODDS_API_KEY, "regions": "eu", "markets": mk_try, "oddsFormat": "decimal"}, timeout=(6, 15), allow_redirects=False)
@@ -1631,6 +1660,8 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
     note = ("主源本轮未请求（早盘省流或联赛未映射）" if not due_sports else
             f"更新{len(fetched_now)}个联赛" if fetched_now else
             "使用缓存" if due_sports.issubset(league_cache) else "未获取全部联赛")
+    if str(remaining)=="0" and not problem:
+        problem = "额度已用尽"
     note += f" · The Odds API 额度状态 {remaining}"
     if problem:
         note += "（" + problem + "）"
@@ -2498,9 +2529,11 @@ def review_reason(before, after):
 
 def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = None) -> tuple[dict, str]:
     client = Channels()
+    if items and os.getenv("BF45_TRIGGER") == "workflow_dispatch":
+        client.check_direct_balance()
     models = client.order
     if not models or not items:
-        return {}, "V5.3 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V5.4 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2513,7 +2546,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V5.3 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V5.4 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -2940,7 +2973,9 @@ def source_badges(items,odds,engine,pm_full):
         rows.append(badge("The Odds API 额度用尽","fb7185"))
     if "补采异常" in odds or "暂停补采" in odds:
         rows.append(badge("API-Football 补采受限","fb7185"))
-    if "DEEPSEEK HTTP 402" in engine:
+    if "DeepSeek 直连余额不足" in engine or "DEEPSEEK HTTP 402（直连" in engine:
+        rows.append(badge("DeepSeek 直连余额不足","fb7185"))
+    elif "DEEPSEEK HTTP 402" in engine:
         rows.append(badge("DeepSeek 计费异常","fb7185"))
     return "<div style='font-size:12px;margin-bottom:5px;'>"+"".join(rows)+"</div>"
 
