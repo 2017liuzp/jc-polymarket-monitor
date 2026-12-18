@@ -8,6 +8,20 @@ import time
 from email.message import EmailMessage
 
 
+REASONS = {
+    "midnight":"采集跨北京时间零点，已丢弃跨日混合批次。",
+    "manual":"服务器已手动暂停。",
+    "login":"网站要求重新登录，请在服务器执行 login。",
+    "filter":"导出文件名或竞彩筛选不符，未采用该批数据。请检查服务器日志中的筛选和文件名。",
+    "timeout":"采集或数据传输超时。",
+    "git":"Git 数据同步失败，请检查网络与仓库权限。",
+    "csv":"CSV 文件结构、交易市场或比赛时间校验失败。",
+}
+
+for key, market in (("asian","亚盘"),("total","大小"),("standard","标盘"),("football","足球")):
+    REASONS["filter_"+key] = market + REASONS["filter"]
+
+
 def incident(state, now):
     age = now - int(state["time"])
     if age > 5400 or age < -300:
@@ -17,13 +31,13 @@ def incident(state, now):
         return None
     msg = {"paused":"采集已暂停，请检查登录状态或连续失败记录。",
            "failed":"上次定时采集失败，请检查服务器日志。"}[code]
+    msg = REASONS.get(state.get("detail"),msg)
+    if code=="failed":
+        msg += " 未暂停，采集时段内将自动重试。"
     return code+"-"+str(int(state["incident"])),msg
 
 
-def check():
-    if os.environ.get("FAILED_RUN"):
-        rid = int(os.environ["FAILED_RUN"])
-        return f"run-{rid}", f"赛前工作流 {rid} 失败，请查看 GitHub Actions。"
+def heartbeat_status():
     ref="refs/heads/bf43-health"
     def git(*args):
         return subprocess.check_output(["git",*args],text=True,timeout=35).strip()
@@ -32,9 +46,24 @@ def check():
         return None
     git("fetch","--no-tags","--depth=1","origin",ref)
     try:
-        return incident(json.loads(git("show","FETCH_HEAD:health.json")),time.time())
+        state = json.loads(git("show","FETCH_HEAD:health.json"))
+        if os.getenv("FAILED_RUN") and state.get("run") != os.environ["FAILED_RUN"]:
+            return None
+        return incident(state,time.time())
     except (ValueError,TypeError,KeyError,subprocess.CalledProcessError):
         return "invalid", "心跳格式异常，无法确认采集状态。"
+
+
+def check():
+    if not os.getenv("FAILED_RUN"):
+        return heartbeat_status()
+    rid = int(os.environ["FAILED_RUN"])
+    try:
+        result = heartbeat_status()
+    except (subprocess.SubprocessError,OSError):
+        result = None
+    note = result[1] if result else "请查看 GitHub Actions 失败步骤。"
+    return f"run-{rid}", f"赛前工作流 {rid} 失败。{note}"
 
 
 def send():

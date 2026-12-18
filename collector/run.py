@@ -40,24 +40,28 @@ def save(name, data):
     tmp.replace(STATE / name)
 
 
+class InvalidCSV(Stop):
+    pass
+
+
 def validate(folder, now):
     for m in MARKETS:
         file = folder / (m + ".csv")
         if not file.is_file() or not 0 < file.stat().st_size <= 12_000_000:
-            raise Stop(m + " 文件缺失或大小异常")
+            raise InvalidCSV(m + " 文件缺失或大小异常")
         with file.open(encoding="utf-8-sig", newline="") as f:
             rows = [r for r in csv.reader(f, strict=True) if any(c.strip() for c in r)]
         if not rows or len(rows[0]) != (11 if m=="足球" else 12) or any(len(r) != len(rows[0]) for r in rows):
-            raise Stop(m + " 空文件或列数错误")
+            raise InvalidCSV(m + " 空文件或列数错误")
         if m != "足球":
             if not {"开赛时间","主队","客队","市场","大额","纪录时间","属性","选项","价位"} <= set(rows[0]):
-                raise Stop(m + " 缺少交易列")
+                raise InvalidCSV(m + " 缺少交易列")
             trades = bf.parse_bfindex_big_trades_csv(str(file))
             if len(trades) != len(rows)-1 or any(t["market"] != m or not t["record_ts"]
                     or not t["option"] or not t["price"] or t["price"] <= 1
                     or not t["kickoff_ts"] or t["record_ts"] > now+300
                     or t["record_ts"] > t["kickoff_ts"] for t in trades):
-                raise Stop(m + " 交易市场、记录或时间异常")
+                raise InvalidCSV(m + " 交易市场、记录或时间异常")
             if trades:
                 stamps = [t["record_ts"] for t in trades]
                 def stamp(ts):
@@ -71,7 +75,7 @@ def validate(folder, now):
         if not data or "买家挂牌" not in rows[0][1] or len(data)!=blocks or any(not re.fullmatch(r"周[一二三四五六日]\d{3}",k)
                 or not v["home"] or not v["away"] or not v["kickoff_ts"]
                 or not now-300 < v["kickoff_ts"] <= now+48*3600 for k,v in data.items()):
-            raise Stop("未开赛竞彩编号、球队或时间异常")
+            raise InvalidCSV("未开赛竞彩编号、球队或时间异常")
         print("足球 CSV 解析",len(data),"场")
         future = [v["kickoff_ts"] for v in data.values() if v["kickoff_ts"] > now+1800]
         if not future:
@@ -126,7 +130,7 @@ def click(page, labels):
         if el:
             step("点击"+str(labels[0]),el.click)
             return
-        if page.locator('input[type=password]:visible').count() or find(page,["重新登录","重新登入","登录","登入"]):
+        if page.locator('input[type=password]:visible').count() or find(page,["重新登录","重新登入"]):
             raise LoginRequired("登录已失效")
         page.wait_for_timeout(250)
     raise Stop("未找到控件 " + labels[0])
@@ -156,13 +160,14 @@ def enter(page, login):
     opened_form = False
     submitted = False
     deadline = time.monotonic()+30
+    restore_until = time.monotonic()+5
     while time.monotonic() < deadline:
         trusted(page)
         if find(page,pc_labels) or (find(page,["大额交易","大額交易"]) and not find(page,buttons)
                 and not page.locator("input[type=password]:visible").count()):
             ready = True
             break
-        if submitted:
+        if submitted or (not login and time.monotonic() < restore_until):
             page.wait_for_timeout(300)
             continue
         pwd = page.locator("input[type=password]:visible")
@@ -304,27 +309,74 @@ def download_market(page, market):
         page.remove_listener("download", receive)
 
 
-def export(page, folder):
-    for market in MARKETS:
-        if market=="足球":
-            click(page,["足球"])
-            click(page,["未开赛","未開賽"])
-        else:
-            click(page,ALIASES[market])
-        labels = ["竞彩赛事","競彩賽事"]
-        pattern = re.compile("竞彩赛事|競彩賽事")
-        drop = page.locator("select:visible").filter(has=page.locator("option",has_text=pattern))
-        if drop.count()==1:
-            label = drop.locator("option",has_text=pattern).first.text_content().strip()
-            drop.select_option(label=label)
-        elif not find(page,labels):
-            click(page,["今日赛事","今日賽事","全部赛事","全部賽事"])
-            click(page,labels)
+class MidnightChange(Stop):
+    pass
+
+
+class ExportMismatch(Stop):
+    pass
+
+
+def export_name_ok(name, market):
+    # Keep the market and competition scope mandatory, including after midnight.
+    name = unicodedata.normalize("NFKC", name).strip()
+    name = name.translate(str.maketrans("亞盤標競賽", "亚盘标竞赛"))
+    if re.search(r"[/\\\x00-\x1f]|(?:全部|今日|昨日|明日|非竞彩)赛事", name):
+        return False
+    markets = {"亚盘":"亚盘|亚指", "大小":"大小球?", "标盘":"标盘", "足球":"足球"}
+    return bool(re.fullmatch(
+        rf"(?:{markets[market]})[ _-]+竞彩赛事(?:[ _-]+[^.]+(?:\.[0-9]+)?)?\.[cC][sS][vV]", name))
+
+
+def select_competition(page, retry):
+    labels = ["竞彩赛事","競彩賽事"]
+    exact = re.compile(r"^\s*(竞彩赛事|競彩賽事)\s*$")
+    drop = page.locator("select:visible").filter(has=page.locator("option",has_text=exact))
+    if drop.count() > 1:
+        raise ExportMismatch("多个竞彩筛选框，未导出")
+    if drop.count():
+        label = drop.locator("option",has_text=exact).first.text_content().strip()
+        drop.select_option(label=label, timeout=5000)
         page.wait_for_timeout(1600)
-        download = download_market(page, market)
-        if not download.suggested_filename.startswith(market+"_竞彩赛事_") or not download.suggested_filename.lower().endswith(".csv"):
-            raise Stop(market+" 导出文件名或筛选条件不符")
-        download.save_as(folder/(market+".csv"))
+        if drop.locator("option:checked").first.text_content(timeout=3000).strip() not in labels:
+            raise ExportMismatch("竞彩筛选未生效")
+        return
+    other = ["今日赛事","今日賽事","全部赛事","全部賽事","昨日赛事","昨日賽事","明日赛事","明日賽事"]
+    if not find(page,labels):
+        click(page,other)
+        click(page,labels)
+    elif retry:
+        # A custom dropdown can retain the label while its data resets at midnight.
+        click(page,labels)
+        if find(page,other):
+            click(page,labels)
+    page.wait_for_timeout(3000 if retry else 1600)
+
+
+def business_day():
+    return datetime.fromtimestamp(time.time(),bf.BJ_TZ).date()
+
+
+def export(page, folder):
+    started = business_day()
+    for market in MARKETS:
+        for attempt in range(2):
+            if market=="足球":
+                click(page,["足球"])
+                click(page,["未开赛","未開賽"])
+            else:
+                click(page,ALIASES[market])
+            select_competition(page,attempt)
+            download = download_market(page,market)
+            name = download.suggested_filename
+            if business_day() != started:
+                raise MidnightChange("导出期间跨北京时间零点，丢弃混合批次")
+            if export_name_ok(name,market):
+                download.save_as(folder/(market+".csv"))
+                break
+            print(f"{market} 文件名不符，第{attempt+1}次，实际文件名 {name[:120]!r}",flush=True)
+            if attempt:
+                raise ExportMismatch(market+" 导出文件名或筛选条件不符，已重选一次")
 
 
 def collect(mode,folder):
@@ -386,7 +438,7 @@ def run_locked(mode,lock):
         print("暂停" if pause.exists() else "未暂停",status.read_text() if status.exists() else "未运行")
         return
     if mode=="pause":
-        pause.touch()
+        pause.write_text("manual")
         return
     if mode=="login" and not sys.stdin.isatty():
         raise SystemExit("请使用交互终端登录")
@@ -397,6 +449,7 @@ def run_locked(mode,lock):
     if mode == "timer":
         from collector.heartbeat import report
         code = "failed"
+        request = None
         try:
             from collector import refresh
             try:
@@ -405,15 +458,42 @@ def run_locked(mode,lock):
                 print("读取手机请求失败，保留原定时采集")
                 request = None
             run_job(mode,pause,status,request)
-            last = json.loads(status.read_text()) if status.exists() else {}
-            code = "paused" if pause.exists() else "failed" if last.get("failures") else "ok"
+            code = "ok"
         finally:
             try:
-                report(STATE,code)
+                state = json.loads(status.read_text()) if status.exists() else {}
+                if pause.exists():
+                    code = "paused"
+                elif state.get("failures"):
+                    code = "failed"
+                detail = state.get("detail","") if code!="ok" else ""
+                if pause.exists() and pause.read_text().strip()=="manual":
+                    detail = "manual"
+                report(STATE,code,detail,request[0].split("-")[-3] if request else "")
             except Exception as err:
                 print("心跳未送达",type(err).__name__)
         return
     run_job(mode,pause,status)
+
+
+def failure_code(exc):
+    if isinstance(exc,LoginRequired):
+        return "login"
+    if isinstance(exc,MidnightChange):
+        return "midnight"
+    if isinstance(exc,ExportMismatch):
+        for market, key in zip(MARKETS,("asian","total","standard","football")):
+            if str(exc).startswith(market+" "):
+                return "filter_"+key
+        return "filter"
+    if isinstance(exc,(InvalidCSV,csv.Error,UnicodeError)):
+        return "csv"
+    if ("超时" in str(exc) or isinstance(exc,(TimeoutError,subprocess.TimeoutExpired))
+            or type(exc).__name__=="TimeoutError"):
+        return "timeout"
+    if isinstance(exc,subprocess.SubprocessError):
+        return "git"
+    return "failed"
 
 
 def run_job(mode,pause,status,request=None):
@@ -422,7 +502,7 @@ def run_job(mode,pause,status,request=None):
     if pause.exists() and mode!="login":
         if request:
             respond(request,reason="paused")
-        print("已暂停，需手动 login")
+        print("已暂停，请运行 status 查看原因")
         return
     now=time.time()
     bj=datetime.fromtimestamp(now,bf.BJ_TZ)
@@ -460,17 +540,20 @@ def run_job(mode,pause,status,request=None):
             print(message,len(future),"场")
             save("status",dict(time=str(bj),message=message,next=0 if mode=="test" else due))
     except Exception as exc:
+        detail = failure_code(exc)
         if request:
             try:
-                respond(request,reason="login" if isinstance(exc,LoginRequired) else "failed")
+                respond(request,reason="filter" if detail.startswith("filter_") else detail)
             except Exception:
                 print("手机请求回执失败")
         failures = previous.get("failures",0)+1
-        if isinstance(exc,LoginRequired) or mode=="login" or failures>=3:
-            pause.touch()
+        if isinstance(exc,LoginRequired):
+            pause.write_text("login")
+        delay = (10, 20, 30, 60)[min(failures-1,3)] * 60
         reason=str(exc) if isinstance(exc,Stop) else type(exc).__name__
-        save("status",dict(time=str(bj),message=reason,failures=failures,next=now+1800))
-        print("采集未完成",reason,flush=True)
+        save("status",dict(time=str(bj),message=reason,detail=detail,failures=failures,next=time.time()+delay))
+        print("采集未完成",reason,"已暂停" if pause.exists() else
+              f"未暂停，{delay//60}分钟后在采集时段重试",flush=True)
         raise SystemExit(1)
 
 
