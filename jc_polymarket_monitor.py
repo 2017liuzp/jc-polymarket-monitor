@@ -93,6 +93,18 @@ def match_nowscore_odds(home_name: str, away_name: str, nowscore_rows: list) -> 
     return {"euro_text": "", "asian_text": ""}
 
 
+def nowscore_gaps(items, rows):
+    gaps = []
+    for item in items:
+        jc = item["jc"]
+        if jc.get("ns_euro") or jc.get("ns_asian"):
+            continue
+        matched = any(_cn_team_match(jc["home"],(r.get("home") or "").strip())
+                      and _cn_team_match(jc["away"],(r.get("away") or "").strip()) for r in rows)
+        gaps.append(str(jc["match_num"])+("匹配行缺盘口" if matched else "无匹配对阵"))
+    return " · "+html_lib.escape("、".join(gaps)) if gaps else ""
+
+
 ASIAN_LINE_MAP = {
     "平手": 0.0, "平/半": 0.25, "平半": 0.25, "半球": 0.5, "半/一": 0.75, "半一": 0.75,
     "一球": 1.0, "一/球半": 1.25, "球半": 1.5, "球半/两": 1.75, "两球": 2.0, "两/两球半": 2.25, "两球半": 2.5,
@@ -1436,7 +1448,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v6.2.1", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v6.3", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -1558,7 +1570,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             for ev in league_cache.get(sk, {}).get("events", []):
                 if ev.get("commence_ts") and not any(abs(ev["commence_ts"]-t)<=900 for t in kickoffs):
                     continue
-                if any(ev.get(k) and (not backup_odds.current_quote(ev.get(stamp),now_ts)
+                if any(not ev.get(k) or (not backup_odds.current_quote(ev.get(stamp),now_ts)
                                       or backup_odds.refresh_due(ev.get(stamp),now_ts))
                        for k,stamp in (("euro","euro_updated"),("euro_pin","pin_updated"))):
                     ttl = min(ttl, 900 if left <= 7200 else 1800)
@@ -2733,7 +2745,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         client.check_direct_balance()
     models = client.order
     if not models or not items:
-        return {}, "V6.2.1 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V6.3 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2751,7 +2763,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V6.2.1 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V6.3 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -2927,11 +2939,17 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 return False
             if strategies and not any(k in strategies for k in ("稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0", "风险避坑")):
                 return False
+            # A revision cannot silently drop a direction already present in the draft.
             normalized = _normalize_ai_match_keys(verdicts)
             if len(normalized) != len(verdicts) or any(
                     k not in allowed_keys or "【评级与倾向】" not in audit.unpack(v)[0]
                     for k, v in normalized.items()):
                 return False
+            for key,value in normalized.items():
+                old_side = audit.unpack(draft_map.get(key))[1].get("primary_1x2")
+                new_side = audit.unpack(value)[1].get("primary_1x2")
+                if (old_side and not new_side) or (key in confirmed and new_side!=confirmed[key]):
+                    return False
             if confirmed:
                 data["confirmed_directions"] = confirmed
             data["revised_verdicts"] = normalized
@@ -2957,7 +2975,9 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             review_models = {}
             reviewed_by = {}
             confirmations = set()
-            for group in groups:
+            split_count = 0
+            while groups:
+                group = groups.pop(0)
                 allowed_keys = {row["key"] for row in group}
                 allow_strategy = bool(draft_map.get("_strategies")) and (not group or not separate)
                 payload = group or [dict(row, draft_verdict=res_c["revised_verdicts"].get(
@@ -2969,6 +2989,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                           "。只输出改动项，禁止复述审计过程。无改动直接返回"
                           '{"revised_verdicts":{},"revised_strategies":{}}。')
                 scope += "只用输入中的原始key，不用队名缩写或序号。输出单行JSON，禁止嵌套分析说明。"
+                scope += "凡原判有方向，改判必须给出合法primary_1x2，不能确定时保留原判并标明风险。"
                 flips = sorted(allowed_keys & reversal_keys)
                 if flips:
                     scope += ("以下反转场次必须逐一核对。确认支持初判反转时，额外返回顶层字段"
@@ -2985,6 +3006,19 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 part, reviewer, err_c = _run_llm(prompt, order,
                     critic_deadline, sys_inst=critic_sys, review_check=review_check)
                 if not isinstance(part,dict) or not review_check(part):
+                    # Retry only malformed batches. Never accept partial reviews as complete.
+                    malformed = any(reason in str(err_c) for reason in
+                                    ("JSON解析失败","输出截断","字段或比赛标识不合格","响应结构异常"))
+                    needs_strategy = bool(group and allow_strategy)
+                    required = len(groups)+len(group)+int(needs_strategy)
+                    if (malformed and len(group)>1 and client.remaining>=required
+                            and min(client.deadline,critic_deadline)-time.monotonic()>=2*required):
+                        groups[:0] = [[row] for row in group]
+                        if needs_strategy:
+                            separate = True
+                            groups.append([])
+                        split_count += len(group)
+                        continue
                     print(f"[红队审校跳过] {err_c}")
                     return draft_map, " · 复核失败，保留初判"
                 reviewers.append(reviewer.split("/")[0])
@@ -3022,6 +3056,8 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                                           and (key not in reversal_keys or key in confirmations))
             details = "，".join(f"{k}{n}场" for k,n in changes.items())
             tag = f" + 红队风控复核通过（跨通道复核方向一致{sum(bool(i.get('cross_review')) for i in items)}/{len(target_keys)}场）" + ("，" + details if details else "")
+            if split_count:
+                tag += f"，拆分单场复核恢复{split_count}场"
             if rev_s and rev_s != draft_map.get("_strategies"):
                 tag += "，策略调整"
             print(f"[红队审校完成] 审校 {len(target_keys)} 场{tag}")
@@ -3255,8 +3291,12 @@ def select_quotes(jc, event, now):
             ("euro", "backup_euro", "euro_updated", "backup_euro_updated"),
             ("euro_pin", "backup_pin", "pin_updated", "pin_updated")):
         primary = market.triple(event.get(field))
+        primary_age = backup_odds.quote_age(event.get(stamp),now)
+        alt_age = backup_odds.quote_age(jc.get(alt_stamp),now)
+        newer = alt_age is not None and 0<=alt_age<10800 and (
+            primary_age is None or primary_age<0 or alt_age<primary_age)
         if market.triple(jc.get(alt)) and (not primary or (
-                not market.triple(eligible.get(field)) and backup_odds.current_quote(jc.get(alt_stamp), now))):
+                not market.triple(eligible.get(field)) and newer)):
             jc[field] = jc[alt]
             jc[stamp] = jc.get(alt_stamp)
         else:
@@ -3264,6 +3304,19 @@ def select_quotes(jc, event, now):
             jc[field] = event.get(field) if primary else None
             jc[stamp] = event.get(stamp)
     jc["kelly_var"] = None if jc.get("backup_euro") else event.get("kelly_var")
+
+
+def compatible_extra(jc,quote,now):
+    # A substitute must not invalidate an already usable Pinnacle quote.
+    probe = eligible_primary(dict(jc,euro=quote[0],euro_updated=quote[1]),now)
+    return bool(probe.get("euro") and (probe.get("euro_pin") or not eligible_primary(jc,now).get("euro_pin")))
+
+
+def needs_extra_consensus(game,event,now):
+    # Assess the assembled pair, including source timestamp skew.
+    probe = dict(game)
+    select_quotes(probe,event,now)
+    return not eligible_primary(probe,now).get("euro")
 
 
 def anchor_feed(jc, source):
@@ -3346,7 +3399,8 @@ def coverage_details(items):
         elif "pin_retry_minutes" in jc:
             pin.append(f"{num}最早{jc['pin_retry_minutes']}分钟后重试")
         elif jc.get("backup_pin"):
-            pin.append(num+"本轮补采"+stamp)
+            label = "本轮补采" if jc.get("euro_pin") else "补采未达有效门槛"
+            pin.append(num+label+stamp)
         elif market.triple(jc.get("raw_pin",jc.get("euro_pin"))):
             pin.append(num+"主源"+stamp)
         else:
@@ -3356,7 +3410,13 @@ def coverage_details(items):
             thin = [label for k,label in zip(market.SIDES,("主胜","平","客胜"))
                     if not market.pm_effective(item["pm"]["by_side"].get(k))]
             if thin:
-                pm.append(num+"/".join(thin)+"仅观察")
+                rows = [item["pm"]["by_side"].get(k) or {} for k in market.SIDES]
+                reasons = []
+                if any((market.number(r.get("vol")) or 0)<2000 for r in rows):
+                    reasons.append("成交不足")
+                if any(not 0<(market.number(r.get("prob")) or 0)<100 for r in rows):
+                    reasons.append("价格无效")
+                pm.append(num+"/".join(thin)+"仅观察（"+"、".join(reasons)+"）")
         if missing:
             pm.append(num+("缺"+"/".join(missing) if item.get("pm") else "未匹配"))
     return tuple(html_lib.escape(" · "+"、".join(rows)) if rows else "" for rows in (pin, pm))
@@ -3478,8 +3538,8 @@ def main():
     extra_rows = []
     extra_key = os.getenv("ISPORTS_API_KEY","").strip()
     new_odds_cache["extra"] = prev_odds_cache.get("extra") or {}
-    if extra_key and any(not eligible_primary(match_odds_api_event(g,odds_events),time.time()).get("euro")
-                         and not backup_odds.current_quote(g.get("backup_euro_updated"),time.time()) for g in jc_matches):
+    if extra_key and any(needs_extra_consensus(g,match_odds_api_event(g,odds_events),time.time())
+                         for g in jc_matches):
         extra_rows,new_odds_cache["extra"],note = quality.extra_feed(extra_key,new_odds_cache["extra"],time.time())
         odds_note += " · "+note
     arb_rows, arb_note = fetch_arbworld_moneyway() if jc_matches else ([], "未拉取")
@@ -3615,7 +3675,7 @@ def main():
             quote_ext = quality.extra_consensus(extra_rows,jc["kickoff_ts"],
                 backup_odds.team_keys(jc["home"],home,_norm_en_text),
                 backup_odds.team_keys(jc["away"],away,_norm_en_text),_norm_en_text,time.time())
-            if quote_ext:
+            if quote_ext and compatible_extra(jc,quote_ext,time.time()):
                 jc["euro"],jc["euro_updated"] = quote_ext
                 jc.update(euro_feed="iSports 中位数",kelly_var=None,euro_soft=None)
         odds_only = bool(jc.get("bfindex"))
@@ -3828,6 +3888,9 @@ def main():
     matched_cnt = sum(1 for x in items if x["pm"])
     pm_full = sum(not pm_missing(it) for it in items)
     pin_detail, pm_detail = coverage_details(items)
+    ns_matched_cnt = sum(1 for x in items if x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
+    if nowscore_rows and ns_matched_cnt<len(items):
+        ns_note += nowscore_gaps(items,nowscore_rows)
     had_count = sum(bool(x["jc"].get("had")) for x in items)
     hhad_count = sum(bool(x["jc"].get("hhad")) for x in items)
     anomaly_cnt = sum(1 for x in items if x["anomalies"] and x.get("alert_level") != "普通波动")
@@ -3835,7 +3898,6 @@ def main():
                    for name in ("新增","升级","变更","持续","降级","解除","基线")]
     change_summary = " · ".join(f"{name}{n}" for name,n in transitions if n) or "无异动"
     euro_cnt = sum(1 for x in items if x["jc"].get("euro_pin") or x["jc"]["euro"] or x["jc"]["asian"] or x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
-    ns_matched_cnt = sum(1 for x in items if x["jc"]["ns_euro"] or x["jc"]["ns_asian"])
     bfindex_cnt = sum(1 for x in items if x["jc"].get("bfindex"))
     bf500_cnt, arb_matched_cnt = sum(1 for x in items if x["bf500_html"] and not x["jc"].get("bfindex")), sum(1 for x in items if x["jc"].get("bf_arb"))
     bf_any_cnt = sum(1 for x in items if x["bf500_html"] or x["jc"].get("bf_arb"))
@@ -4101,7 +4163,7 @@ def main():
         if extra_key:
             used_extra = sum(i["jc"].get("euro_feed")=="iSports 中位数" and bool(i["jc"].get("euro")) for i in items)
             odds_note += f" · iSports综合欧赔有效{used_extra}场"
-        odds_note += f" · 500网欧赔补充{filled_500}场"
+        odds_note += f" · 500网欧赔仅参考{filled_500}场（无报价时间）" if filled_500 else " · 500网欧赔补充0场"
         odds_note += f" · 平博未达有效门槛{no_pin}场，综合欧赔未达有效门槛{len(missing_euro)}场"
         if missing_euro:
             odds_note += "（"+html_lib.escape("、".join(missing_euro))+"）"
