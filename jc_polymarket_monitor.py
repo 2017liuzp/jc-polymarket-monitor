@@ -1436,7 +1436,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v6.2", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v6.2.1", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -2733,7 +2733,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         client.check_direct_balance()
     models = client.order
     if not models or not items:
-        return {}, "V6.2 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V6.2.1 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2751,7 +2751,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V6.2 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V6.2.1 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -3807,8 +3807,6 @@ def main():
     nominations = market_audit.nomination_map(raw_strat,validated_strategies,blocks)
     for it in items:
         it["market_audit"] = market_audit.audit_item(it,nominations)
-    if eligible_items:
-        st_html = "<div>"+market_audit.summary(eligible_items)+"</div>"+st_html
 
     save_snapshot({"_500_breaker": bf500_cb if bf500_cb["tripped"] or bf500_cb.get("probe") else {}, "_updated_at": now_str, "_bf_window": trade_state, "_odds_cache": new_odds_cache, "matches": new_matches_snap})
     if items:
@@ -3922,8 +3920,7 @@ def main():
             k3_sub += f"<br/>模拟盈亏比（{observed['source']}，仅观察）{ratios}"
         kpi_strip_html = (
             '<table role="presentation" style="width:100%;border-collapse:collapse;margin-bottom:12px;">'
-            + _mail_metric("数据质量", quality_line(it), html_lib.escape(market_audit.review_line(it["market_audit"]["review"])))
-            + _mail_metric("单项核算", "胜平负与让球", market_audit.market_html(it["market_audit"]))
+            + _mail_metric("数据质量", quality_line(it), "")
             + _mail_metric("价格锚公允概率", k1_main, _mail_panel(k1_sub))
             + _mail_metric("机构亚指倾向", _mail_panel(k2_main), k2_sub)
             + _mail_metric("资金面主信号", k3_main, _mail_panel(k3_sub))
@@ -4194,6 +4191,7 @@ def main():
         {_mail_panel(err_banner)}
         {_mail_panel(combos_html)}
         {''.join(cards) if cards else _mail_panel(empty_msg)}
+        {market_audit.appendix_html(items, eligible_items) if cards else ""}
       </div>
     </div></body></html>"""
 
