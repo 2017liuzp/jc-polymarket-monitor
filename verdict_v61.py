@@ -1,0 +1,166 @@
+"""Post-review checks shared by the mail, snapshot, strategy gate and archive."""
+import re
+from audit_records import SIDES
+from market_v4 import triple
+from modeling.dixon_coles import build_score_matrix
+
+SINGLE = ("HOME","DRAW","AWAY")
+OUTCOMES = {k:set(k.split("_")) for k in SIDES}
+RISK = {"LOW":1,"MEDIUM":2,"HIGH":3}
+# Operational thresholds in percentage points, not calibrated accuracy estimates.
+MODEL_MOVE, PRICE_MOVE = 3, 2
+
+
+def handicap(model, line):
+    """Integer home handicap, separate from Asian half wins and quoted HHAD prices."""
+    if not str(model.get("model_mode","")).startswith(("history_mle(","summary_stats(")):
+        return None
+    if not re.fullmatch(r"[+-]?[1-9]",str(line).strip()):
+        return None
+    goals = model.get("goals") or {}
+    h,a,r = (goals.get(k) for k in ("lambda_home","lambda_away","rho"))
+    if not all(type(v) in (int,float) and .05<=v<=6 for v in (h,a)):
+        return None
+    if type(r) not in (float,int) or not -.2<=r<=.15:
+        return None
+    matrix = build_score_matrix(h,a,rho=r,max_goals=24)
+    out = dict(home=0.,draw=0.,away=0.)
+    for i,row in enumerate(matrix):
+        for j,p in enumerate(row):
+            margin = i-j+int(line)
+            out["home" if margin>0 else "away" if margin<0 else "draw"] += p
+    return out
+
+
+def valid(values):
+    return (isinstance(values,(list,tuple)) and len(values)==3 and
+            all(type(x) in (int,float) and 0<=x<=100 for x in values) and abs(sum(values)-100)<=.2)
+
+
+def support(old,new,side):
+    if not valid(old) or not valid(new):
+        return None
+    return sum(b-a for key,a,b in zip(SINGLE,old,new) if key in OUTCOMES[side])
+
+
+def previous(item):
+    history = item.get("ai_history") or []
+    last = history[-1] if history else {}
+    if last.get("accepted"):
+        return last["accepted"]
+    side = next((k for k,v in SIDES.items() if v==last.get("dir")),None)
+    return dict(side=side,price=last.get("pin_probs"),source=last.get("anchor_source"),
+                feed=last.get("anchor_feed"),stars=len(last.get("stars") or ""))
+
+
+def guard(item, text, decision):
+    jc, q = item["jc"],item.get("quant") or {}
+    probs = (q.get("probs") or {}).get("blended_1x2") or {}
+    model = [probs.get(k.lower()) for k in SINGLE]
+    model = [100*v for v in model] if all(type(v) in (float,int) and 0<=v<=1 for v in model) else []
+    grade = (q.get("evidence") or {}).get("grade")
+    strong = grade in ("A","B")
+    prev = previous(item)
+    old,side = prev.get("side"),decision.get("primary_1x2")
+    price = (jc.get("pin_factor") or {}).get("pin_probs")
+    source,feed = jc.get("anchor_source"),jc.get("anchor_feed")
+    stars = min(decision.get("confidence",1),5 if strong else 2)
+    risk = decision.get("risk_level")
+    changed = old in SIDES and side in SIDES and old!=side
+    flip = changed and OUTCOMES[old].isdisjoint(OUTCOMES[side])
+    label = "首次记录" if not old else "方向反转" if flip else "观点微调" if changed else "观点延续"
+    if not changed and old and prev.get("stars") and stars!=prev.get("stars"):
+        label = "评级调整"
+    if prev.get("risk") in RISK and RISK.get(risk,0)>RISK[prev["risk"]]:
+        label += " · 风险升级"
+    notes = []
+    if flip:
+        dm = support(prev.get("model"),model,side)
+        same = source in ("Pinnacle","consensus") and feed and (source,feed)==(prev.get("source"),prev.get("feed"))
+        dp = support(prev.get("price"),price,side) if same else None
+        if dm is not None and prev.get("mode") and prev["mode"]==q.get("model_mode") and same and dm>=MODEL_MOVE-1e-8:
+            notes.append(f"同模型支持度增加{dm:.1f}个百分点")
+        if dp is not None and dp>=PRICE_MOVE-1e-8:
+            notes.append(f"同源欧赔去水支持度增加{dp:.1f}个百分点")
+    blocked = flip and (not strong or len(notes)<2 or not item.get("cross_review"))
+    if blocked or side not in SIDES:
+        label = "反转待核" if blocked else "方向待核"
+        why = []
+        if not strong:
+            why.append("证据不足")
+        if len(notes)<2:
+            why.append("同模型与同源欧赔未同时达到变化门槛")
+        if not item.get("cross_review"):
+            why.append("跨模型复核未确认")
+        notes.extend(why)
+        if old in SIDES:
+            notes.append(f"上次记录{SIDES[old]}，本轮不作方向判断")
+        decision = {"risk_level":"HIGH","confidence":1}
+        stars = 1
+        accepted = prev
+    else:
+        decision = dict(decision,confidence=stars)
+        accepted = dict(side=side,source=source,feed=feed,model=model,mode=q.get("model_mode"),
+                        price=price,stars=stars,risk=risk)
+    item["direction_blocked"] = label.endswith("待核")
+    item["accepted"] = accepted
+    item["change"] = label
+    audit = dict(change=label,previous=old,proposed=side,cross_review=bool(item.get("cross_review")),
+                 reasons=list(notes))
+    jc.setdefault("price_quality",{})["verdict"] = audit
+    odds = triple(jc.get("had"))
+    ev = None
+    if side in SINGLE and valid(model) and odds:
+        i = SINGLE.index(side)
+        ev = model[i]/100*odds[i]-1
+        notes.append(f"{SIDES[side]}模型EV {ev:+.2%}")
+    audit["ev"] = ev
+    anchor_evs = (jc.get("pin_factor") or {}).get("jc_evs") or []
+    anchor = anchor_evs[SINGLE.index(side)] if side in SINGLE and len(anchor_evs)==3 else None
+    conflict = ev is not None and ev>0 and isinstance(anchor,(int,float)) and anchor<=0
+    if conflict:
+        notes.append(f"价格锚EV {anchor:+.1f}%，估值分歧，仅观察")
+    if not strong and not blocked:
+        notes.append("证据不足，仅观察")
+    if item["direction_blocked"] or not strong or conflict or ev is None or ev<=0:
+        if valid(model):
+            notes.append("模型主/平/客 "+" / ".join(f"{x:.1f}%" for x in model))
+        if ev is None:
+            notes.append("无可核算的单项EV")
+        elif ev<=0:
+            notes.append("未达正值，仅观察")
+        if item["direction_blocked"]:
+            decision.pop("confidence",None)
+        decision = {k:v for k,v in decision.items() if k in ("primary_1x2","confidence","risk_level")}
+        direction = SIDES.get(decision.get("primary_1x2"),"未判定")
+        stars_text = "" if item["direction_blocked"] else "★"*stars
+        text = f"【评级与倾向】{stars_text}{direction}（观察）"
+        if blocked:
+            text += f" · 拟调整为{SIDES[side]}，未采纳"
+        facts = [str(x) for x in item.get("anomalies",[]) if "EV" not in x][:3]
+        if valid(price):
+            facts.append("参考概率主/平/客 "+" / ".join(f"{x:.1f}%" for x in price))
+        if odds and valid(model):
+            facts.append("模型EV主/平/客 "+" / ".join(f"{p*o/100-1:+.1%}" for p,o in zip(model,odds)))
+        if facts:
+            text += "\n【盘口观察】"+"；".join(facts)
+    else:
+        text = re.sub(r"【(?:观点延续|观点微调|临场反转|方向反转|评级调整|风险升级)】","",text)
+        text = re.sub("★+", "★"*stars, text)
+    return f"【{label}】"+text+"\n【证据核对】"+"；".join(notes), decision
+
+
+def reversal_report(events):
+    # One most recent reversal proposal per event/phase; never score a held proposal.
+    counts = dict(held=0,accepted=0,old_hits=0,new_hits=0)
+    for info,result in events:
+        old,new = info.get("previous"),info.get("proposed")
+        if old not in SIDES or new not in SIDES or result not in SIDES.values():
+            continue
+        if info.get("change")=="反转待核":
+            counts["held"] += 1
+        elif str(info.get("change","")).startswith("方向反转"):
+            counts["accepted"] += 1
+            for key,side in (("old_hits",old),("new_hits",new)):
+                counts[key] += int(any(SIDES[x]==result for x in OUTCOMES[side]))
+    return counts

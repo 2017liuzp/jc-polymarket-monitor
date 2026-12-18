@@ -1,5 +1,6 @@
 import json
 import math
+from verdict_v61 import handicap
 from html import escape
 from audit_records import event_key, open_for_prediction
 import os
@@ -142,23 +143,34 @@ def _ensure_tabs(sh):
 def estimate_strategy(legs, models):
     """Use only complete 1X2 distributions. Joint estimate assumes independent fixtures."""
     probability = 1.0
+    rejected_leg = None
     for leg in legs:
-        if leg["pool"] != "had":
-            return None, "缺独立让球概率"
         model = models.get(leg["match_num"]) or {}
-        probs = (model.get("probs") or {}).get("blended_1x2")
+        if leg["pool"]=="hhad":
+            probs = handicap(model,leg.get("goal_line"))
+            if not probs:
+                return None, "缺独立让球概率"
+        elif leg["pool"]=="had":
+            probs = (model.get("probs") or {}).get("blended_1x2")
+        else:
+            return None, "未知市场"
         if not isinstance(probs, dict):
             return None, "缺模型概率"
         values = [probs.get(k) for k in ("home", "draw", "away")]
         if (any(type(v) not in (int, float) or not 0 <= v <= 1 for v in values)
                 or abs(sum(values)-1) > 0.001):
             return None, "模型概率不完整或异常"
-        probability *= values[PICK_TO_POOL[leg["pick"]][1]]
+        p = values[PICK_TO_POOL[leg["pick"]][1]]
+        if p*leg["odd"] <= 1:
+            rejected_leg = leg["match_num"]
+        probability *= p
     ev = probability * math.prod(x["odd"] for x in legs) - 1
     if not math.isfinite(ev):
         return None, "估值异常"
     if ev <= 0:
         return ev, f"模型EV {ev:+.2%}，未达正值"
+    if rejected_leg:
+        return ev, f"{rejected_leg}单项EV未达正值"
     for leg in legs:
         grade = (models[leg["match_num"]].get("evidence") or {}).get("grade")
         if grade not in ("A","B"):
@@ -178,6 +190,7 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
     }
     models = {it["jc"]["match_num"]: it.get("quant") for it in items
               if isinstance(it,dict) and isinstance(it.get("jc"),dict) and it["jc"].get("match_num")}
+    held = {it["jc"]["match_num"] for it in items if it.get("direction_blocked")}
     owner = next((it for it in items if isinstance(it,dict)), {})
     owner["strategy_blocks"] = []
     empty_status = []
@@ -258,9 +271,12 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
         if not math.isfinite(total_odd) or total_odd < min_odd:
             reject(st_name, "实际赔率未达门槛", legs_out)
             continue
+        if any(x["match_num"] in held for x in legs_out):
+            reject(st_name,"方向待核，暂停纳入组合",legs_out,category="方向待核")
+            continue
         ev, block = estimate_strategy(legs_out, models)
         if block:
-            category = "非正EV" if ev is not None and ev<=0 else "证据不足" if ev is not None else "概率缺失或异常"
+            category = "非正EV" if ev is not None and (ev<=0 or "单项EV" in block) else "证据不足" if ev is not None else "概率缺失或异常"
             reject(st_name, block, legs_out, ev, category)
             continue
         total_odd = round(total_odd, 2)
@@ -268,6 +284,8 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
             f"{x['match_num']} {x['home']}({x['pick']}@{x['odd']:.2f})" for x in legs_out
         )
         reason = f"模型估算EV {ev:+.2%}" + ("（按比赛独立估算）" if len(legs_out)>1 else "")
+        if any(x["pool"]=="hhad" for x in legs_out):
+            reason += " · 让球按基本面比分分布估算，未经校准"
         validated.append({
             "strategy": st_name, "detail": detail_str, "ev":ev, "total_odd": total_odd,
             "reason": reason, "min_ko_ts": min_ko_ts, "legs": legs_out,
