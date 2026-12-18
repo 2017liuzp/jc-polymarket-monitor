@@ -36,6 +36,7 @@ def diagnose(errors, status):
 def _quotes_with_time(rows, fixture_id, now):
     books, updates = {}, {}
     pin = None
+    pin_ts = float("-inf")
     for row in rows:
         if row["fixture"]["id"] != fixture_id:
             continue
@@ -52,12 +53,18 @@ def _quotes_with_time(rows, fixture_id, now):
                     continue
                 name = book["name"].strip().casefold()
                 if book["id"]==4 and name=="pinnacle":
-                    pin = list(result),row["update"]
+                    if stamp.timestamp()>pin_ts:
+                        pin, pin_ts = (list(result),row["update"]),stamp.timestamp()
                 elif name and name!="pinnacle" and book["id"]!=4:
+                    if stamp.timestamp() <= updates.get(book["id"],0):
+                        continue
                     books[book["id"]] = result
                     updates[book["id"]] = stamp.timestamp()
+    fresh = {k:v for k,v in books.items() if now-updates[k]<3600}
+    if len(fresh)>=3:
+        books = fresh
     consensus = [round(median(col),3) for col in zip(*books.values())] if len(books)>=3 else None
-    return pin, consensus, min(updates.values()) if consensus else None
+    return pin, consensus, min(updates[k] for k in books) if consensus else None
 
 
 def quotes(rows, fixture_id, now):
@@ -144,6 +151,7 @@ def supplement(matches, primary, names, normalize, history=None):
     calls = hits = reused = missing = unmatched = invalid = deferred = 0
     history = history if history is not None else {}
     composites = cooling = euro_wait = 0
+    stale_pin = stale_euro = unchanged = 0
     failure = "接口或格式异常"
 
     # Bound this account's free-plan usage across persisted workflow snapshots.
@@ -341,22 +349,56 @@ def supplement(matches, primary, names, normalize, history=None):
                 quote, composite, oldest = _quotes_with_time(rows, ids[0], time.time())
             except (ValueError, LookupError, TypeError, AttributeError, OverflowError):
                 quote, composite = None, None
-            if need_euro and composite and ts>time.time()+1800 and (
-                    not jc.get("backup_euro") or oldest>now-quote_age(jc["backup_euro_updated"],now)):
+            received = time.time()
+            if ts<=received+1800:
+                continue
+            # Keep a newer snapshot if a supplier rolls back. Never re-date an old price.
+            prev_age = quote_age(state.get("median_updated"),received)
+            if (need_euro and composite and triple(state.get("median")) and prev_age is not None
+                    and 0<=prev_age<received-oldest):
+                if not jc.get("backup_euro"):
+                    jc["backup_euro"],jc["backup_euro_updated"] = state["median"],state["median_updated"]
+                    if prev_age<3600:
+                        reused += 1
+                    else:
+                        stale_euro += 1
+                composite = None
+            if need_euro and composite and jc.get("backup_euro") and oldest<=received-quote_age(jc["backup_euro_updated"],received):
+                composite = None
+            if need_euro and composite:
                 jc["backup_euro"] = composite
                 # Bound cache life by the oldest eligible provider update.
                 jc["backup_euro_updated"] = datetime.fromtimestamp(oldest,timezone.utc).isoformat()
                 state.update(median=composite, median_updated=jc["backup_euro_updated"],
                              median_until=min(oldest+10800,now+3600))
-                composites += 1
+                if received-oldest<3600:
+                    composites += 1
+                else:
+                    stale_euro += 1
             if not need_pin:
                 continue
-            if jc.get("backup_pin") and (not quote or quote_age(quote[1],now)>=quote_age(jc["pin_updated"],now)):
+            prev_age = quote_age(state.get("updated"),received)
+            if (quote and triple(state.get("prices")) and prev_age is not None
+                    and 0<=prev_age<quote_age(quote[1],received)):
+                jc["backup_pin"],jc["pin_updated"] = state["prices"],state["updated"]
+                if state.get("pin_fetched"):
+                    jc["pin_cache_minutes"] = max(0,int((received-state["pin_fetched"])/60))
+                if prev_age>=3600:
+                    stale_pin += 1
+                state["miss_at"] = now
+                unchanged += 1
+                continue
+            if jc.get("backup_pin") and (not quote or quote_age(quote[1],received)>=quote_age(jc["pin_updated"],received)):
+                unchanged += 1
                 continue
             if quote and ts > time.time() + 1800:
                 jc["backup_pin"], jc["pin_updated"] = quote
                 state.pop("miss_at",None)
-                hits += 1
+                jc.pop("pin_cache_minutes",None)
+                if current_quote(quote[1],received):
+                    hits += 1
+                else:
+                    stale_pin += 1
                 updated = datetime.fromisoformat(quote[1].replace("Z", "+00:00")).timestamp()
                 state.update(prices=quote[0], updated=quote[1], pin_fetched=now,
                              until=min(updated+10800, now+(3600 if ts-now>27000 else 900)))
@@ -365,7 +407,8 @@ def supplement(matches, primary, names, normalize, history=None):
                 invalid += 1
     except (requests.RequestException, ValueError, LookupError, TypeError, AttributeError, OverflowError):
         return f"API-Football补齐平博{hits}场，综合补充{composites}场（{calls}次请求），补采异常（{failure}），已停止补采"
-    stats = [(euro_wait,"综合欧赔等待重试"), (cooling,"等待重试"), (composites,"另补综合欧赔"), (reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
+    stats = [(stale_pin,"平博旧报价仅观察"),(stale_euro,"综合欧赔旧报价仅观察"),
+             (unchanged,"平博未更新沿用缓存"),(euro_wait,"综合欧赔等待重试"), (cooling,"等待重试"), (composites,"另补综合欧赔"), (reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
              (invalid,"缺有效平博报价"), (deferred,"额度轮候")]
     detail = "".join(f"，{name}{count}场" for count, name in stats if count)
     return f"API-Football补齐平博{hits}场（{calls}次请求）{detail}，日预算余{meter['left']}"
