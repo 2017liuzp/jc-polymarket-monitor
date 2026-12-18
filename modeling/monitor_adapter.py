@@ -524,7 +524,7 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
         is_risk = any(
             kw in web_lu_note
             for kw in ("缺阵", "伤停", "停赛", "未入", "无缘", "缺席", "前锋", "中锋", "主力", "核心", "门将", "轮换", "out", "injured", "suspended")
-        ) and "未见重大" not in web_lu_note
+        ) and not any(k in web_lu_note for k in ("未见重大","未独立核实","未采信"))
         w_color = "#b45309" if is_risk else "#0f766e"
         w_prefix = "⚠️ 联网伤停/大名单风险：" if is_risk else "🏥 联网伤停检索："
         lu_blocks.append(
@@ -597,7 +597,7 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
         ua = quant.get("upset_alert") or {}
         u_score = int(ua.get("score") or 0)
         pin = jc.get("pin_factor") or {}
-        pin_probs = pin.get("pin_probs") or []
+
 
         favorite = market.favorite(jc)
         evs = pin.get("jc_evs") or pin.get("evs") or []
@@ -611,10 +611,13 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
             risk_candidates.append((abs(worst), f"{mnum} {jc.get('home')}vs{jc.get('away')}（热门竞彩EV低至{worst:.1f}%，赔率严重透支）"))
 
         # 1. HAD legs (胜 / 平 / 负)
-        had = jc.get("had")
-        if isinstance(had, (list, tuple)) and len(had) >= 3:
-            raw_inv = [1.0 / float(o) for o in had[:3] if o and float(o) > 1.0]
-            inv_sum = sum(raw_inv) if len(raw_inv) == 3 else 0.0
+        had = market.triple(jc.get("had"))
+        values = [probs_b.get(k) for k in market.SIDES]
+        if ((quant.get("evidence") or {}).get("grade") not in ("A","B")
+                or not all(type(p) in (int,float) and 0<=p<=1 for p in values)
+                or abs(sum(values)-1)>.001):
+            continue
+        if had:
             for idx, (pick, side_key) in enumerate((("胜", "home"), ("平", "draw"), ("负", "away"))):
                 try:
                     odd = float(had[idx])
@@ -622,12 +625,7 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
                     continue
                 if odd <= 1.0:
                     continue
-                p = probs_b.get(side_key)
-                if p is None and len(pin_probs) >= 3:
-                    p = float(pin_probs[idx]) / 100.0
-                if p is None and inv_sum > 0:
-                    p = (1.0 / odd) / inv_sum
-                p = float(p or 0.0)
+                p = probs_b[side_key]
                 ev = p * odd - 1.0
                 is_fav = side_key == favorite
                 eff_risk = u_score if is_fav else max(20, u_score)
@@ -649,7 +647,7 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
         # Do not infer independent HHAD edge by inverting the very same HHAD prices.
 
     if not all_legs:
-        return {}
+        return {"风险避坑": max(risk_candidates)[1]} if risk_candidates else {}
 
     # Best leg per match for steady / value combos
     strategies: dict[str, Any] = {}
@@ -657,7 +655,7 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
     # Tier 1: 稳胆 (1 leg, MUST be a genuine low-odds steady favorite: odd in [1.18, 1.85], prob >= 54%, low upset risk)
     steady_cands = [
         lg for lg in all_legs
-        if lg["is_favorite"] and 1.18 <= lg["odd"] <= 1.85 and lg["prob"] >= 0.54 and lg["risk"] < 30
+        if lg["ev"]>0 and lg["is_favorite"] and 1.18 <= lg["odd"] <= 1.85 and lg["prob"] >= 0.54 and lg["risk"] < 30
     ]
     if steady_cands:
         best_s = max(steady_cands, key=lambda x: x["prob"] * (1.0 + max(min(x["ev"], 0.15), -0.18)) - x["risk"] * 0.003)
@@ -687,6 +685,8 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
                 continue
             tot_p = a["prob"] * b["prob"]
             tot_ev = tot_p * tot_o - 1.0
+            if tot_ev<=0:
+                continue
             if mode == "safe":
                 if a["risk"] >= 55 or b["risk"] >= 55:
                     continue
@@ -736,7 +736,7 @@ def build_quant_fallback_strategies(eligible_items: list[dict[str, Any]]) -> dic
             for x in comb:
                 tot_o *= x["odd"]
                 tot_p *= x["prob"]
-            if 10.0 <= tot_o <= 45.0:
+            if 10.0 <= tot_o <= 45.0 and tot_p*tot_o>1:
                 sc = (tot_p * tot_o - 1.0) + 0.5 * tot_p
                 if sc > best_bo_sc:
                     best_bo_sc = sc
