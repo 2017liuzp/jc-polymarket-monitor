@@ -3591,16 +3591,16 @@ def _mail_panel(fragment: str) -> str:
 
 def _mail_metric(label: str, value: str, detail: str) -> str:
     return (
-        '<tr><td style="width:32%;box-sizing:border-box;padding:10px 5px;vertical-align:top;border-bottom:1px solid #23324d;color:#aabad0;font-size:12px;">'
-        f'{label}</td><td style="padding:9px 10px 9px 6px;vertical-align:top;border-bottom:1px solid #23324d;text-align:left;overflow-wrap:anywhere;">'
-        f'<strong style="font-size:15px;">{value}</strong>'
-        f'<div style="font-size:12px;color:#aabad0;">{detail}</div></td></tr>'
+        '<tr><td style="width:100px;line-height:1.45;box-sizing:border-box;padding:6px 4px;vertical-align:top;border-bottom:1px solid #23324d;color:#aabad0;font-size:12px;">'
+        f'{label}</td><td style="padding:4px 10px 4px 6px;line-height:1.45;font-size:12px;vertical-align:top;border-bottom:1px solid #23324d;text-align:left;overflow-wrap:anywhere;">'
+        f'<strong style="font-size:14px;margin-right:8px;">{value}</strong>'
+        f'<span style="display:inline-block;max-width:100%;vertical-align:top;line-height:1.6;font-size:12px;color:#aabad0;">{detail}</span></td></tr>'
     )
 
 
 def _mail_badge(text: str, tone: str = "#7dd3fc") -> str:
     return (f'<span style="display:inline-block;color:{tone};background:#0f1624;'
-            f'font-size:12px;padding:2px 6px;margin:2px 4px 2px 0;border-radius:4px;">{text}</span>')
+            f'font-size:12px;line-height:1.4;padding:1px 5px;margin:1px 4px 1px 0;border-radius:4px;">{text}</span>')
 
 
 def main():
@@ -4092,7 +4092,7 @@ def main():
             ratios = " / ".join(f"{market.LABELS[k]}{v:+.1%}" for k, v in observed["ratios"].items())
             k3_sub += f"<br/>模拟盈亏比（{observed['source']}，仅观察）{ratios}"
         kpi_strip_html = (
-            '<table role="presentation" style="width:100%;table-layout:fixed;border-collapse:collapse;margin-bottom:12px;">'
+            '<table role="presentation" style="width:100%;table-layout:fixed;border-collapse:collapse;margin-bottom:7px;">'
             + _mail_metric("数据质量", quality_line(it), "")
             + _mail_metric("价格锚公允概率", k1_main, _mail_panel(k1_sub))
             + _mail_metric("机构亚指倾向", _mail_panel(k2_main), k2_sub)
@@ -4230,11 +4230,11 @@ def main():
         ])
         cards.append(f"""
         <div style="background:#131c2e;color:#e2e8f0;border-top:3px solid {border_color};border-radius:8px;margin:0 0 24px;">
-          <div style="padding:12px;background:#1a263d;">
-            <div style="color:#aabad0;font-size:12px;line-height:2;">
+          <div style="padding:7px 12px;background:#1a263d;line-height:1.4;">
+            <div style="color:#aabad0;font-size:12px;line-height:1.4;">
               <b style="color:#7dd3fc;">{jc['match_num']}</b>　{league_pill}　{jc['kickoff_str']}　{phase_pill}
             </div>
-            <div style="font-size:18px;font-weight:600;margin:4px 0;">
+            <div style="font-size:17px;font-weight:600;margin:2px 0;">
               {h_logo_img}{jc['home']} <span style="color:#aabad0;font-size:13px;">vs</span> {jc['away']}{a_logo_img}
             </div>
             <div>{_mail_badge(level, tone) if level else ""}{''.join(badges)}{quick_links}</div>
