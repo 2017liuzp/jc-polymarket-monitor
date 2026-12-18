@@ -102,12 +102,34 @@ def supplement(matches, primary, names, normalize, history=None):
     composites = cooling = 0
     failure = "接口或格式异常"
 
-    def account_status():
+    # Bound this account's free-plan usage across persisted workflow snapshots.
+    day_key = datetime.fromtimestamp(now,timezone.utc).date().isoformat()
+    meter = history.get("_daily") or {}
+    if meter.get("day") != day_key:
+        meter = {"day":day_key,"left":100}
+    history["_daily"] = meter
+    meter["attempt"] = now
+    budget = min(budget,meter["left"])
+
+    def charge():
         nonlocal calls
         calls += 1
+        meter["left"] = max(0,meter["left"]-1)
+
+    def reconcile(response):
+        nonlocal budget
+        header = str(getattr(response,"headers",{}).get("x-ratelimit-requests-remaining",""))
+        if header.isascii() and header.isdigit() and len(header)<=9:
+            meter["left"] = min(meter["left"],int(header))
+            budget = min(budget,calls+meter["left"])
+
+    def account_status():
+        nonlocal calls
+        charge()
         try:
             response = requests.get("https://v3.football.api-sports.io/status",
                                     headers={"x-apisports-key":key},timeout=(5,8),allow_redirects=False)
+            reconcile(response)
             data = response.json()
             if response.status_code != 200 or data.get("errors"):
                 return "账户检查：" + diagnose(data.get("errors"),response.status_code)
@@ -127,11 +149,12 @@ def supplement(matches, primary, names, normalize, history=None):
 
     def fetch(resource, **params):
         nonlocal calls, failure
-        calls += 1
+        charge()
         failure = resource+" 网络连接异常"
         r = requests.get("https://v3.football.api-sports.io/" + resource,
                          headers={"x-apisports-key": key}, params=params,
                          timeout=(5, 12), allow_redirects=False)
+        reconcile(r)
         failure = f"{resource} HTTP {r.status_code}"
         try:
             obj = r.json()
@@ -170,27 +193,42 @@ def supplement(matches, primary, names, normalize, history=None):
         ts = jc["kickoff_ts"]
         ident = f"{ts}|{sorted(home)[0]}|{sorted(away)[0]}"
         state = history.setdefault(ident, {})
-        if triple(state.get("prices")) and now < state.get("until", 0):
-            jc["backup_pin"], jc["pin_updated"] = state["prices"], state["updated"]
-            reused += 1
-            continue
         early = ts-now > 27000
         if triple(state.get("median")) and now < state.get("median_until",0) and not triple(source.get("euro")):
             jc["backup_euro"] = state["median"]
             reused += 1
+        if triple(state.get("prices")) and now < state.get("until", 0):
+            jc["backup_pin"], jc["pin_updated"] = state["prices"], state["updated"]
+            reused += 1
+            continue
+        # A missing line is not a reason to repeat the same call on every trigger.
+        delay = 600 if ts-now<=7200 else 1200
+        if not early and not history.get("_access") and 0 <= now-state.get("miss_at",-86400)<delay:
+            cooling += 1
+            continue
         if early and not history.get("_access") and 0 <= now-state.get("early_attempt",-86400) < 3600:
             cooling += 1
             continue
         pending.append((ts, home, away, jc, state, not triple(source.get("euro"))))
     if not pending and not missing and not reused and not cooling:
         return "API-Football无需补采（主源已覆盖）"
+    if pending and not budget:
+        return f"API-Football当日预算已用完，复用{reused}项"
     gate = history.get("_access") or {}
     manual = os.getenv("BF45_TRIGGER")=="workflow_dispatch"
     if pending and not manual and 0 <= now-gate.get("attempt",-1800) < 1800:
         return f"API-Football上次访问被拒，暂停补采30分钟（复用{reused}场）"
+    def priority(item):
+        ts, _, _, _, state, _ = item
+        left = ts-now
+        tier = 0 if left<=7200 else 1 if left<=27000 else 2
+        return tier, state.get("attempt",0), ts
+
     try:
-        for index, (ts, home, away, jc, state, need_euro) in enumerate(sorted(
-                pending, key=lambda item: (item[0]-now > 27000, item[4].get("attempt", 0), item[0]))):
+        for index, (ts, home, away, jc, state, need_euro) in enumerate(sorted(pending,key=priority)):
+            if ts-now>27000 and meter["left"]<=10:
+                deferred += len(pending)-index
+                break
             day = datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
             if calls >= budget:
                 deferred = len(pending) - index
@@ -200,6 +238,9 @@ def supplement(matches, primary, names, normalize, history=None):
                     deferred += 1
                     continue
                 fixtures[day] = fetch("fixtures", date=day, timezone="UTC")
+            if calls>=budget:
+                deferred += len(pending)-index
+                break
             state["attempt"] = now
             if ts-now > 27000:
                 state["early_attempt"] = now
@@ -209,6 +250,7 @@ def supplement(matches, primary, names, normalize, history=None):
                    and normalize(f["teams"]["home"]["name"]) in home
                    and normalize(f["teams"]["away"]["name"]) in away]
             if len(ids) != 1:
+                state["miss_at"] = now
                 unmatched += 1
                 continue
             rows = fetch("odds", fixture=ids[0], bet=1)
@@ -216,7 +258,7 @@ def supplement(matches, primary, names, normalize, history=None):
                 quote, composite = quotes(rows, ids[0], time.time())
             except (ValueError, LookupError, TypeError, AttributeError, OverflowError):
                 quote, composite = None, None
-            if need_euro and composite and ts>time.time()+1800 and not quote:
+            if need_euro and composite and ts>time.time()+1800:
                 jc["backup_euro"] = composite
                 # Bound cache life by the oldest eligible provider update.
                 stamps = [datetime.fromisoformat(row["update"].replace("Z","+00:00")).timestamp()
@@ -225,16 +267,16 @@ def supplement(matches, primary, names, normalize, history=None):
                 composites += 1
             if quote and ts > time.time() + 1800:
                 jc["backup_pin"], jc["pin_updated"] = quote
-                jc.pop("backup_euro",None)
-                state.pop("median",None)
+                state.pop("miss_at",None)
                 hits += 1
                 updated = datetime.fromisoformat(quote[1].replace("Z", "+00:00")).timestamp()
                 state.update(prices=quote[0], updated=quote[1], until=min(updated+10800, now+900))
             else:
+                state["miss_at"] = now
                 invalid += 1
     except (requests.RequestException, ValueError, LookupError, TypeError, AttributeError, OverflowError):
         return f"API-Football补齐平博{hits}场，综合补充{composites}场（{calls}次请求），补采异常（{failure}），已停止补采"
-    stats = [(cooling,"早盘冷却"), (composites,"另补综合欧赔"), (reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
+    stats = [(cooling,"等待重试"), (composites,"另补综合欧赔"), (reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
              (invalid,"缺有效平博报价"), (deferred,"额度轮候")]
     detail = "".join(f"，{name}{count}场" for count, name in stats if count)
-    return f"API-Football补齐平博{hits}场（{calls}次请求）{detail}"
+    return f"API-Football补齐平博{hits}场（{calls}次请求）{detail}，日预算余{meter['left']}"
