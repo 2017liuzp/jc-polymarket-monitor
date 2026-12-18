@@ -57,6 +57,16 @@ def pinnacle(rows, fixture_id, now):
 
 # Exact aliases only. No inference from a single team or kickoff alone.
 ALIASES = {
+    "温哥华": ("Vancouver Whitecaps","Vancouver Whitecaps FC"),
+    "新英格兰": ("New England Revolution","New England Revs"),
+    "奥斯纳": ("VfL Osnabruck","Osnabruck","VfL Osnabrück"),
+    "纽伦堡": ("1. FC Nürnberg","FC Nurnberg","Nurnberg"),
+    "格拉夫": ("De Graafschap",), "赫拉克勒": ("Heracles Almelo",),
+    "西布罗姆": ("West Brom","West Bromwich Albion"), "谢菲联": ("Sheffield Utd","Sheffield United"),
+    "拜仁": ("Bayern Munich","Bayern München","FC Bayern München"),
+    "不来梅": ("SV Werder Bremen","Werder Bremen"),
+    "悉尼FC": ("Sydney FC",), "珀斯": ("Perth Glory","Perth Glory FC"),
+    "尼斯": ("OGC Nice",), "图卢兹": ("Toulouse FC",),
     "贝红星": ("Crvena Zvezda","FK Crvena Zvezda","Red Star Belgrade"),
     "特拉布宗": ("Trabzonspor",), "阿拉木图": ("Kairat Almaty","Kairat","FC Kairat"),
     "斯海杜克": ("Hajduk Split","HNK Hajduk Split"),
@@ -82,7 +92,7 @@ def supplement(matches, primary, names, normalize, history=None):
     fixtures = {}
     calls = hits = reused = missing = unmatched = invalid = deferred = 0
     history = history if history is not None else {}
-    composites = 0
+    composites = cooling = 0
     failure = "接口或格式异常"
 
     def fetch(resource, **params):
@@ -105,9 +115,9 @@ def supplement(matches, primary, names, normalize, history=None):
             raise ValueError
         return obj["response"]
 
-    active = [j for j in matches if 1800 < (j.get("kickoff_ts") or 0) - now <= 27000]
+    active = [j for j in matches if 1800 < (j.get("kickoff_ts") or 0) - now <= 86400]
     if not active:
-        return "API-Football等待补采窗口（赛前7.5小时至30分钟）"
+        return "API-Football等待补采窗口（赛前24小时至30分钟）"
     pending = []
     for jc in active:
         source = primary(jc) or {}
@@ -126,12 +136,19 @@ def supplement(matches, primary, names, normalize, history=None):
             jc["backup_pin"], jc["pin_updated"] = state["prices"], state["updated"]
             reused += 1
             continue
+        early = ts-now > 27000
+        if triple(state.get("median")) and now < state.get("median_until",0) and not triple(source.get("euro")):
+            jc["backup_euro"] = state["median"]
+            reused += 1
+        if early and 0 <= now-state.get("early_attempt",-86400) < 3600:
+            cooling += 1
+            continue
         pending.append((ts, home, away, jc, state, not triple(source.get("euro"))))
-    if not pending and not missing and not reused:
+    if not pending and not missing and not reused and not cooling:
         return "API-Football无需补采（主源已覆盖）"
     try:
         for index, (ts, home, away, jc, state, need_euro) in enumerate(sorted(
-                pending, key=lambda item: (item[4].get("attempt", 0), item[0]))):
+                pending, key=lambda item: (item[0]-now > 27000, item[4].get("attempt", 0), item[0]))):
             day = datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
             if calls >= budget:
                 deferred = len(pending) - index
@@ -142,6 +159,8 @@ def supplement(matches, primary, names, normalize, history=None):
                     continue
                 fixtures[day] = fetch("fixtures", date=day, timezone="UTC")
             state["attempt"] = now
+            if ts-now > 27000:
+                state["early_attempt"] = now
             ids = [f["fixture"]["id"] for f in fixtures[day]
                    if f["fixture"]["status"]["short"] == "NS"
                    and abs(f["fixture"]["timestamp"] - ts) <= 900
@@ -157,9 +176,15 @@ def supplement(matches, primary, names, normalize, history=None):
                 quote, composite = None, None
             if need_euro and composite and ts>time.time()+1800 and not quote:
                 jc["backup_euro"] = composite
+                # Bound cache life by the oldest eligible provider update.
+                stamps = [datetime.fromisoformat(row["update"].replace("Z","+00:00")).timestamp()
+                          for row in rows if row["fixture"]["id"] == ids[0]]
+                state.update(median=composite,median_until=min(min(stamps)+10800,now+3600))
                 composites += 1
             if quote and ts > time.time() + 1800:
                 jc["backup_pin"], jc["pin_updated"] = quote
+                jc.pop("backup_euro",None)
+                state.pop("median",None)
                 hits += 1
                 updated = datetime.fromisoformat(quote[1].replace("Z", "+00:00")).timestamp()
                 state.update(prices=quote[0], updated=quote[1], until=min(updated+10800, now+900))
@@ -167,7 +192,7 @@ def supplement(matches, primary, names, normalize, history=None):
                 invalid += 1
     except (requests.RequestException, ValueError, LookupError, TypeError, AttributeError, OverflowError):
         return f"API-Football补齐平博{hits}场，综合补充{composites}场（{calls}次请求），补采异常（{failure}），已停止补采"
-    stats = [(composites,"另补综合欧赔"), (reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
+    stats = [(cooling,"早盘冷却"), (composites,"另补综合欧赔"), (reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
              (invalid,"缺有效平博报价"), (deferred,"额度轮候")]
     detail = "".join(f"，{name}{count}场" for count, name in stats if count)
     return f"API-Football补齐平博{hits}场（{calls}次请求）{detail}"
