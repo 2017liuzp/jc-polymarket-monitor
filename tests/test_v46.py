@@ -29,7 +29,7 @@ class Recovery(unittest.TestCase):
     def test_reselection(self):
         wrong = Mock(suggested_filename="亚盘_全部赛事_1.csv")
         good = Mock(suggested_filename="亚盘_竞彩赛事_2.csv")
-        with patch.object(c,"MARKETS",("亚盘",)),patch.object(c,"click"),patch.object(c,"select_competition"), \
+        with patch.object(c,"MARKETS",("亚盘",)),patch.object(c,"click"),patch.object(c,"select_competition"),patch.object(c,"confirm_trade"), \
              patch.object(c,"download_market",side_effect=[wrong,good,wrong,wrong]) as fetch:
             c.export(Mock(),self.root)
             good.save_as.assert_called_once()
@@ -40,7 +40,7 @@ class Recovery(unittest.TestCase):
 
     def test_midnight(self):
         d = Mock(suggested_filename="亚盘_竞彩赛事_1.csv")
-        with patch.object(c,"click"),patch.object(c,"select_competition"), \
+        with patch.object(c,"click"),patch.object(c,"select_competition"),patch.object(c,"confirm_trade"), \
              patch.object(c,"business_day",side_effect=[17,18]),patch.object(c,"download_market",return_value=d):
             with self.assertRaises(c.MidnightChange):
                 c.export(Mock(),self.root)

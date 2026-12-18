@@ -1,0 +1,74 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock,patch
+import test_collector
+from collector import run as c
+
+
+class MarketRecovery(unittest.TestCase):
+    def setUp(self):
+        test_collector.Collector.setUp(self)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name)
+
+    def check(self, csv):
+        download = Mock(suggested_filename='足球_竞彩赛事_2026-12-18.csv')
+        download.save_as.side_effect = lambda path: path.write_bytes(csv)
+        with patch.object(c.time,'time',return_value=self.now):
+            return c.check_football_name(download,self.out,"亚盘")
+
+    def test_generic_name_trade(self):
+        data = (self.path/'亚盘.csv').read_bytes()
+        self.assertTrue(self.check(data))
+        self.assertEqual((self.out/'亚盘.csv').read_bytes(),data)
+
+    def test_wrong_market_and_empty(self):
+        good = (self.path/'亚盘.csv').read_bytes()
+        bad = (self.path/'标盘.csv').read_bytes()
+        for data in (bad,(self.path/'足球.csv').read_bytes(),good.splitlines()[0],
+                     good+bad.splitlines()[1],b'<!DOCTYPE html>'):
+            self.assertFalse(self.check(data))
+            self.assertFalse(list(self.out.iterdir()))
+
+    def test_filter_reset(self):
+        page = Mock()
+        with patch.object(c,'trade_control',side_effect=[(Mock(),'false')]*6+[(Mock(),'true')]),patch.object(c,'click') as click:
+            c.confirm_trade(page,'亚盘')
+            click.assert_called_once_with(page,c.ALIASES['亚盘'])
+        with patch.object(c,'trade_control',return_value=(Mock(),'false')),patch.object(c,'click'):
+            with self.assertRaises(c.ExportMismatch):
+                c.confirm_trade(page,'亚盘')
+
+    def test_prefer_tabs(self):
+        cell,tab = Mock(),Mock()
+        cell.evaluate.return_value = (0,None)
+        tab.evaluate.return_value = (55,"true")
+        page = Mock()
+        page.get_by_text.return_value.all.return_value = [cell,tab]
+        self.assertEqual(c.trade_control(page,["亚盘"]),(tab,"true"))
+        cell.evaluate.return_value = (55,"false")
+        with self.assertRaises(c.ExportMismatch):
+            c.trade_control(page,["亚盘"])
+
+
+    @unittest.skipUnless(c.os.getenv("BF43_TEST_BROWSER"),"optional browser test")
+    def test_actual_controls(self):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(chromium_sandbox=True)
+            page = browser.new_page()
+            page.route("**/*",lambda route:route.fulfill(content_type="text/html; charset=utf-8",body="""
+                <button>亚盘</button><button>导出数据</button>
+                <div class="breadcrumb-actions-flex-container">
+                <button class="customBtn active">标盘</button><button class="customBtn">大小</button>
+                <button class="customBtn" onclick="this.previousElementSibling.previousElementSibling.classList.remove('active');this.classList.add('active')">亚盘</button></div>
+                <div class="filter-actions-dock"><span class="filter-btn" onclick="let a=document.createElement('a');a.download='trade.csv';a.href=URL.createObjectURL(new Blob(['sample']));a.click()"><span>导出数据</span></span></div>
+            """))
+            page.goto("https://www.tycpzs.com/")
+            self.assertEqual(c.trade_control(page,c.ALIASES["亚盘"])[1],"false")
+            c.confirm_trade(page,"亚盘")
+            self.assertEqual(c.trade_control(page,c.ALIASES["亚盘"])[1],"true")
+            self.assertEqual(c.download_market(page,"亚盘").suggested_filename,"trade.csv")
+            browser.close()
