@@ -32,6 +32,13 @@ def ordered(rows, *, positional=False):
     return [book[k] for k in SIDES] if set(book) == set(SIDES) else []
 
 
+def pm_effective(q):
+    if not isinstance(q,dict):
+        return False
+    p = number(q.get("prob"))
+    return p is not None and 0 < p < 100 and (number(q.get("vol")) or 0) >= 2000
+
+
 def benchmark(jc):
     for field, name in (("euro_pin", "Pinnacle"), ("euro", "consensus")):
         prices = triple(jc.get(field))
