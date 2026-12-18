@@ -12,7 +12,7 @@ import requests
 
 from modeling.cache import ModelingCache
 from modeling.entity_mapper import (
-    LeagueInfo,
+    LeagueInfo, strict_team_key,
     match_team_in_candidates,
     normalize_en_key,
     resolve_league,
@@ -352,7 +352,12 @@ def fetch_espn_league_stats(
     team_rows: list[dict[str, Any]] = []
     seen_keys: set[str] = set()
 
-    for child in data.get("children") or []:
+    if not isinstance(data,dict):
+        return []
+    tables = [c for c in (data.get("children") or []) if isinstance(c,dict)]
+    if isinstance(data.get("standings"),dict):
+        tables.append(data)
+    for child in tables:
         entries = (child.get("standings") or {}).get("entries") or []
         for entry in entries:
             team_obj = entry.get("team") or {}
@@ -373,8 +378,10 @@ def fetch_espn_league_stats(
             if played <= 0:
                 continue
 
-            gf_tot = stats.get("pointsFor")
-            ga_tot = stats.get("pointsAgainst")
+            gf_tot = stats.get("pointsFor") if stats.get("pointsFor") is not None else stats.get("goalsFor")
+            ga_tot = stats.get("pointsAgainst") if stats.get("pointsAgainst") is not None else stats.get("goalsAgainst")
+            if gf_tot is None or ga_tot is None or min(gf_tot,ga_tot)<0:
+                continue
             pts = stats.get("points") or 0.0
             gf = round(gf_tot / played, 4) if gf_tot is not None else None
             ga = round(ga_tot / played, 4) if ga_tot is not None else None
@@ -547,6 +554,29 @@ def get_league_tactical_stats(
     return store.get_league_team_stats(info.code, max_age_seconds=0.0)
 
 
+def cup_reference(home,away,rows):
+    """Require exactly one same-season pair from a single reference league feed."""
+    keys = (strict_team_key(home),strict_team_key(away))
+    if not all(keys) or keys[0]==keys[1]:
+        return []
+    groups = {}
+    for row in rows:
+        if (row.get("league_code")!="LIGUE_1" or not row.get("source")
+                or ("updated_at" in row and not 0 <= datetime.now(timezone.utc).timestamp() - float(row.get("updated_at") or 0) <= 43200)
+                or str(row.get("season"))!=str(infer_european_season())
+                or (row.get("matches_played") or 0)<5
+                or any(row.get(k) is None for k in ("npxg_for","npxg_against"))):
+            continue
+        key = normalize_en_key(row.get("team_name") or "")
+        if key in keys:
+            groups.setdefault(row["source"],{}).setdefault(key,[]).append(row)
+    for source in ("understat","espn","fotmob"):
+        pair = groups.get(source,{})
+        if all(len(pair.get(k,[]))==1 for k in keys):
+            return [dict(pair[k][0],source=source+" · 法甲参考") for k in keys]
+    return []
+
+
 def get_match_tactical_profile(
     league_name: str,
     home_name: str,
@@ -563,13 +593,16 @@ def get_match_tactical_profile(
         return {"available": False, "reason": f"Unsupported league: {league_name}"}
 
     rows = get_league_tactical_stats(league_name, cache=cache, force_refresh=force_refresh)
+    if info.code=="COUPE_DE_FRANCE":
+        reference = get_league_tactical_stats("法甲",cache=cache,force_refresh=force_refresh)
+        rows = cup_reference(home_name,away_name,reference) or rows
     if not rows:
         return {"available": False, "league_code": info.code, "reason": "No tactical stats available"}
 
     by_name = {r["team_name"]: r for r in rows}
     h_match = match_team_in_candidates(home_name, by_name.keys())
     a_match = match_team_in_candidates(away_name, by_name.keys())
-    if not h_match or not a_match:
+    if not h_match or not a_match or h_match==a_match:
         return {
             "available": False,
             "league_code": info.code,
