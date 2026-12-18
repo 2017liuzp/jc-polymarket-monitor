@@ -1417,7 +1417,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v5.5", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v5.6", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -2415,6 +2415,20 @@ def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None) 
     )
 
 
+def _parse_review(raw):
+    # Allow literal line breaks inside text, but never complete partial JSON.
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("duplicate review key")
+        return dict(pairs)
+    try:
+        value = json.loads(text, strict=False, object_pairs_hook=unique)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
 def _parse_ai_json_dict(raw_txt: str) -> dict | None:
     """兼容 AI 返回纯对象、嵌套对象或 JSON 数组（如 [{key, analysis}] / [{match_key: text}]），统一归一化为 dict"""
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw_txt or "").strip())
@@ -2580,7 +2594,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         client.check_direct_balance()
     models = client.order
     if not models or not items:
-        return {}, "V5.5 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V5.6 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2593,7 +2607,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V5.5 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V5.6 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -2666,7 +2680,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             if prompt_txt.startswith(base_rules):
                 return any(k != "_strategies" for k in _normalize_ai_match_keys(data))
             return any(isinstance(data.get(k), dict) for k in ("_strategies", "稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0", "风险避坑"))
-        return client.ask(prompt_txt, models, deadline, sys_inst, _parse_ai_json_dict, valid)
+        return client.ask(prompt_txt, models, deadline, sys_inst, _parse_review if sys_inst else _parse_ai_json_dict, valid)
 
     def _run_red_team_critic(
         draft_map: dict,
@@ -2757,7 +2771,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             # Bound output per batch. Only review combinations with all revised games available.
             size = 2 if client.tokens < 4000 else 3
             budget = client.remaining - int(bool(draft_map.get("_strategies")))
-            if len(audit_items) > 5 and budget >= (len(audit_items)+1)//2 + 1:
+            if (len(audit_items)>5 or not draft_map.get("_strategies")) and budget >= (len(audit_items)+1)//2 + 1:
                 size = 2
             elif client.tokens >= 4000 and len(audit_items) > 3 * budget:
                 size = 4
@@ -2774,6 +2788,10 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                     row["key"],row["draft_verdict"])) for row in audit_items]
                 scope = ("只审策略，revised_verdicts必须为空对象。" if not group else
                          "" if allow_strategy else "只审本批比赛，revised_strategies必须为空对象。")
+                keys = json.dumps(sorted(allowed_keys), ensure_ascii=False)
+                scope += ("本批只允许这些比赛键 " + keys +
+                          "。只输出改动项，禁止复述审计过程。无改动直接返回"
+                          '{"revised_verdicts":{},"revised_strategies":{}}。')
                 prompt = critic_rules + scope + json.dumps({"matches":payload,
                     "draft_strategies":draft_map.get("_strategies") if allow_strategy else None},
                     ensure_ascii=False,separators=(",",":"))
@@ -3003,6 +3021,40 @@ def check_trade_claims(results,items,now):
                 strategies[key]=checked_trade_text(value,games,now)
             elif isinstance(value,dict) and "reason" in value:
                 value["reason"]=checked_trade_text(value["reason"],games,now)
+
+
+def pm_missing(item):
+    sides = (item.get("pm") or {}).get("by_side") or {}
+    missing = []
+    for key, label in zip(market.SIDES, ("主胜", "平", "客胜")):
+        price = market.number((sides.get(key) or {}).get("prob"))
+        if price is None or not 0 <= price <= 100:
+            missing.append(label)
+    return missing
+
+
+def coverage_details(items):
+    pin, pm = [], []
+    for item in items:
+        jc = item["jc"]
+        num = str(jc.get("match_num", ""))
+        stamp = ""
+        if jc.get("pin_updated"):
+            try:
+                dt = datetime.fromisoformat(jc["pin_updated"].replace("Z", "+00:00"))
+                stamp = dt.astimezone(BJ_TZ).strftime("，报价%m/%d %H:%M")
+            except (ValueError, AttributeError):
+                pass
+        if "pin_cache_minutes" in jc:
+            pin.append(f"{num}缓存（{jc['pin_cache_minutes']}分钟前采集{stamp}）")
+        elif "pin_retry_minutes" in jc:
+            pin.append(f"{num}最早{jc['pin_retry_minutes']}分钟后重试")
+        elif jc.get("backup_pin"):
+            pin.append(num+"本轮补采"+stamp)
+        missing = pm_missing(item)
+        if missing:
+            pm.append(num+("缺"+"/".join(missing) if item.get("pm") else "未匹配"))
+    return tuple(html_lib.escape(" · "+"、".join(rows)) if rows else "" for rows in (pin, pm))
 
 
 def source_badges(items,odds,engine,pm_full):
@@ -3399,11 +3451,8 @@ def main():
 
     cards = []
     matched_cnt = sum(1 for x in items if x["pm"])
-    def has_pm_prices(item):
-        quotes = (item.get("pm") or {}).get("by_side") or {}
-        prices = [market.number((quotes.get(k) or {}).get("prob")) for k in market.SIDES]
-        return all(p is not None and 0 <= p <= 100 for p in prices)
-    pm_full = sum(map(has_pm_prices, items))
+    pm_full = sum(not pm_missing(it) for it in items)
+    pin_detail, pm_detail = coverage_details(items)
     had_count = sum(bool(x["jc"].get("had")) for x in items)
     hhad_count = sum(bool(x["jc"].get("hhad")) for x in items)
     anomaly_cnt = sum(1 for x in items if x["anomalies"] and x.get("alert_level") != "普通波动")
@@ -3761,11 +3810,11 @@ def main():
         <div style="background:#0f1624;padding:12px;margin-bottom:14px;border-radius:8px;font-size:13px;color:#e2e8f0;line-height:1.7;overflow-wrap:anywhere;word-break:break-word;">
           <div style="margin-bottom:6px;"><strong style="color:#7dd3fc;font-size:14px;">数据来源与引擎</strong>　<span style="color:#aabad0;font-size:12px;">已归档 records.csv</span></div>
           {source_badges(items,odds_note,ai_mode,pm_full)}
-          <div><strong style="color:#aabad0;">欧亚状态：</strong>{odds_note}</div>
+          <div><strong style="color:#aabad0;">欧亚状态：</strong>{odds_note}{pin_detail}</div>
           <div><strong style="color:#aabad0;">捷报：</strong>{ns_note}（命中 {ns_matched_cnt} 场）</div>
           <div><strong style="color:#aabad0;">选号盈亏：</strong>{jc_rate_note}（命中 {jc_off_cnt} 场）· 胜平负赔率 {had_count} 场，竞彩让球 {hhad_count} 场</div>
           <div><strong style="color:#aabad0;">必发：</strong>{bf_status}</div>
-          <div><strong style="color:#aabad0;">Polymarket：</strong>匹配 {matched_cnt} 场，胜平负三项齐全 {pm_full} 场</div>
+          <div><strong style="color:#aabad0;">Polymarket：</strong>匹配 {matched_cnt} 场，胜平负三项齐全 {pm_full} 场{pm_detail}</div>
           <div><strong style="color:#aabad0;">引擎：</strong>{ai_mode}</div>
         </div>
         {_mail_panel(err_banner)}
