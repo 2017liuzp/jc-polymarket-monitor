@@ -106,6 +106,11 @@ def quote_age(value, now):
     return None
 
 
+def current_quote(value, now):
+    age = quote_age(value, now)
+    return age is not None and 0 <= age < 3600
+
+
 def pin_expiry(state, early):
     """Recompute the window from the last successful fetch, never from a cache read."""
     until = state.get("until", 0)
@@ -233,13 +238,15 @@ def supplement(matches, primary, names, normalize, history=None):
         ident = f"{ts}|{sorted(home)[0]}|{sorted(away)[0]}"
         state = history.setdefault(ident, {})
         early = ts-now > 27000
-        if triple(state.get("median")) and now < state.get("median_until",0) and not triple(source.get("euro")):
+        if (triple(state.get("median")) and now < state.get("median_until",0)
+                and current_quote(state.get("median_updated"),now) and not triple(source.get("euro"))):
             jc["backup_euro"] = state["median"]
             jc["backup_euro_updated"] = state.get("median_updated")
             reused += 1
         need_euro = not (triple(source.get("euro")) or triple(jc.get("backup_euro")))
         need_pin = not primary_pin
-        if need_pin and triple(state.get("prices")) and now < pin_expiry(state, early):
+        if (need_pin and triple(state.get("prices")) and now < pin_expiry(state, early)
+                and current_quote(state.get("updated"),now)):
             fetched = state.get("pin_fetched", state.get("early_attempt", now))
             jc["pin_cache_minutes"] = max(0, int((now-fetched)/60))
             jc["backup_pin"], jc["pin_updated"] = state["prices"], state["updated"]
@@ -256,6 +263,12 @@ def supplement(matches, primary, names, normalize, history=None):
             continue
         # A missing line is not a reason to repeat the same call on every trigger.
         delay = 600 if ts-now<=7200 else 1200
+        # Repeated supplier snapshots may still be stale after a successful request.
+        if (not early and not history.get("_access") and not current_quote(state.get("updated"),now)
+                and 0 <= now-state.get("pin_fetched",-86400) < delay):
+            jc["pin_retry_minutes"] = math.ceil((state["pin_fetched"]+delay-now)/60)
+            cooling += 1
+            continue
         if not early and not history.get("_access") and 0 <= now-state.get("miss_at",-86400)<delay:
             jc["pin_retry_minutes"] = max(1, math.ceil((state["miss_at"] + delay - now)/60))
             cooling += 1
@@ -276,7 +289,7 @@ def supplement(matches, primary, names, normalize, history=None):
     def priority(item):
         ts, _, _, _, state, _, need_pin = item
         left = ts-now
-        tier = 0 if left<=7200 else 1 if left<=27000 else 2
+        tier = 0 if left<=7200 else 1 if left<=23400 else 2 if left<=27000 else 3
         age = quote_age(state.get("updated"), now)
         stale = age is not None and age >= 3600 and left <= 27000 and not state.get("miss_at")
         return tier, not need_pin, not stale, state.get("attempt",0), ts
