@@ -64,11 +64,27 @@ class MarketRecovery(unittest.TestCase):
                 <div class="breadcrumb-actions-flex-container">
                 <button class="customBtn active">标盘</button><button class="customBtn">大小</button>
                 <button class="customBtn" onclick="this.previousElementSibling.previousElementSibling.classList.remove('active');this.classList.add('active')">亚盘</button></div>
-                <div class="filter-actions-dock"><span class="filter-btn" onclick="let a=document.createElement('a');a.download='trade.csv';a.href=URL.createObjectURL(new Blob(['sample']));a.click()"><span>导出数据</span></span></div>
+                <div class="filter-actions-dock">
+                    <span class="filter-btn"><span>导出数据</span></span>
+                </div>
+                <script>
+                document.querySelector('.filter-btn').addEventListener('click', () => {
+                    const link = document.createElement('a');
+                    link.download = 'trade.csv';
+                    const data = new Blob(['sample'], {type: 'text/csv'});
+                    link.href = window.URL.createObjectURL(data);
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                });
+                </script>
             """))
             page.goto("https://www.tycpzs.com/")
             self.assertEqual(c.trade_control(page,c.ALIASES["亚盘"])[1],"false")
             c.confirm_trade(page,"亚盘")
             self.assertEqual(c.trade_control(page,c.ALIASES["亚盘"])[1],"true")
-            self.assertEqual(c.download_market(page,"亚盘").suggested_filename,"trade.csv")
+            download = c.download_market(page,"亚盘")
+            self.assertEqual(download.suggested_filename,"trade.csv")
+            download.save_as(self.out/"trade.csv")
+            self.assertEqual((self.out/"trade.csv").read_bytes(),b"sample")
             browser.close()
