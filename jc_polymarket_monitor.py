@@ -2,6 +2,7 @@ import calendar
 import csv
 import audit_records as audit
 import market_v4 as market
+import anchor_tracks
 import quality_v60 as quality
 import verdict_v61 as verdicts
 import market_audit_v62 as market_audit
@@ -1468,7 +1469,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v6.4", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v6.5", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -2572,10 +2573,10 @@ def _fmt_vol_cn(v: float | int | None) -> str:
     return f"${v:,.0f}"
 
 
-def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None) -> str:
+def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None, parallel="") -> str:
     """渲染观点演变轨迹 + 关键数据前后对比（让早盘->临场观点变化与依据一目了然）"""
     if not ai_history or len(ai_history) < 2:
-        return ""
+        return html_lib.escape(parallel).replace("\n", "<br/>")
     pts = []
     for h in ai_history[-4:]:
         tag = f"{h.get('t', '')}[{h.get('phase', '')}]"
@@ -2607,6 +2608,12 @@ def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None) 
             if max(map(abs, changes)) >= 1.5:
                 anchor_line = "<br/>"+html_lib.escape(anchor_label(last))+" 去水概率较上轮 " + " / ".join(
                     f"{side}{v:+.1f}个百分点" for side,v in zip("主平客",changes))
+    if parallel:
+        if p0 and p1 and not same_anchor(prev_h, last):
+            anchor_line = "<br/>主锚切换 · " + html_lib.escape(anchor_label(prev_h)+" → "+anchor_label(last))
+        elif anchor_label(last) + " 较" in parallel:
+            anchor_line = ""
+        anchor_line += "<br/>" + html_lib.escape(parallel).replace("\n", "<br/>")
     h0, h1 = first.get("had"), last.get("had")
     if isinstance(h0, list) and isinstance(h1, list) and len(h0) >= 3 and len(h1) >= 3:
         if any(abs((h1[i] or 0) - (h0[i] or 0)) >= 0.03 for i in range(3)):
@@ -2832,7 +2839,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         client.check_direct_balance()
     models = client.order
     if not models or not items:
-        return {}, "V6.4 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V6.5 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2850,7 +2857,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V6.4 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V6.5 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -3880,7 +3887,9 @@ def main():
                                  if node.get("soft_feed")==traj_node["soft_feed"]
                                  and node.get("pin_feed")==traj_node["pin_feed"]]
 
-        new_matches_snap[key] = {"alert_v60":alert_state,"samples_v4": samples, "init": init_d, "prev": cur_state, "init_time": init_time, "history": hist_pts, "ai_history": ai_history, "odds_trajectory": odds_traj}
+        tracks, items[-1]["anchor_changes"] = anchor_tracks.track(
+            jc, pm_data, prev_entry.get("anchor_tracks_v65"), time.time())
+        new_matches_snap[key] = {"anchor_tracks_v65": tracks, "alert_v60":alert_state,"samples_v4": samples, "init": init_d, "prev": cur_state, "init_time": init_time, "history": hist_pts, "ai_history": ai_history, "odds_trajectory": odds_traj}
 
     if missing_teams:
         print(f"[队名缺失] 未收录到 TEAM_NAME_MAP: {sorted(missing_teams)}")
@@ -4193,7 +4202,7 @@ def main():
             )
             ai_paras.append(f"<div style='margin-bottom:6px;'>{styled}</div>")
         ai_html = "".join(ai_paras)
-        evo_html = _build_ai_evolution_html(it.get("ai_history") or [], jc, pm)
+        evo_html = _build_ai_evolution_html(it.get("ai_history") or [], jc, pm, it.get("anchor_changes", ""))
 
         level = it.get("alert_level") or ("异动预警" if it["anomalies"] else "")
         if it["transition"]:
