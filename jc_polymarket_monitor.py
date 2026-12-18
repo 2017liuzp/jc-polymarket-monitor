@@ -24,7 +24,7 @@ from bfindex_csv_parser import (
     load_latest_bfindex_data,
     load_latest_bfindex_big_trades,
     match_big_trades_for_match,
-    annotate_big_trades_delta, recent_trade_window,
+    annotate_big_trades_delta, recent_trade_window, window_html,
     build_bfindex_html,
     build_bfindex_ai_brief,
 )
@@ -1416,7 +1416,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v5.0", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v5.2", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -2491,7 +2491,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
     client = Channels()
     models = client.order
     if not models or not items:
-        return {}, "V5.0 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V5.2 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2504,7 +2504,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V5.0 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V5.2 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -2927,9 +2927,10 @@ def main():
     bfindex_map, bfindex_note = load_latest_bfindex_data(biz_date) if jc_matches else ({}, "")
     bf_big_trades, bf_big_note = load_latest_bfindex_big_trades() if jc_matches else ([], "")
     trade_state = {}
+    trade_now = time.time()
     if jc_matches:
         bf_big_trades, trade_state, bf_big_note = recent_trade_window(
-            bf_big_trades,prev_snap.get("_bf_window"),time.time())
+            bf_big_trades,prev_snap.get("_bf_window"),trade_now)
     if bf_big_note:
         bfindex_note = f"{bfindex_note} + {bf_big_note}" if bfindex_note else bf_big_note
     if bfindex_note:
@@ -3450,6 +3451,7 @@ def main():
 
         details = "".join([
             it["jc_dist_html"] or "", it["cross_html"] or "", it["charts_html"] or "", it["bf500_html"] or "",
+            window_html(jc.get("bf_big_trades") or [],trade_now),
             it.get("quant_html") or "", pm_html,
         ])
         cards.append(f"""

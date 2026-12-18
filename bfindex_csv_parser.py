@@ -538,21 +538,27 @@ def recent_trade_window(rows, previous, now):
         unique = {big_trade_uid(t):t for t in rows if t.get("market")==market
                   and t.get("kickoff_ts",0) and t["kickoff_ts"] > now
                   and 0 < (t.get("record_ts") or 0) <= now}
-        if not unique:
-            parts.append(market+"无有效记录")
-            continue
-        latest = max(t["record_ts"] for t in unique.values())
-        age = int((now-latest)//60)
         prior = (previous or {}).get(market) or {}
-        ids = sorted(unique)
-        same = ids == prior.get("ids")
-        state[market] = dict(ids=ids,latest=latest)
-        live = [t for t in unique.values() if now-t["record_ts"] <= 3600]
+        combined = {big_trade_uid(t):t for t in prior.get("recent",[])
+                    if t.get("market")==market and (t.get("kickoff_ts") or 0)>now
+                    and 0 <= now-t["record_ts"] <= 3600}
+        current = {uid:t for uid,t in unique.items() if now-t["record_ts"]<=3600}
+        combined.update(current)
+        live = sorted(combined.values(),key=lambda t:t["record_ts"],reverse=True)
         recent.extend(live)
-        status = "·样本未变" if same else "·时间回退" if latest < prior.get("latest",0) else ""
+        ids = sorted(unique)
+        latest = max((t["record_ts"] for t in unique.values()),default=0)
+        state[market] = dict(ids=ids,latest=latest,recent=live)
+        if not unique:
+            parts.append(market+"本轮无有效记录"+(f"·近1小时仅往批{len(live)}笔" if live else ""))
+            continue
+        age = int((now-latest)//60)
+        status = "·样本未变" if ids==prior.get("ids") else "·时间回退" if latest < prior.get("latest",0) else ""
         if not live:
             status += "·仅历史"
-        parts.append(f"{market}{len(ids)}笔·最新距今{age}分·近1小时{len(live)}笔{status}")
+        elif len(live)>len(current):
+            status += f"·含往批{len(live)-len(current)}笔"
+        parts.append(f"{market}本轮{len(ids)}笔·本轮最新距今{age}分·近1小时去重{len(live)}笔{status}")
     recent.sort(key=lambda t:t["record_ts"],reverse=True)
     return recent,state,"BF大单限量样本（"+"/".join(parts)+"）"
 
@@ -770,6 +776,43 @@ def annotate_big_trades_delta(
         "delta_summary": delta_summary,
     }
     return annotated, snap_payload
+
+
+def trade_windows(trades, now):
+    """Nested windows for observed trades only. Never offset different lines."""
+    groups = {}
+    seen = set()
+    for t in trades:
+        uid = big_trade_uid(t)
+        age = now-(t.get("record_ts") or 0)
+        if uid in seen or not 0 <= age <= 3600 or (t.get("kickoff_ts") or 0)<=now:
+            continue
+        seen.add(uid)
+        key = (t["market"], t["option"])
+        buckets = groups.setdefault(key,[[0,0,0] for _ in range(3)])
+        index = {"买":0,"卖":1}.get(t.get("side"),2)
+        for minutes,bucket in zip((15,30,60),buckets):
+            if age <= minutes*60:
+                bucket[index] += t["amount"]
+    return sorted(groups.items(),key=lambda pair:sum(pair[1][-1]),reverse=True)
+
+
+def window_html(trades, now):
+    from html import escape
+    groups = trade_windows(trades,now)
+    if not groups:
+        return ""
+    lines = []
+    for (market,option),buckets in groups[:3]:
+        amounts = []
+        for buy,sell,other in buckets:
+            parts = [f"{label}${amount:,}" for label,amount in
+                     zip(("买","卖","其他"),(buy,sell,other)) if amount]
+            amounts.append(" ".join(parts) or "—")
+        lines.append(f"{escape(market)} {escape(option)} · "+" / ".join(amounts))
+    return ("<div style='font-size:11.5px;color:#334155;background:#f1f5f9;padding:6px 10px;line-height:1.6;'>"
+            "限量样本 · 近15 / 30 / 60分钟累计（按金额取前3项，— 表示未观察到）<br>"
+            +"<br>".join(lines)+"</div>")
 
 
 def _render_bfi_big_trades_html(trades: list[dict], delta_info: dict | None = None) -> str:
