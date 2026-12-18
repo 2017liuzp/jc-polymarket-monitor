@@ -3,6 +3,7 @@ import csv
 import audit_records as audit
 import market_v4 as market
 import quality_v60 as quality
+import verdict_v61 as verdicts
 import backup_odds
 from modeling.devig import parse_asian_line_str
 import html as html_lib
@@ -1434,7 +1435,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v6.0", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v6.1", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -2479,9 +2480,11 @@ def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None) 
     prev_h = ai_history[-2]
     d0, d1 = first.get("dir") or "", last.get("dir") or ""
     dp = prev_h.get("dir") or ""
-    if d1 and ((d0 and d1 != d0) or (dp and d1 != dp)):
+    if last.get("change"):
+        status_badge = " · "+html_lib.escape(last["change"])
+    elif d1 and dp and d1 != dp:
         status_badge = "<span style='background:#fef2f2;color:#dc2626;border:1px solid #fca5a5;padding:0 5px;border-radius:4px;font-weight:700;font-size:11px;margin-left:6px;'>🔄 方向已变</span>"
-    elif first.get("stars") and last.get("stars") and first.get("stars") != last.get("stars"):
+    elif prev_h.get("stars") and last.get("stars") and prev_h.get("stars") != last.get("stars"):
         status_badge = "<span style='background:#fef9c3;color:#a16207;border:1px solid #fde047;padding:0 5px;border-radius:4px;font-weight:700;font-size:11px;margin-left:6px;'>⚖️ 信心微调</span>"
     else:
         status_badge = "<span style='background:#dcfce7;color:#15803d;border:1px solid #86efac;padding:0 5px;border-radius:4px;font-weight:700;font-size:11px;margin-left:6px;'>✅ 观点延续</span>"
@@ -2529,6 +2532,10 @@ def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None) 
 def _parse_review(raw):
     # Allow literal line breaks inside text, but never complete partial JSON.
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip().lstrip(chr(65279)).strip(), flags=re.I)
+    # Repair trailing separators only outside strings and after a complete token.
+    text = re.sub(r'"(?:[^"\\]|\\.)*"|,(?=\s*[}\]])',
+                  lambda m: "" if m[0]=="," and m.string[:m.start()].rstrip()[-1:] not in "[{,:" else m[0],
+                  text)
     def unique(pairs):
         if len(dict(pairs)) != len(pairs):
             raise ValueError("duplicate review key")
@@ -2719,7 +2726,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         client.check_direct_balance()
     models = client.order
     if not models or not items:
-        return {}, "V6.0 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V6.1 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2737,10 +2744,16 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V6.0 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V6.1 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
+    authors = {}
+    reversal_keys = set()
+    for it,brief in zip(items,brief_list):
+        brief["prior_decision"] = verdicts.previous(it)
+        brief["evidence_grade"] = ((it.get("quant") or {}).get("evidence") or {}).get("grade")
+        brief["independent_hhad"] = verdicts.handicap(it.get("quant") or {},it["jc"].get("goal_line"))
 
     base_rules = (
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实 JSON 数据做深度研判：\n"
@@ -2767,8 +2780,8 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         "- 每场含 phase（早盘/临场）和 ai_history（此前观点及当时数据）。\n"
         "- 若处于早盘（phase=早盘），本场仅做初盘观察与倾向参考，不要给出绝对化断言。\n"
         "- 若 ai_history 或 prev_ai_verdict 存在：\n"
-        "  1) 若从【早盘】进入【临场】，解除早盘锁定，必须以最新临场真金白银数据独立重判；\n"
-        "  2) 若同为临场期，仅当至少两项机构核心指标异动（亚指升降盘或水位>=0.05、平博真概率变动>=3%、BFindex亚盘/挂牌反转、PM OBI反转>=0.20）时才推翻原结论；\n"
+        "  1) 早盘进入临场也需解释反转。证据非A/B最多两星。模型EV非正或无法估算只观察，不建议出手；\n"
+        "  2) 反转须同源欧赔去水支持度增加至少2个百分点且同模型支持度增加至少3个百分点，成交量本身不证明方向；\n"
         "  3) 无论是否变观点，必须在【评级与倾向】最前面标出【观点延续】/【观点微调】/【临场反转】，一旦方向或星级变化，必须用具体前后数值说明变观点的依据！\n"
         "【平博价格发现因子规则】\n"
         "- 按 pinnacle_price_discovery.source 标明实际来源。只有平博可称为平博，不能把欧赔汇总、捷报或必发标为平博。价格变化不能证明资金身份或动机。\n"
@@ -2781,7 +2794,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
     if eligible_nums:
         strat_rules = (
             f"此外，请在 JSON 中增加固定键 \"_strategies\"，**严格只能从以下已进入临场成熟窗（距开赛≤{STRATEGY_WINDOW_HOURS:g}h）的场次中挑选**：{json.dumps(eligible_nums, ensure_ascii=False)}。"
-            "严禁把早盘未成熟场次放进策略！只用竞彩真实开售且有模型概率的胜/平/负，赔率不达标或无把握的档位直接设为空对象 {}：\n"
+            "严禁把早盘未成熟场次放进策略！只用竞彩真实开售且有模型概率的胜/平/负，另仅在independent_hhad存在时允许让胜/让平/让负，赔率不达标或无把握的档位直接设为空对象 {}：\n"
             "\"_strategies\": {\n"
             "  \"稳胆\": {\"legs\": [{\"match_num\": \"周一004\", \"pick\": \"胜\"}], \"reason\": \"一句话核心理由（真热门正路）\"},\n"
             "  \"二串≥2.0\": {\"legs\": [{\"match_num\": \"...\", \"pick\": \"胜\"}, {\"match_num\": \"...\", \"pick\": \"胜\"}], \"reason\": \"两场真实竞彩赔率相乘必须>=2.0\"},\n"
@@ -2842,6 +2855,11 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
 
         audit_items = []
         for k in target_keys:
+            old = (brief_by_key[k].get("prior_decision") or {}).get("side")
+            new = audit.unpack(draft_map[k])[1].get("primary_1x2")
+            if old in audit.SIDES and new in audit.SIDES and verdicts.OUTCOMES[old].isdisjoint(verdicts.OUTCOMES[new]):
+                reversal_keys.add(k)
+        for k in target_keys:
             b = brief_by_key.get(k) or {}
             audit_items.append({
                 "key": k,
@@ -2856,6 +2874,9 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 "signal_tags": b.get("signal_tags"),
                 "web_injury_note": b.get("web_injury_note"),
                 "quant_prematch_model": b.get("quant_prematch_model"),
+                "prior_decision": b.get("prior_decision"),
+                "evidence_grade": b.get("evidence_grade"),
+                "independent_hhad": b.get("independent_hhad"),
                 "draft_verdict": draft_map.get(k),
             })
 
@@ -2879,6 +2900,12 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             + "不复述输入。字符串内换行必须转义。每场text最多120字，每个策略说明最多60字。未改判不输出该场。"
         )
         def review_check(data):
+            confirmed = data.pop("confirmed_directions",{})
+            if not isinstance(confirmed,dict) or any(
+                    key not in allowed_keys or key not in reversal_keys or
+                    side != audit.unpack(draft_map[key])[1].get("primary_1x2")
+                    for key,side in confirmed.items()):
+                return False
             if not allowed_keys and set(data) == {"revised_strategies"}:
                 data["revised_verdicts"] = {}
             verdicts = data.get("revised_verdicts")
@@ -2898,6 +2925,8 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                     k not in allowed_keys or "【评级与倾向】" not in audit.unpack(v)[0]
                     for k, v in normalized.items()):
                 return False
+            if confirmed:
+                data["confirmed_directions"] = confirmed
             data["revised_verdicts"] = normalized
             return True
 
@@ -2915,6 +2944,8 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 groups.append([])
             res_c = {"revised_verdicts": {}, "revised_strategies": {}}
             reviewers = []
+            reviewed_by = {}
+            confirmations = set()
             for group in groups:
                 allowed_keys = {row["key"] for row in group}
                 allow_strategy = bool(draft_map.get("_strategies")) and (not group or not separate)
@@ -2927,15 +2958,25 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                           "。只输出改动项，禁止复述审计过程。无改动直接返回"
                           '{"revised_verdicts":{},"revised_strategies":{}}。')
                 scope += "只用输入中的原始key，不用队名缩写或序号。输出单行JSON，禁止嵌套分析说明。"
+                flips = sorted(allowed_keys & reversal_keys)
+                if flips:
+                    scope += ("以下反转场次必须逐一核对。确认支持初判反转时，额外返回顶层字段"
+                              ' "confirmed_directions":{"比赛原始key":"初判方向代码"}。'
+                              "未确认保持为空对象。反转键 "+json.dumps(flips,ensure_ascii=False))
                 prompt = critic_rules + scope + json.dumps({"matches":payload,
                     "draft_strategies":draft_map.get("_strategies") if allow_strategy else None},
                     ensure_ascii=False,separators=(",",":"))
-                part, reviewer, err_c = _run_llm(prompt, client.review_order(cand_models),
+                order = client.review_order(cand_models)
+                origins = {authors.get(k) for k in allowed_keys}
+                order.sort(key=lambda name:name in origins)
+                part, reviewer, err_c = _run_llm(prompt, order,
                     critic_deadline, sys_inst=critic_sys, review_check=review_check)
                 if not isinstance(part,dict) or not review_check(part):
                     print(f"[红队审校跳过] {err_c}")
                     return draft_map, " · 复核失败，保留初判"
                 reviewers.append(reviewer.split("/")[0])
+                confirmations.update(part.get("confirmed_directions",{}))
+                reviewed_by.update(dict.fromkeys(allowed_keys,reviewers[-1]))
                 res_c["revised_verdicts"].update(part["revised_verdicts"])
                 res_c["revised_strategies"].update(part["revised_strategies"])
             reviewer = "+".join(dict.fromkeys(reviewers))
@@ -2953,8 +2994,15 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             if isinstance(rev_s, dict) and rev_s:
                 if any(k in rev_s for k in ("稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0", "风险避坑")):
                     out_map["_strategies"] = rev_s
+            for it in items:
+                key = it["jc"]["key"]
+                before = audit.unpack(draft_map.get(key))[1].get("primary_1x2")
+                after = audit.unpack(out_map.get(key))[1].get("primary_1x2")
+                it["cross_review"] = bool(before and before==after and authors.get(key)
+                                          and reviewed_by.get(key) and authors[key]!=reviewed_by[key]
+                                          and (key not in reversal_keys or key in confirmations))
             details = "，".join(f"{k}{n}场" for k,n in changes.items())
-            tag = " + 红队风控复核通过" + ("，" + details if details else "")
+            tag = f" + 红队风控复核通过（跨通道复核方向一致{sum(bool(i.get('cross_review')) for i in items)}/{len(target_keys)}场）" + ("，" + details if details else "")
             if rev_s and rev_s != draft_map.get("_strategies"):
                 tag += "，策略调整"
             print(f"[红队审校完成] 审校 {len(target_keys)} 场{tag}")
@@ -3007,6 +3055,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                     mode = mode_m or mode
             critic_deadline = max(deadline, time.monotonic() + 120.0)
             hit_m = mode.split("/")[0]
+            authors.update(dict.fromkeys(parsed,hit_m))
             c_models = ([hit_m] + [x for x in models if x != hit_m]) if hit_m in models else list(models)
             parsed, critic_tag = _run_red_team_critic(parsed, c_models, critic_deadline)
             return summary(parsed, critic_tag)
@@ -3025,6 +3074,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             used_mode = used_mode or mode
             # 复用已成功的模型置顶，避免下一批重复撞限流模型
             hit_m = mode.split("/")[0]
+            authors.update(dict.fromkeys([b["key"] for b in chunk if b["key"] in merged],hit_m))
             if hit_m in cur_models:
                 cur_models = [hit_m] + [x for x in cur_models if x != hit_m]
         else:
@@ -3044,13 +3094,14 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 "match_num": mn,
                 "match": f"{jc_i['home']} vs {jc_i['away']}",
                 "jc_had": jc_i.get("had"),
+                "independent_hhad": verdicts.handicap(it.get("quant") or {},jc_i.get("goal_line")),
                 "jc_hhad": {"goal_line": jc_i.get("goal_line"), "odds": jc_i.get("hhad")} if jc_i.get("hhad") else None,
                 "signal_tags": it.get("signal_tags") or [],
                 "verdict": merged.get(jc_i["key"], ""),
             })
         strat_only_rules = TRADE_RULE + (
             f"请**严格只从以下已进入临场成熟窗的场次中挑选**：{json.dumps(eligible_nums, ensure_ascii=False)}。\n"
-            "只用竞彩真实开售的胜/平/负/让胜/让平/让负，真实赔率不达标或无把握的档位直接设为空对象 {}。\n"
+            "只用真实开售的胜/平/负，仅在independent_hhad存在时允许让胜/让平/让负，真实赔率不达标或无把握的档位直接设为空对象 {}。\n"
             "每一档必须给出清晰的一句话 reason 解释（说明真实赔率乘积及核心资金/盘口依据）。\n"
             "严格只返回如下纯 JSON 对象（**严禁重复输出单场分析**，不要包含 markdown 代码块）：\n"
             "{\n"
@@ -3666,7 +3717,7 @@ def main():
         key = it_q["jc"]["key"]
         it_q["engine_status"] = ai_mode
         if key in ai_map:
-            ai_map[key], it_q["decision"] = audit.unpack(ai_map[key])
+            ai_map[key], it_q["decision"] = verdicts.guard(it_q,*audit.unpack(ai_map[key]))
         w_note = it_q["jc"].get("web_injury_note") or it_q["jc"].get("web_injury_status")
         if w_note and it_q.get("quant"):
             it_q["quant_html"] = build_quant_html(it_q["quant"], web_injury_note=w_note)
@@ -3690,6 +3741,8 @@ def main():
                 pt_rec = {
                     "t": now_str,
                     "phase": jc_r.get("phase", "临场"),
+                    "accepted": it_ref.get("accepted"),
+                    "change": it_ref.get("change"),
                     "stars": stars,
                     "dir": direction,
                     "had": jc_r.get("had"),
@@ -3715,9 +3768,11 @@ def main():
     if eligible_items:
         raw_strat = ai_map.get("_strategies") if isinstance(ai_map.get("_strategies"), dict) else None
         if not raw_strat or not any(k in raw_strat for k in ("稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0")):
-            raw_strat = build_quant_fallback_strategies(eligible_items)
+            raw_strat = build_quant_fallback_strategies([i for i in eligible_items if not i.get("direction_blocked")])
             if raw_strat:
                 ai_map["_strategies"] = raw_strat
+        if any(i.get("direction_blocked") for i in eligible_items):
+            raw_strat = dict(raw_strat or {},风险避坑="、".join(i["jc"]["match_num"] for i in eligible_items if i.get("direction_blocked"))+"方向待核")
         validated_strategies, st_html = validate_and_build_strategies(eligible_items, raw_strat)
 
         # The dashboard must display the same validated legs as the email.
