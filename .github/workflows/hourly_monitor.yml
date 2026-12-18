@@ -84,6 +84,7 @@ jobs:
           AI_MAX_OUTPUT_TOKENS: ${{ vars.AI_MAX_OUTPUT_TOKENS }}
           AI_SEARCH_CALLS: ${{ vars.AI_SEARCH_CALLS }}
           ODDS_BACKUP_CALLS: ${{ vars.ODDS_BACKUP_CALLS }}
+          ISPORTS_API_KEY: ${{ secrets.ISPORTS_API_KEY }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
           PROXY_500_URL: ${{ secrets.PROXY_500_URL }}
