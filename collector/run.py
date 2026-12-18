@@ -512,7 +512,7 @@ def sort_record_column(page):
     return False
 
 
-def compare_latest(folder,market,latest):
+def compare_latest(folder,market,latest,visible=()):
     file = folder/(market+".csv")
     if not file.is_file() or not 0 < file.stat().st_size <= 12_000_000:
         return
@@ -526,6 +526,16 @@ def compare_latest(folder,market,latest):
     else:
         result = "CSV最新时间不早于网页可见记录"
     print(market,"网页可见最新",display,result)
+    if visible and last:
+        from collections import Counter
+        # Compare counts within the same time range, including same-minute trades.
+        csv_minutes = Counter(int(t["record_ts"]//60) for t in trades if t.get("record_ts"))
+        page_minutes = Counter(int(ts//60) for ts in visible if ts//60 >= min(csv_minutes))
+        missing = sum((page_minutes-csv_minutes).values())
+        if missing:
+            print(market,f"疑似漏单：重叠时段网页可见记录按分钟比CSV多{missing}笔，可能受会籍截断或刷新影响")
+        else:
+            print(market,"按分钟比对未发现缺口，仅核对可见时段笔数")
 
 
 def newest_first(page):
@@ -582,6 +592,7 @@ def export(page, folder):
                 click(page,ALIASES[market])
                 page.wait_for_timeout(800)
             latest = None
+            visible = []
             select_competition(page,attempt)
             if market!="足球":
                 confirm_trade(page,market)
@@ -613,7 +624,7 @@ def export(page, folder):
             if attempt:
                 raise ExportMismatch(market+" 导出文件名或筛选条件不符，已重选一次")
         if latest is not None:
-            compare_latest(folder,market,latest)
+            compare_latest(folder,market,latest,visible)
 
 
 def collect(mode,folder):

@@ -431,7 +431,7 @@ def build_bfindex_ai_brief(bfi: dict | None) -> dict | None:
                 return "[早盘]"
             return ""
         brief["必发大额交易"] = [
-            f"{'[新增]' if t.get('is_new') else ''}{_bt_phase_tag(t)}[{t['market']}]{t['option']} {t['side']} ${t['amount']:,}@{_fmt_price(t['price'])}({t['pct_str']} {t['record_time']})"
+            f"{'[新增]' if t.get('is_new') else ''}{_bt_phase_tag(t)}[{t['market']}]{t['option']} {t['side']} ${t['amount']:,}@{_fmt_price(t['price'])}({t['pct_str']} {_trade_clock(t)})"
             for t in bt[:6]
         ]
         bt_delta = bfi.get("big_trades_delta") or {}
@@ -441,6 +441,13 @@ def build_bfindex_ai_brief(bfi: dict | None) -> dict | None:
 
 
 # ================= BFindex 大额交易（标盘 / 大小 / 亚盘） =================
+
+def _trade_clock(t):
+    # Old display strings also participate in stored fingerprints. Leave those intact.
+    if t.get("record_ts"):
+        return datetime.fromtimestamp(t["record_ts"],BJ_TZ).strftime("%m/%d %H:%M")
+    return t.get("record_time","")
+
 
 def _parse_bt_datetime(raw: str) -> float | None:
     s = re.sub(r"\s+", " ", str(raw or "").replace(",", " ").strip())

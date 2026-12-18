@@ -134,8 +134,12 @@ def supplement(matches, primary, names, normalize, history=None):
         if r.status_code != 200 or obj.get("errors"):
             reason = diagnose(obj.get("errors"),r.status_code)
             failure += "，" + reason
+            if reason in ("访问被拒绝","请检查密钥及直连接口"):
+                history["_access"] = {"attempt":now}
             if calls < budget and reason in ("访问被拒绝","请检查密钥及直连接口"):
                 failure += "，" + account_status()
+                if "账户检查：访问被拒绝" in failure:
+                    failure += "，请核对直连 API_FOOTBALL_KEY 与出口IP限制"
             raise ValueError
         if not isinstance(obj["response"], list):
             raise ValueError
@@ -172,6 +176,10 @@ def supplement(matches, primary, names, normalize, history=None):
         pending.append((ts, home, away, jc, state, not triple(source.get("euro"))))
     if not pending and not missing and not reused and not cooling:
         return "API-Football无需补采（主源已覆盖）"
+    gate = history.get("_access") or {}
+    if pending and 0 <= now-gate.get("attempt",-1800) < 1800:
+        return f"API-Football上次访问被拒，暂停补采30分钟（复用{reused}场）"
+    history.pop("_access",None)
     try:
         for index, (ts, home, away, jc, state, need_euro) in enumerate(sorted(
                 pending, key=lambda item: (item[0]-now > 27000, item[4].get("attempt", 0), item[0]))):

@@ -107,6 +107,9 @@ class Channels:
             if response.status_code != 200:
                 if response.status_code in (401, 402, 403, 429):
                     self.disabled.add(name)
+                if name=="DEEPSEEK" and response.status_code==402:
+                    hint = "请检查中转账户额度和上游余额" if self.routes[name][3] else "直连账户余额不足"
+                    return None, f"DEEPSEEK HTTP 402（{hint}）"
                 return None, f"{name} HTTP {response.status_code}"
             return response.json(), ""
         except (requests.RequestException, ValueError, TypeError):

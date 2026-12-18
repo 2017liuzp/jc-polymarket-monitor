@@ -1416,7 +1416,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v5.2", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v5.3", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -1470,7 +1470,14 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             due_sports.add(early[0][1])
             early_only = True
     fetched_now = []
+    retry = prev_cache.get("quota_retry",0)
+    if not isinstance(retry,(int,float)) or not now_ts < retry <= now_ts+1800:
+        retry = 0
+    if retry:
+        problem = "上次额度已用尽，30分钟内暂停探测"
     for sk in sorted(due_sports):
+        if retry:
+            break
         if sk in league_cache and (now_ts - league_cache[sk].get("ts", 0)) < cache_ttl_sec:
             continue
         url = f"https://api.the-odds-api.com/v4/sports/{sk}/odds"
@@ -1501,6 +1508,8 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
                           "DEACTIVATED_KEY":"密钥已停用","OUT_OF_USAGE_CREDITS":"额度已用尽"}.get(code)
                 if reason:
                     problem += " " + reason
+                    if code=="OUT_OF_USAGE_CREDITS":
+                        retry = now_ts+1800
                     remaining = "0" if code=="OUT_OF_USAGE_CREDITS" else "未知"
                     break
                 if resp.status_code in (401,403):
@@ -1625,7 +1634,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
     note += f" · The Odds API 额度状态 {remaining}"
     if problem:
         note += "（" + problem + "）"
-    return all_events, {"leagues": league_cache, "remaining": remaining}, note
+    return all_events, {"leagues": league_cache, "remaining": remaining, "quota_retry": retry}, note
 
 
 def match_odds_api_event(jc: dict, odds_events: list) -> dict:
@@ -2491,7 +2500,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
     client = Channels()
     models = client.order
     if not models or not items:
-        return {}, "V5.2 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V5.3 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2504,7 +2513,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V5.2 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V5.3 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -2625,7 +2634,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             })
 
         critic_sys = (
-            "你是顶级体育对冲基金的【红队风控审校官 Critic Agent】。"
+            TRADE_RULE + "你是顶级体育对冲基金的【红队风控审校官 Critic Agent】。"
             "你的唯一职责是对主分析师的初版研判进行严苛对抗质询、挑刺排雷并修正硬伤。"
             "若某场初版结论无实质逻辑错误则不要改动；只要发现硬伤必须直接输出修正后的完整3行研判。"
         )
@@ -2743,7 +2752,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
 
     deadline = client.deadline
 
-    base_rules += "BFindex大单只纳入近60分钟的会籍限量样本，缺失不等于没有交易，按记录时间区分历史和新见数据；不能当作全市场实时资金流。" + audit.SCHEMA
+    base_rules += TRADE_RULE + "BFindex大单只纳入近60分钟的会籍限量样本，缺失不等于没有交易，按记录时间区分历史和新见数据；不能当作全市场实时资金流。" + audit.SCHEMA
     batch_prompt_tail = "返回纯JSON对象，按比赛key逐场输出。"+audit.SCHEMA
 
     # 场次 <= 7 时单次深度推理完成；场次 > 7 时自动按 6 场拆批精析，避免单次上下文过载导致 Pro 超时降级
@@ -2806,7 +2815,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 "signal_tags": it.get("signal_tags") or [],
                 "verdict": merged.get(jc_i["key"], ""),
             })
-        strat_only_rules = (
+        strat_only_rules = TRADE_RULE + (
             f"请**严格只从以下已进入临场成熟窗的场次中挑选**：{json.dumps(eligible_nums, ensure_ascii=False)}。\n"
             "只用竞彩真实开售的胜/平/负/让胜/让平/让负，真实赔率不达标或无把握的档位直接设为空对象 {}。\n"
             "每一档必须给出清晰的一句话 reason 解释（说明真实赔率乘积及核心资金/盘口依据）。\n"
@@ -2848,6 +2857,94 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
 
 # Source-specific tables arrive as inline HTML. Keep their text, URLs, chart
 # geometry and data intact even in clients that strip <head> styles.
+_TRADE_WORD = re.compile(r"大[买卖買賣]单|大单|大额交易|大额[买卖]|[买卖]单|[买卖]盘大额|单笔|巨单")
+_CASH = re.compile(r"(?:[$＄]|USD\s*)\s*(\d[\d,]*(?:\.\d+)?)([kK万]?)|(\d[\d,]*(?:\.\d+)?)([kK万]?)\s*(?:美元|美金)",re.I)
+_MATCH_NO = re.compile(r"周[一二三四五六日天]\d{3}")
+TRADE_RULE = ("不同市场、选项和让球档位必须分开。大单单独成句，附竞彩编号、原始选项、"
+              "金额、属性及时间。禁止用其他盘口成交占比解释该笔交易，禁止凭单笔推断反转。")
+
+
+def checked_trade_text(text, games, now):
+    """Replace trade claims with source rows. Never infer a line from an amount alone."""
+    if not isinstance(text,str):
+        return text
+    def rewrite(match):
+        part=match.group()
+        cash=list(_CASH.finditer(part))
+        if not _TRADE_WORD.search(part) and not (cash and re.search(r"必发|BF|亚盘|标盘|盘口|买入|卖出",part,re.I)):
+            return part
+        if re.search(r"Polymarket|\bPM",part,re.I) and not re.search(r"必发|BF|亚盘|标盘|大小球",part,re.I):
+            return part
+        nums=set(_MATCH_NO.findall(part))
+        candidates=[j for j in games if j.get("match_num") in nums] if nums else games
+        if len(candidates)!=1 or len(nums)>1:
+            return "大单所属场次待核实，未引用"
+        game=candidates[0]
+        prefix=game["match_num"]+" "
+        fallback=prefix+"大单未能唯一核对，请查看分盘口明细"
+        if not cash:
+            return fallback
+        facts=[]
+        for m in cash:
+            value=m[1] or m[3]
+            unit=m[2] or m[4]
+            if unit or not re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.00)?",value) or len(value)>20:
+                return fallback
+            amount=int(value.split(".")[0].replace(",",""))
+            rows=[t for t in game.get("bf_big_trades") or [] if t.get("amount")==amount
+                  and 0 <= now-(t.get("record_ts") or 0)<=3600 and (t.get("kickoff_ts") or 0)>now
+                  and t.get("market") in ("亚盘","标盘","大小") and t.get("option")
+                  and not re.search(r"[<>\\\r\n]",t["option"]) and t.get("side") in ("买","卖","中","平")]
+            if len(rows)!=1:
+                return fallback
+            t=rows[0]
+            stamp=datetime.fromtimestamp(t["record_ts"],timezone(timedelta(hours=8))).strftime("%H:%M")
+            fact=f"{stamp} {t['market']} {t['option']} {t['side']} ${amount:,}"
+            if fact not in facts:
+                facts.append(fact)
+        return prefix+"；".join(facts)+"（限量样本，仅列成交）"
+    segments=re.split(r"(，(?=\s*(?:PM|Polymarket|欧赔|竞彩|伤停|阵容)))",text,flags=re.I)
+    return "".join(re.sub(r"[^。！？；;\n]+",rewrite,s) for s in segments)
+
+
+def check_trade_claims(results,items,now):
+    games=[it["jc"] for it in items]
+    for game in games:
+        key=game["key"]
+        value=results.get(key)
+        if isinstance(value,dict) and "text" in value:
+            value["text"]=checked_trade_text(value["text"],[game],now)
+        elif isinstance(value,str):
+            results[key]=checked_trade_text(value,[game],now)
+    strategies=results.get("_strategies")
+    if isinstance(strategies,dict):
+        for key,value in strategies.items():
+            if isinstance(value,str):
+                strategies[key]=checked_trade_text(value,games,now)
+            elif isinstance(value,dict) and "reason" in value:
+                value["reason"]=checked_trade_text(value["reason"],games,now)
+
+
+def source_badges(items,odds,engine,pm_full):
+    n=len(items)
+    if not n:
+        return ""
+    def badge(label,color):
+        return f"<span style='display:inline-block;margin:2px 9px 2px 0;color:#{color};'>● {label}</span>"
+    def coverage(label,k):
+        return badge(f"{label} {k}/{n}","34d399" if k==n else "fbbf24" if k else "fb7185")
+    rows=[coverage("平博",sum(bool(market.triple(i["jc"].get("euro_pin"))) for i in items)),
+          coverage("综合欧赔",sum(bool(market.triple(i["jc"].get("euro"))) for i in items)),
+          coverage("PM三项",pm_full)]
+    if "额度已用尽" in odds.split("API-Football")[0]:
+        rows.append(badge("The Odds API 额度用尽","fb7185"))
+    if "补采异常" in odds or "暂停补采" in odds:
+        rows.append(badge("API-Football 补采受限","fb7185"))
+    if "DEEPSEEK HTTP 402" in engine:
+        rows.append(badge("DeepSeek 计费异常","fb7185"))
+    return "<div style='font-size:12px;margin-bottom:5px;'>"+"".join(rows)+"</div>"
+
+
 def _mail_panel(fragment: str) -> str:
     if not fragment:
         return ""
@@ -3168,6 +3265,7 @@ def main():
     eligible_nums = {it["jc"]["match_num"] for it in items if it["jc"]["phase"] == "临场"}
     ai_map, ai_mode = fetch_batch_analysis(items, strategy_eligible_nums=eligible_nums)
     items = [it for it in items if audit.open_for_prediction(it["jc"])]
+    check_trade_claims(ai_map,items,trade_now)
     for it_q in items:
         key = it_q["jc"]["key"]
         it_q["engine_status"] = ai_mode
@@ -3579,6 +3677,7 @@ def main():
         </div>
         <div style="background:#0f1624;padding:12px;margin-bottom:14px;border-radius:8px;font-size:13px;color:#e2e8f0;line-height:1.7;overflow-wrap:anywhere;word-break:break-word;">
           <div style="margin-bottom:6px;"><strong style="color:#7dd3fc;font-size:14px;">数据来源与引擎</strong>　<span style="color:#aabad0;font-size:12px;">已归档 records.csv</span></div>
+          {source_badges(items,odds_note,ai_mode,pm_full)}
           <div><strong style="color:#aabad0;">欧亚状态：</strong>{odds_note}</div>
           <div><strong style="color:#aabad0;">捷报：</strong>{ns_note}（命中 {ns_matched_cnt} 场）</div>
           <div><strong style="color:#aabad0;">选号盈亏：</strong>{jc_rate_note}（命中 {jc_off_cnt} 场）· 胜平负赔率 {had_count} 场，竞彩让球 {hhad_count} 场</div>
