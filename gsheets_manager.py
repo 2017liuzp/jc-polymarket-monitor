@@ -1,5 +1,6 @@
 import json
 import math
+from html import escape
 from audit_records import event_key, open_for_prediction
 import os
 from datetime import datetime, timezone, timedelta
@@ -138,6 +139,33 @@ def _ensure_tabs(sh):
     return ws_dash, ws_det
 
 
+def estimate_strategy(legs, models):
+    """Use only complete 1X2 distributions. Joint estimate assumes independent fixtures."""
+    probability = 1.0
+    for leg in legs:
+        if leg["pool"] != "had":
+            return None, "缺独立让球概率"
+        model = models.get(leg["match_num"]) or {}
+        probs = (model.get("probs") or {}).get("blended_1x2")
+        if not isinstance(probs, dict):
+            return None, "缺模型概率"
+        values = [probs.get(k) for k in ("home", "draw", "away")]
+        if (any(type(v) not in (int, float) or not 0 <= v <= 1 for v in values)
+                or abs(sum(values)-1) > 0.001):
+            return None, "模型概率不完整或异常"
+        probability *= values[PICK_TO_POOL[leg["pick"]][1]]
+    ev = probability * math.prod(x["odd"] for x in legs) - 1
+    if not math.isfinite(ev):
+        return None, "估值异常"
+    if ev <= 0:
+        return ev, f"模型EV {ev:+.2%}，未达正值"
+    for leg in legs:
+        grade = (models[leg["match_num"]].get("evidence") or {}).get("grade")
+        if grade not in ("A","B"):
+            return ev, "证据等级不足"
+    return ev, ""
+
+
 def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tuple[list[dict], str]:
     """用采集到的真实竞彩赔率校验 4 档策略，并生成邮件展示 HTML"""
     if not isinstance(ai_strategies, dict) or not items:
@@ -148,12 +176,27 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
         for it in items
         if isinstance(it, dict) and isinstance(it.get("jc"), dict) and it["jc"].get("match_num")
     }
+    models = {it["jc"]["match_num"]: it.get("quant") for it in items
+              if isinstance(it,dict) and isinstance(it.get("jc"),dict) and it["jc"].get("match_num")}
+    owner = next((it for it in items if isinstance(it,dict)), {})
+    owner["strategy_blocks"] = []
     validated, html_lines = [], []
+
+    def reject(name, reason, legs, ev=None):
+        entry = dict(strategy=name, reason=reason, ev=ev,
+                     legs=[{k:x[k] for k in ("match_num","pick","odd","goal_line")} for x in legs])
+        # One copy per observation batch, including failures before any valid leg.
+        owner["strategy_blocks"].append(entry)
+        html_lines.append(f"<div><strong>【{name}】</strong>空仓（{escape(reason)}）</div>")
+
 
     for st_name, min_legs, max_legs, min_odd in STRATEGY_RULES:
         raw = ai_strategies.get(st_name)
         legs_raw = raw.get("legs") if isinstance(raw, dict) else None
-        if not isinstance(raw, dict) or not isinstance(legs_raw, list) or not legs_raw:
+        if raw and not isinstance(legs_raw,list):
+            reject(st_name, "策略格式异常", [])
+            continue
+        if not legs_raw:
             html_lines.append(f"<div><strong style='color:#1e3a8a;'>【{st_name}】</strong><span style='color:#64748b;'>今日空仓（无达标把握场次）</span></div>")
             continue
 
@@ -205,35 +248,43 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
                 "pick": pick, "pool": pool_key, "goal_line": gl_int, "odd": odd_val,
             })
 
-        total_odd = round(total_odd, 2)
-        if not valid_flag or not (min_legs <= len(legs_out) <= max_legs) or total_odd < min_odd:
-            html_lines.append(f"<div><strong style='color:#1e3a8a;'>【{st_name}】</strong><span style='color:#64748b;'>今日空仓（实际赔率 {total_odd:.2f} 未达 {min_odd:.1f} 门槛）</span></div>")
+        if not valid_flag or not min_legs <= len(legs_out) <= max_legs:
+            reject(st_name, "比赛、时限、选项或场次数不合规", legs_out)
             continue
-
+        if not math.isfinite(total_odd) or total_odd < min_odd:
+            reject(st_name, "实际赔率未达门槛", legs_out)
+            continue
+        ev, block = estimate_strategy(legs_out, models)
+        if block:
+            reject(st_name, block, legs_out, ev)
+            continue
+        total_odd = round(total_odd, 2)
         detail_str = " + ".join(
             f"{x['match_num']} {x['home']}({x['pick']}@{x['odd']:.2f})" for x in legs_out
         )
-        reason = str(raw.get("reason") or "").strip()
+        reason = f"模型估算EV {ev:+.2%}" + ("（按比赛独立估算）" if len(legs_out)>1 else "")
         validated.append({
-            "strategy": st_name, "detail": detail_str, "total_odd": total_odd,
+            "strategy": st_name, "detail": detail_str, "ev":ev, "total_odd": total_odd,
             "reason": reason, "min_ko_ts": min_ko_ts, "legs": legs_out,
         })
         reason_html = f" <span style='color:#475569;'>— {reason}</span>" if reason else ""
         html_lines.append(
             f"<div style='margin-bottom:4px;'><strong style='color:#1e3a8a;'>【{st_name}】</strong>"
             f"<span style='background:#dbeafe;color:#1d4ed8;font-weight:700;padding:1px 6px;border-radius:4px;font-size:12px;margin-right:4px;'>总赔 {total_odd:.2f}</span>"
-            f"<strong>{detail_str}</strong>{reason_html}</div>"
+            f"<strong>{escape(detail_str)}</strong>{reason_html}</div>"
         )
 
     risk_avoid = ai_strategies.get("风险避坑")
     if risk_avoid:
-        html_lines.append(f"<div style='margin-top:4px;'><strong style='color:#dc2626;'>【风险避坑】</strong>{risk_avoid}</div>")
+        html_lines.append(f"<div style='margin-top:4px;'><strong style='color:#dc2626;'>【风险避坑】</strong>{escape(str(risk_avoid))}</div>")
 
     return validated, "".join(html_lines)
 
 
 def upsert_strategies_to_sheet(biz_date: str, strategies: list[dict]):
     """将当日达标策略写入谷歌表格（带开赛时间锁，开赛后永不覆盖）"""
+    strategies = [st for st in strategies if type(st.get("ev")) in (int,float)
+                  and math.isfinite(st["ev"]) and st["ev"] > 0]
     if not strategies:
         return
     sh = _get_sheet()

@@ -137,7 +137,11 @@ class TestAudit(unittest.TestCase):
                     monitor.main()
             fetch.assert_not_called()
 
-    def _pipeline(self, send):
+    def test_blocked_pipeline(self):
+        with patch.dict("os.environ", {"MONITOR_MODE":"采集并发送邮件"}):
+            self._pipeline(True, positive=False)
+
+    def _pipeline(self, send, positive=True):
         pm = {"total_vol": 3000, "1x2": {"Juventus": dict(prob=60, vol=3000, bid=0, obi=None)},
               "scores": {}, "totals": {}, "spreads": {}}
         answer = {"500:77": {"text":"【评级与倾向】主胜", "primary_1x2":"HOME"}}
@@ -156,7 +160,13 @@ class TestAudit(unittest.TestCase):
             stack.enter_context(patch.object(Channels, "ask", return_value=(answer,"fake","")))
             stack.enter_context(patch.object(review, "Channels", return_value=type("Empty", (), {"order": [], "status":lambda self:""})()))
             obj(monitor, "_embed_email_logos_as_cid", lambda html: (html, []))
-            obj(monitor, "run_prematch_quant", lambda jc, pm: run_prematch_quant(jc, pm, enable_network=False))
+            def controlled_model(jc,pm):
+                q = run_prematch_quant(jc,pm,enable_network=False)
+                q["probs"]["blended_1x2"] = (dict(home=.85,draw=.1,away=.05) if positive
+                                               else dict(home=.75,draw=.15,away=.10))
+                q["evidence"] = dict(grade="B",label="测试",score=5,missing=[])
+                return q
+            obj(monitor, "run_prematch_quant", controlled_model)
             stack.enter_context(patch("requests.sessions.Session.request", side_effect=AssertionError("network")))
             mail = stack.enter_context(patch("smtplib.SMTP_SSL"))
             for name, value in {
@@ -171,7 +181,12 @@ class TestAudit(unittest.TestCase):
             monitor.main()
             self.assertEqual(mail.called, send)
             self.assertEqual(mail.return_value.__enter__.return_value.sendmail.called, send)
-            self.assertEqual(monitor.upsert_strategies_to_sheet.called, send)
+            self.assertEqual(monitor.upsert_strategies_to_sheet.called, send and positive)
+            if not positive:
+                log = next((self.path/"predictions").glob("*.jsonl"))
+                entry = json.loads(log.read_text().splitlines()[-1])
+                self.assertLess(entry["strategy_blocks"][0]["ev"],0)
+                self.assertIn("空仓", (self.path/"index.html").read_text())
             self.assertTrue((self.path/"index.html").exists())
             self.assertEqual(ledger.read_rows(self.csv)[0]["primary_1x2"], "HOME")
             for name, val in (("is_past_finish_window", True), ("fetch_scores_espn", []),

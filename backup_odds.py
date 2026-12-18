@@ -33,8 +33,8 @@ def diagnose(errors, status):
     return "接口错误，原因未确认"
 
 
-def quotes(rows, fixture_id, now):
-    books = {}
+def _quotes_with_time(rows, fixture_id, now):
+    books, updates = {}, {}
     pin = None
     for row in rows:
         if row["fixture"]["id"] != fixture_id:
@@ -55,8 +55,13 @@ def quotes(rows, fixture_id, now):
                     pin = list(result),row["update"]
                 elif name and name!="pinnacle" and book["id"]!=4:
                     books[book["id"]] = result
+                    updates[book["id"]] = stamp.timestamp()
     consensus = [round(median(col),3) for col in zip(*books.values())] if len(books)>=3 else None
-    return pin, consensus
+    return pin, consensus, min(updates.values()) if consensus else None
+
+
+def quotes(rows, fixture_id, now):
+    return _quotes_with_time(rows, fixture_id, now)[:2]
 
 
 def pinnacle(rows, fixture_id, now):
@@ -212,7 +217,7 @@ def supplement(matches, primary, names, normalize, history=None):
     for jc in active:
         if jc.get("backup_pin"):
             jc.pop("pin_updated", None)
-        for field in ("backup_pin", "pin_cache_minutes", "pin_retry_minutes", "backup_euro"):
+        for field in ("backup_pin", "pin_cache_minutes", "pin_retry_minutes", "backup_euro_updated", "backup_euro"):
             jc.pop(field, None)
         source = primary(jc) or {}
         primary_pin = bool(triple(source.get("euro_pin")))
@@ -230,6 +235,7 @@ def supplement(matches, primary, names, normalize, history=None):
         early = ts-now > 27000
         if triple(state.get("median")) and now < state.get("median_until",0) and not triple(source.get("euro")):
             jc["backup_euro"] = state["median"]
+            jc["backup_euro_updated"] = state.get("median_updated")
             reused += 1
         need_euro = not (triple(source.get("euro")) or triple(jc.get("backup_euro")))
         need_pin = not primary_pin
@@ -307,15 +313,15 @@ def supplement(matches, primary, names, normalize, history=None):
                 continue
             rows = fetch("odds", fixture=ids[0], bet=1)
             try:
-                quote, composite = quotes(rows, ids[0], time.time())
+                quote, composite, oldest = _quotes_with_time(rows, ids[0], time.time())
             except (ValueError, LookupError, TypeError, AttributeError, OverflowError):
                 quote, composite = None, None
             if need_euro and composite and ts>time.time()+1800:
                 jc["backup_euro"] = composite
                 # Bound cache life by the oldest eligible provider update.
-                stamps = [datetime.fromisoformat(row["update"].replace("Z","+00:00")).timestamp()
-                          for row in rows if row["fixture"]["id"] == ids[0]]
-                state.update(median=composite,median_until=min(min(stamps)+10800,now+3600))
+                jc["backup_euro_updated"] = datetime.fromtimestamp(oldest,timezone.utc).isoformat()
+                state.update(median=composite, median_updated=jc["backup_euro_updated"],
+                             median_until=min(oldest+10800,now+3600))
                 composites += 1
             if not need_pin:
                 continue
