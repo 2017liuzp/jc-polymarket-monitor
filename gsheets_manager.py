@@ -143,34 +143,34 @@ def _ensure_tabs(sh):
 def estimate_strategy(legs, models):
     """Use only complete 1X2 distributions. Joint estimate assumes independent fixtures."""
     probability = 1.0
-    rejected_leg = None
+    rejected_legs = []
     for leg in legs:
         model = models.get(leg["match_num"]) or {}
         if leg["pool"]=="hhad":
             probs = handicap(model,leg.get("goal_line"))
             if not probs:
-                return None, "缺独立让球概率"
+                return None, leg["match_num"]+leg["pick"]+"缺独立让球概率"
         elif leg["pool"]=="had":
             probs = (model.get("probs") or {}).get("blended_1x2")
         else:
             return None, "未知市场"
         if not isinstance(probs, dict):
-            return None, "缺模型概率"
+            return None, leg["match_num"]+leg["pick"]+"缺模型概率"
         values = [probs.get(k) for k in ("home", "draw", "away")]
         if (any(type(v) not in (int, float) or not 0 <= v <= 1 for v in values)
                 or abs(sum(values)-1) > 0.001):
-            return None, "模型概率不完整或异常"
+            return None, leg["match_num"]+leg["pick"]+"模型概率不完整或异常"
         p = values[PICK_TO_POOL[leg["pick"]][1]]
         if p*leg["odd"] <= 1:
-            rejected_leg = leg["match_num"]
+            rejected_legs.append(leg["match_num"]+leg["pick"])
         probability *= p
     ev = probability * math.prod(x["odd"] for x in legs) - 1
     if not math.isfinite(ev):
         return None, "估值异常"
     if ev <= 0:
         return ev, f"模型EV {ev:+.2%}，未达正值"
-    if rejected_leg:
-        return ev, f"{rejected_leg}单项EV未达正值"
+    if rejected_legs:
+        return ev, "、".join(rejected_legs)+"单项EV未达正值"
     for leg in legs:
         grade = (models[leg["match_num"]].get("evidence") or {}).get("grade")
         if grade not in ("A","B"):
@@ -219,33 +219,42 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
 
         legs_out, total_odd, min_ko_ts = [], 1.0, None
         seen = set()
-        valid_flag = True
-        for lg in legs_raw:
-            if not isinstance(lg, dict):
-                valid_flag = False
-                break
-            mnum = str(lg.get("match_num") or "").strip()
-            pick = str(lg.get("pick") or "").strip()
+        failures = []
+        for pos,lg in enumerate(legs_raw,1):
+            prefix = f"第{pos}项"
+            if not isinstance(lg,dict):
+                failures.append(prefix+"格式异常")
+                continue
+            mnum = str(lg.get("match_num","")).strip()
+            pick = str(lg.get("pick","")).strip()
             jc = by_num.get(mnum)
+            if not jc:
+                failures.append(prefix+"比赛编号不在本轮临场名单")
+                continue
+            prefix += " "+mnum+" "
             pool_info = PICK_TO_POOL.get(pick)
-            if (not jc or not pool_info or event_key(jc) in seen
-                    or not open_for_prediction(jc)):
-                valid_flag = False
-                break
+            if not pool_info:
+                failures.append(prefix+"选项无法识别")
+                continue
+            if event_key(jc) in seen:
+                failures.append(prefix+"同场重复")
+                continue
+            if not open_for_prediction(jc):
+                failures.append(prefix+"已过预测时限")
+                continue
             seen.add(event_key(jc))
             pool_key, idx = pool_info
             odds_arr = jc.get(pool_key)
-            if not isinstance(odds_arr, list) or len(odds_arr) <= idx or odds_arr[idx] is None:
-                valid_flag = False
-                break
+            if not isinstance(odds_arr,list) or len(odds_arr)<=idx or odds_arr[idx] is None:
+                failures.append(prefix+pick+"缺赔率")
+                continue
             try:
                 odd_val = float(odds_arr[idx])
-            except (ValueError, TypeError):
-                valid_flag = False
-                break
-            if not math.isfinite(odd_val) or odd_val <= 1:
-                valid_flag = False
-                break
+            except (ValueError,TypeError,OverflowError):
+                odd_val = 0
+            if not math.isfinite(odd_val) or odd_val<=1:
+                failures.append(prefix+pick+"赔率无效")
+                continue
             total_odd *= odd_val
             if jc.get("kickoff_ts"):
                 min_ko_ts = jc["kickoff_ts"] if min_ko_ts is None else min(min_ko_ts, jc["kickoff_ts"])
@@ -254,25 +263,28 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
                 try:
                     gl_int = int(str(jc.get("goal_line") or "").strip())
                 except (ValueError, TypeError):
-                    valid_flag = False
-                    break
+                    gl_int = 0
                 if gl_int == 0:
-                    valid_flag = False
-                    break
+                    failures.append(prefix+"让球数缺失或无效")
+                    continue
             legs_out.append({
                 "match_num": mnum, "home": jc["home"], "away": jc["away"],
                 "event_id": jc.get("key") if jc.get("kickoff_ts") else None,
                 "pick": pick, "pool": pool_key, "goal_line": gl_int, "odd": odd_val,
             })
 
-        if not valid_flag or not min_legs <= len(legs_out) <= max_legs:
-            reject(st_name, "比赛、时限、选项或场次数不合规", legs_out)
+        if not min_legs <= len(legs_out) <= max_legs:
+            required = str(min_legs) if min_legs==max_legs else f"{min_legs}至{max_legs}"
+            failures.append(f"需{required}场，有效{len(legs_out)}场")
+        if failures:
+            reject(st_name, "、".join(failures), legs_out)
             continue
         if not math.isfinite(total_odd) or total_odd < min_odd:
             reject(st_name, "实际赔率未达门槛", legs_out)
             continue
         if any(x["match_num"] in held for x in legs_out):
-            reject(st_name,"方向待核，暂停纳入组合",legs_out,category="方向待核")
+            pending = "、".join(x["match_num"] for x in legs_out if x["match_num"] in held)
+            reject(st_name,pending+"方向待核，暂停纳入组合",legs_out,category="方向待核")
             continue
         ev, block = estimate_strategy(legs_out, models)
         if block:
