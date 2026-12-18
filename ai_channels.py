@@ -147,7 +147,7 @@ class Channels:
             if name == "QWEN":
                 body["enable_thinking"] = False
                 if system:
-                    body["temperature"] = 0.1
+                    body["temperature"] = 0
                 body["max_tokens"] = self.tokens
                 if system:
                     model = body["model"] = "qwen4-max"
@@ -166,6 +166,8 @@ class Channels:
             for candidate in candidates:
                 if name in self.disabled:
                     break
+                if retry_hint:
+                    body["messages"][0] = dict(role="system",content=spec+" "+retry_hint)
                 data, err = self.post(name, path, dict(body, model=candidate), deadline)
                 if not err:
                     try:
@@ -205,7 +207,6 @@ class Channels:
                         "JSON解析失败": "只返回单行JSON对象，不用围栏、注释或尾随逗号，字符串内双引号必须转义。",
                         "字段或比赛标识不合格": "逐字复制本批key，改判text保留【评级与倾向】，两个顶层字段均用对象。"
                     }[err]
-                    body["messages"][0] = dict(role="system",content=spec+retry_hint)
                 stage = "复核" if system else "分析"
                 reason = f"{candidate} {stage} {err}"
                 print("[AI通道]", reason)
