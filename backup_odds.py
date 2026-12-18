@@ -106,6 +106,11 @@ def quote_age(value, now):
     return None
 
 
+def refresh_due(value,now):
+    age = quote_age(value,now)
+    return age is not None and 2700<=age<3600
+
+
 def current_quote(value, now):
     age = quote_age(value, now)
     return age is not None and 0 <= age < 3600
@@ -245,13 +250,20 @@ def supplement(matches, primary, names, normalize, history=None):
             reused += 1
         need_euro = not (triple(source.get("euro")) or triple(jc.get("backup_euro")))
         need_pin = not primary_pin
-        if (need_pin and triple(state.get("prices")) and now < pin_expiry(state, early)
+        if (need_pin and triple(state.get("prices")) and (now < pin_expiry(state, early)
+                or (ts-now<=23400 and refresh_due(state.get("updated"),now)))
                 and current_quote(state.get("updated"),now)):
             fetched = state.get("pin_fetched", state.get("early_attempt", now))
             jc["pin_cache_minutes"] = max(0, int((now-fetched)/60))
             jc["backup_pin"], jc["pin_updated"] = state["prices"], state["updated"]
             reused += int(not jc.get("backup_euro"))
             need_pin = False
+        # Refresh cached backup lines without discarding a valid quote on failed probes.
+        if ts-now<=23400 and meter["left"]>10 and now-state.get("attempt",0)>=1200:
+            if jc.get("backup_pin") and refresh_due(jc.get("pin_updated"),now):
+                need_pin = True
+            if jc.get("backup_euro") and refresh_due(jc.get("backup_euro_updated"),now):
+                need_euro = True
         if not need_pin:
             # A consensus-only retry must not replace a valid Pinnacle line.
             if not need_euro:
@@ -329,7 +341,8 @@ def supplement(matches, primary, names, normalize, history=None):
                 quote, composite, oldest = _quotes_with_time(rows, ids[0], time.time())
             except (ValueError, LookupError, TypeError, AttributeError, OverflowError):
                 quote, composite = None, None
-            if need_euro and composite and ts>time.time()+1800:
+            if need_euro and composite and ts>time.time()+1800 and (
+                    not jc.get("backup_euro") or oldest>now-quote_age(jc["backup_euro_updated"],now)):
                 jc["backup_euro"] = composite
                 # Bound cache life by the oldest eligible provider update.
                 jc["backup_euro_updated"] = datetime.fromtimestamp(oldest,timezone.utc).isoformat()
@@ -337,6 +350,8 @@ def supplement(matches, primary, names, normalize, history=None):
                              median_until=min(oldest+10800,now+3600))
                 composites += 1
             if not need_pin:
+                continue
+            if jc.get("backup_pin") and (not quote or quote_age(quote[1],now)>=quote_age(jc["pin_updated"],now)):
                 continue
             if quote and ts > time.time() + 1800:
                 jc["backup_pin"], jc["pin_updated"] = quote
