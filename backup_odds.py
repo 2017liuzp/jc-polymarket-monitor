@@ -199,8 +199,11 @@ def supplement(matches, primary, names, normalize, history=None):
             pass
         return "账户状态未确认"
 
+    gate = history.get("_access") or {}
+    recovered = False
+
     def fetch(resource, **params):
-        nonlocal calls, failure
+        nonlocal calls, failure, recovered
         charge()
         failure = resource+" 网络连接异常"
         r = requests.get("https://v3.football.api-sports.io/" + resource,
@@ -217,15 +220,18 @@ def supplement(matches, primary, names, normalize, history=None):
             reason = diagnose(obj.get("errors"),r.status_code)
             failure += "，" + reason
             if reason.startswith(("访问被拒绝","请检查密钥","出口IP","来源域名","服务端已限制","账户未激活")):
-                history["_access"] = {"attempt":now}
-            if calls < budget and reason in ("访问被拒绝","请检查密钥及直连接口"):
+                history["_access"] = {"attempt":now, "restricted":True}
+                if reason.startswith("服务端已限制"):
+                    history["_access"]["hard"] = True
+            if calls < budget and reason in ("访问被拒绝","请检查密钥及直连接口","服务端已限制访问，请在官方后台核对账户"):
                 failure += "，" + account_status()
                 if "账户检查：访问被拒绝" in failure:
                     failure += "，请核对直连 API_FOOTBALL_KEY 与出口IP限制"
             raise ValueError
         if not isinstance(obj["response"], list):
             raise ValueError
-        history.pop("_access",None)
+        if history.pop("_access",None):
+            recovered = True
         return obj["response"]
 
     active = [j for j in matches if 1800 < (j.get("kickoff_ts") or 0) - now <= 86400]
@@ -302,10 +308,12 @@ def supplement(matches, primary, names, normalize, history=None):
         return "API-Football无需补采（主源已覆盖）"
     if pending and not budget:
         return f"API-Football当日预算已用完，复用{reused}项"
-    gate = history.get("_access") or {}
     manual = os.getenv("BF45_TRIGGER")=="workflow_dispatch"
-    if pending and not manual and 0 <= now-gate.get("attempt",-1800) < 1800:
-        return f"API-Football上次访问被拒，暂停补采30分钟（复用{reused}场）"
+    delay = 1800 if gate.get("hard") or not manual else 600 if gate.get("restricted") else 0
+    elapsed = now-gate.get("attempt",-1800)
+    if pending and 0<=elapsed<delay:
+        wait = math.ceil((delay-elapsed)/60)
+        return f"API-Football上次访问被拒，暂停补采，约{wait}分钟后按需重试（复用{reused}场）"
     def priority(item):
         ts, _, _, _, state, _, need_pin = item
         left = ts-now
@@ -411,4 +419,6 @@ def supplement(matches, primary, names, normalize, history=None):
              (unchanged,"平博未更新沿用缓存"),(euro_wait,"综合欧赔等待重试"), (cooling,"等待重试"), (composites,"另补综合欧赔"), (reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
              (invalid,"缺有效平博报价"), (deferred,"额度轮候")]
     detail = "".join(f"，{name}{count}场" for count, name in stats if count)
+    if recovered:
+        detail += "，已恢复接口访问"
     return f"API-Football补齐平博{hits}场（{calls}次请求）{detail}，日预算余{meter['left']}"
