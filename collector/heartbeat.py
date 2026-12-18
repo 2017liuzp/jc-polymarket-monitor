@@ -9,14 +9,15 @@ ROOT = Path(__file__).resolve().parents[1]
 REF = "refs/heads/bf43-health"
 
 
-def report(folder, code):
+def report(folder, code, detail="", run=""):
     now = int(time.time())
     path = folder/"heartbeat.json"
     old = json.loads(path.read_text()) if path.exists() else {}
-    if old.get("code")==code and 0 <= now-old["time"] < 2400:
+    same = old.get("code")==code and old.get("detail","")==detail
+    if same and not run and 0 <= now-old["time"] < 2400:
         return
-    incident = old.get("incident") if old.get("code")==code else now
-    data = json.dumps(dict(code=code,time=now,incident=incident))
+    incident = old.get("incident") if same else now
+    data = json.dumps(dict(code=code,time=now,incident=incident,detail=detail,run=run))
     def git(*args, data=None):
         return subprocess.run(["git",*args],cwd=ROOT,env=dict(os.environ,GIT_TERMINAL_PROMPT="0"),
                               input=data,text=True,check=True,capture_output=True,timeout=18).stdout.strip()

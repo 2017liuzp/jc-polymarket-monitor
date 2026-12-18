@@ -61,7 +61,9 @@ def receive(ref, base, started):
             or not started <= int(fields[3]) <= min(started+TTL,time.time()+60)):
         raise SystemExit("响应与请求不匹配，停止分析")
     if fields[2]!="ok":
-        raise SystemExit({"paused":"采集已暂停，请检查服务器登录","empty":"没有符合时间窗口的比赛",
+        raise SystemExit({"midnight":"跨日批次已丢弃，请重新采集","filter":"竞彩筛选或导出文件名不符","csv":"CSV校验失败",
+                          "timeout":"采集超时","git":"Git 同步失败",
+                          "paused":"采集已暂停，请查看服务器 status","empty":"没有符合时间窗口的比赛",
                           "login":"登录已失效，请在服务器登录"}.get(fields[2],"采集失败，请查看服务器日志"))
     with tempfile.TemporaryDirectory() as tmp:
         folder=Path(tmp)
