@@ -629,6 +629,7 @@ def analyze_match(
         },
         "goals": (
             {
+                "rho": goals_src.get("rho"),
                 "lambda_home": goals_src["lambda_home"],
                 "lambda_away": goals_src["lambda_away"],
                 "expected_total": goals_src["expected_total"],
