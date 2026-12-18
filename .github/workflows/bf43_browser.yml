@@ -1,0 +1,58 @@
+name: BFindex Chromium regression
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/bf43_browser.yml'
+      - 'collector/**'
+      - 'bfindex_csv_parser.py'
+      - 'tests/test_collector.py'
+      - 'tests/test_v47.py'
+      - 'tests/test_v51.py'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/bf43_browser.yml'
+      - 'collector/**'
+      - 'bfindex_csv_parser.py'
+      - 'tests/test_collector.py'
+      - 'tests/test_v47.py'
+      - 'tests/test_v51.py'
+
+permissions:
+  contents: read
+
+jobs:
+  chromium:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Playwright and its matching Chromium
+        run: |
+          python -m pip install 'playwright>=1.51,<2'
+          python -m playwright install --with-deps chromium --only-shell
+      - name: Run four browser tests against simulated pages
+        env:
+          BF43_TEST_BROWSER: '1'
+          PYTHONPATH: tests
+        run: |
+          python - <<'PY'
+          import unittest
+
+          cases = [
+              "test_collector.Collector.test_download",
+              "test_collector.Collector.test_delayed_login",
+              "test_v47.MarketRecovery.test_actual_controls",
+              "test_v51.RecordTime.test_grid",
+          ]
+          suite = unittest.defaultTestLoader.loadTestsFromNames(cases)
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if result.testsRun != len(cases) or result.skipped or not result.wasSuccessful():
+              raise SystemExit("All four browser tests must run and pass")
+          PY
