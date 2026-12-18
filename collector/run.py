@@ -139,6 +139,8 @@ def trade_control(page, labels):
             score, state = el.evaluate(r"""el => {
                 const btn = el.closest('button,a,[role=tab],[role=button],[role=radio],.q-tab,.q-btn,li');
                 const node = btn || el;
+                if(node.matches('.breadcrumb-actions-flex-container button.customBtn'))
+                    return [100, String(node.classList.contains('active'))];
                 let score = btn ? 10 : 0;
                 if(node.matches('[role=tab],.q-tab')) score += 5;
                 let parent = node.parentElement;
@@ -316,8 +318,10 @@ def download_market(page, market):
     try:
         labels = ["导出数据","導出數據","匯出資料"]
         panels = page.locator('[role=tabpanel]:visible,.q-tab-panel:visible')
-        for scope in (panels,page):
-            buttons = scope.locator('button:visible,[role=button]:visible,a:visible').filter(
+        dock = page.locator('.filter-actions-dock .filter-btn:visible')
+        controls = 'button:visible,[role=button]:visible,a:visible'
+        for group in (dock,panels.locator(controls),page.locator(controls)):
+            buttons = group.filter(
                 has_text=re.compile("导出数据|導出數據|匯出資料"))
             if buttons.count()==1:
                 trusted(page)
@@ -415,12 +419,14 @@ def business_day():
 def confirm_trade(page, market):
     labels = ALIASES[market]
     for attempt in range(2):
-        el,state = trade_control(page,labels)
-        if el and state != "false":
-            return
+        for _ in range(6):
+            el,state = trade_control(page,labels)
+            if el and state != "false":
+                return
+            page.wait_for_timeout(250)
         if not attempt:
             click(page,labels)
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(800)
     raise ExportMismatch(market+" 选择竞彩后市场未激活")
 
 

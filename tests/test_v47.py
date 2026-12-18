@@ -34,7 +34,7 @@ class MarketRecovery(unittest.TestCase):
 
     def test_filter_reset(self):
         page = Mock()
-        with patch.object(c,'trade_control',side_effect=[(Mock(),'false'),(Mock(),'true')]),patch.object(c,'click') as click:
+        with patch.object(c,'trade_control',side_effect=[(Mock(),'false')]*6+[(Mock(),'true')]),patch.object(c,'click') as click:
             c.confirm_trade(page,'亚盘')
             click.assert_called_once_with(page,c.ALIASES['亚盘'])
         with patch.object(c,'trade_control',return_value=(Mock(),'false')),patch.object(c,'click'):
@@ -51,3 +51,24 @@ class MarketRecovery(unittest.TestCase):
         cell.evaluate.return_value = (55,"false")
         with self.assertRaises(c.ExportMismatch):
             c.trade_control(page,["亚盘"])
+
+
+    @unittest.skipUnless(c.os.getenv("BF43_TEST_BROWSER"),"optional browser test")
+    def test_actual_controls(self):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(chromium_sandbox=True)
+            page = browser.new_page()
+            page.route("**/*",lambda route:route.fulfill(content_type="text/html; charset=utf-8",body="""
+                <button>亚盘</button><button>导出数据</button>
+                <div class="breadcrumb-actions-flex-container">
+                <button class="customBtn active">标盘</button><button class="customBtn">大小</button>
+                <button class="customBtn" onclick="this.previousElementSibling.previousElementSibling.classList.remove('active');this.classList.add('active')">亚盘</button></div>
+                <div class="filter-actions-dock"><span class="filter-btn" onclick="let a=document.createElement('a');a.download='trade.csv';a.href=URL.createObjectURL(new Blob(['sample']));a.click()"><span>导出数据</span></span></div>
+            """))
+            page.goto("https://www.tycpzs.com/")
+            self.assertEqual(c.trade_control(page,c.ALIASES["亚盘"])[1],"false")
+            c.confirm_trade(page,"亚盘")
+            self.assertEqual(c.trade_control(page,c.ALIASES["亚盘"])[1],"true")
+            self.assertEqual(c.download_market(page,"亚盘").suggested_filename,"trade.csv")
+            browser.close()
