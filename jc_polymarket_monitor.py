@@ -1469,7 +1469,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v6.5", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v6.6", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -2839,7 +2839,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         client.check_direct_balance()
     models = client.order
     if not models or not items:
-        return {}, "V6.5 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V6.6 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2857,7 +2857,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V6.5 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V6.6 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
