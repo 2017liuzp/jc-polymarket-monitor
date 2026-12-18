@@ -1326,7 +1326,9 @@ def evaluate_signal_tags(
 
         # 检查欧赔/平博热门是否同步下调（机构真看好，而非竞彩单边压低）
         eu_field = "euro_pin" if jc.get("euro_pin") else "euro"
-        cur_eu, init_eu = jc.get(eu_field), init_d.get(eu_field)
+        feed = "pin_feed" if eu_field=="euro_pin" else "euro_feed"
+        cur_eu = jc.get(eu_field)
+        init_eu = init_d.get(eu_field) if jc.get(feed) and jc[feed]==init_d.get(feed) else None
         eu_drop = None
         if (
             cur_eu and init_eu and len(cur_eu) >= 3 and len(init_eu) >= 3
@@ -1431,7 +1433,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v5.8", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v5.9", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -1508,11 +1510,15 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
     waiting = 0
     # Spend at most one h2h credit on an uncovered early league per run.
     early_only = False
+    def migration_due(key):
+        cache = league_cache.get(key,{})
+        return legacy_prices(cache) and now_ts-cache.get("migration_attempt",-900)>=900
+
     if not due_sports and str(remaining).isdigit() and int(remaining) > 10:
         early = sorted((m["kickoff_ts"],LEAGUE_TO_ODDS_API[m["league"]]) for m in jc_matches
                        if m.get("league") in LEAGUE_TO_ODDS_API and m.get("kickoff_ts")
                        and 27000 < m["kickoff_ts"]-now_ts <= 86400
-                       and now_ts-league_cache.get(LEAGUE_TO_ODDS_API[m["league"]],{}).get("ts",0)>=cache_ttl_sec)
+                       and (migration_due(LEAGUE_TO_ODDS_API[m["league"]]) or now_ts-league_cache.get(LEAGUE_TO_ODDS_API[m["league"]],{}).get("ts",0)>=cache_ttl_sec))
         if early:
             due_sports.add(early[0][1])
             early_only = True
@@ -1530,7 +1536,11 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         kickoff = game.get("kickoff_ts") or 0
         if kickoff>now_ts+1800:
             earliest[sport] = min(earliest.get(sport,kickoff),kickoff)
-    for sk in sorted(due_sports,key=lambda key:(earliest.get(key,float("inf")),key)):
+    def priority(key):
+        left = earliest.get(key,float("inf"))-now_ts
+        return (left>7200, left>23400, not migration_due(key), left, key)
+
+    for sk in sorted(due_sports,key=priority):
         if retry:
             break
         left = earliest.get(sk,float("inf")) - now_ts
@@ -1538,10 +1548,14 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         if left <= 23400:
             # Probe old or undated league data earlier, subject to the same daily reserve.
             for ev in league_cache.get(sk, {}).get("events", []):
-                age = backup_odds.quote_age(ev.get("pin_updated"), now_ts)
-                if ev.get("euro_pin") and (age is None or age >= 3600):
+                if any(ev.get(k) and not backup_odds.current_quote(ev.get(stamp),now_ts)
+                       for k,stamp in (("euro","euro_updated"),("euro_pin","pin_updated"))):
                     ttl = min(ttl, 900 if left <= 7200 else 1800)
                     break
+        if legacy_prices(league_cache.get(sk,{})):
+            if not migration_due(sk):
+                continue
+            ttl = 0
         if sk in league_cache and (now_ts - league_cache[sk].get("ts", 0)) < ttl:
             continue
         allowance = meter["cap"]-meter["used"]
@@ -1559,6 +1573,8 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         # Prioritize 1X2 when credits are low.
         lean = early_only or allowance-reserve<2 or (str(remaining).isdigit() and int(remaining)<=10)
         markets = ("h2h",) if lean else ("h2h,spreads", "h2h")
+        if migration_due(sk):
+            league_cache[sk]["migration_attempt"] = now_ts
         for mk_try in markets:
             try:
                 resp = requests.get(url, params={"apiKey": ODDS_API_KEY, "regions": "eu", "markets": mk_try, "oddsFormat": "decimal"}, timeout=(6, 15), allow_redirects=False)
@@ -1711,6 +1727,8 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             if euro_avg and ages and all(age is not None and age>=0 for age in ages):
                 euro_updated = book_times[ages.index(max(ages))]
             ev_list.append({"euro_updated":euro_updated, "home": home_name, "away": away_name, "sport_key": sk, "commence_ts": commence_ts, "euro": euro_avg, "euro_pin": pin_euro, "pin_updated": pin_updated, "euro_soft": euro_soft, "ah_water_split": ah_water_split, "kelly_var": kelly_var, "bf_back": bf_back, "bf_lay": bf_lay, "asian": asian_info})
+        if not ev_list and league_cache.get(sk,{}).get("events"):
+            continue
         league_cache[sk] = {"ts": now_ts, "events": ev_list, "separate_books":True}
         fetched_now.append(sk)
     all_events = [dict(ev, euro=ev.get("euro") if v.get("separate_books") and 0<=now_ts-v["ts"]<=10800 else None,
@@ -2459,11 +2477,16 @@ def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None) 
 
     diffs = []
     # 对比最早一次记录与当前的关键数据变化
-    p0, p1 = first.get("pin_probs"), last.get("pin_probs")
-    if isinstance(p0, list) and isinstance(p1, list) and len(p0) >= 3 and len(p1) >= 3:
-        d_h, d_a = round(p1[0] - p0[0], 1), round(p1[2] - p0[2], 1)
-        if abs(d_h) >= 1.5 or abs(d_a) >= 1.5:
-            diffs.append(f"平博去水概率 主{p0[0]:.0f}%→{p1[0]:.0f}%({d_h:+.1f}%) / 客{p0[2]:.0f}%→{p1[2]:.0f}%({d_a:+.1f}%)")
+    anchor_line = ""
+    p0, p1 = prev_h.get("pin_probs"), last.get("pin_probs")
+    if p0 and p1:
+        if not same_anchor(prev_h,last):
+            anchor_line = "<br/>价格锚不可比 · " + html_lib.escape(anchor_label(prev_h)+" → "+anchor_label(last))
+        elif all(isinstance(p,list) and len(p)==3 and all(isinstance(x,(int,float)) for x in p) for p in (p0,p1)):
+            changes = [b-a for a,b in zip(p0,p1)]
+            if max(map(abs, changes)) >= 1.5:
+                anchor_line = "<br/>"+html_lib.escape(anchor_label(last))+" 去水概率较上轮 " + " / ".join(
+                    f"{side}{v:+.1f}个百分点" for side,v in zip("主平客",changes))
     h0, h1 = first.get("had"), last.get("had")
     if isinstance(h0, list) and isinstance(h1, list) and len(h0) >= 3 and len(h1) >= 3:
         if any(abs((h1[i] or 0) - (h0[i] or 0)) >= 0.03 for i in range(3)):
@@ -2488,13 +2511,13 @@ def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None) 
     )
     return (
         f"<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;padding:5px 8px;margin-bottom:6px;font-size:11.5px;color:#334155;line-height:1.55;'>"
-        f"📜 <strong>观点演变：</strong>{' → '.join(pts)}{status_badge}{diff_line}</div>"
+        f"📜 <strong>观点演变：</strong>{' → '.join(pts)}{status_badge}{diff_line}{anchor_line}</div>"
     )
 
 
 def _parse_review(raw):
     # Allow literal line breaks inside text, but never complete partial JSON.
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip().lstrip(chr(65279)).strip(), flags=re.I)
     def unique(pairs):
         if len(dict(pairs)) != len(pairs):
             raise ValueError("duplicate review key")
@@ -2509,6 +2532,8 @@ def _parse_review(raw):
         return None
     if isinstance(value, dict) and set(value) in ({"data"}, {"result"}):
         value = next(iter(value.values()))
+    if isinstance(value,list) and len(value)==1:
+        value = value[0]
     if not isinstance(value, dict):
         return None
     # Models may encode an empty change set as [] instead of {}.
@@ -2634,7 +2659,7 @@ def _build_match_brief(it: dict) -> dict:
 
     ai_hist = it.get("ai_history") or []
     hist_brief = [
-        {"时间": h.get("t"), "阶段": h.get("phase"), "观点": f"{h.get('stars','')}{h.get('dir','')}", "平博概率": h.get("pin_probs"), "必发量": h.get("bf_vol"), "PM量": h.get("pm_vol"), "PM_OBI": h.get("pm_obi")}
+        {"时间": h.get("t"), "阶段": h.get("phase"), "观点": f"{h.get('stars','')}{h.get('dir','')}", "价格锚":anchor_label(h), "同来源概率": h.get("pin_probs") if same_anchor(h,jc) else None, "必发量": h.get("bf_vol"), "PM量": h.get("pm_vol"), "PM_OBI": h.get("pm_obi")}
         for h in ai_hist[-3:]
     ] or None
 
@@ -2683,7 +2708,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         client.check_direct_balance()
     models = client.order
     if not models or not items:
-        return {}, "V5.8 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V5.9 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2696,7 +2721,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V5.8 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V5.9 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -2705,7 +2730,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实 JSON 数据做深度研判：\n"
         "【严禁编造约束】如果某场比赛的字段为 null/空，严禁编造或提及不存在的数据，只基于实际存在的数据分析！严谨引用数值（例如凯利方差<=0.04才算极度收敛，0.05~0.14为常规，>=0.15为分歧）。\n"
         "【核心分析框架：精准识别“真热门正路” vs “大热必死冷门”（严禁逢热必反！）】\n"
-        "- price_quality.warning非空时只作观察，不据此提升评级或推断同向异动。\n"
+        "- 失效报价只作观察，不可跨来源推断异动。有效欧赔0路最高C，1路最高B。\n"
         "- 竞彩作为二级校验。按平博、均欧、必发顺序确认热门，无独立锚则降低证据等级。费用差与单边挂单不能单独定性。\n"
         "- 模拟盈亏、比分成交量只观察。交易所撮合量不是净买入。风险分不是概率，同一市场的标签、反演比分和价格不可重复计票。证据不足可放弃。\n"
         "- 按赛果、净胜球和总进球分别判断。核对独立来源与时间，热门走弱不推导为必败。\n"
@@ -3126,6 +3151,61 @@ def pm_missing(item):
     return missing
 
 
+def legacy_prices(cache):
+    return any(ev.get(field) and stamp not in ev for ev in cache.get("events", [])
+               for field,stamp in (("euro","euro_updated"),("euro_pin","pin_updated")))
+
+
+def eligible_primary(event, now):
+    copy = dict(event or {})
+    apply_price_quality(copy, now)
+    return copy
+
+
+def select_quotes(jc, event, now):
+    eligible = eligible_primary(event, now)
+    for field, alt, stamp, alt_stamp in (
+            ("euro", "backup_euro", "euro_updated", "backup_euro_updated"),
+            ("euro_pin", "backup_pin", "pin_updated", "pin_updated")):
+        primary = market.triple(event.get(field))
+        if market.triple(jc.get(alt)) and (not primary or (
+                not market.triple(eligible.get(field)) and backup_odds.current_quote(jc.get(alt_stamp), now))):
+            jc[field] = jc[alt]
+            jc[stamp] = jc.get(alt_stamp)
+        else:
+            jc.pop(alt, None)
+            jc[field] = event.get(field) if primary else None
+            jc[stamp] = event.get(stamp)
+    jc["kelly_var"] = None if jc.get("backup_euro") else event.get("kelly_var")
+
+
+def anchor_feed(jc, source):
+    if source == "Betfair":
+        rows = market.ordered((jc.get("bfindex") or {}).get("sides"))
+        if market.triple([r.get("price") or r.get("bid_price") for r in rows]):
+            return "BFindex"
+        return jc.get("bf_back_feed","The Odds API")
+    return {"Pinnacle":jc.get("pin_feed"), "consensus":jc.get("euro_feed")}.get(source)
+
+
+def same_anchor(a,b):
+    return all(a.get(k) and a.get(k)==b.get(k) for k in ("anchor_source","anchor_feed"))
+
+
+def anchor_label(row):
+    label = {"Betfair":"必发","Pinnacle":"平博","consensus":"综合欧赔","NS":"捷报"}.get(row.get("anchor_source"))
+    return f"{label}（{row['anchor_feed']}）" if label and row.get("anchor_feed") else "来源未记录"
+
+
+def quality_line(item):
+    jc = item["jc"]
+    grade = ((item.get("quant") or {}).get("evidence") or {}).get("grade","未评级")
+    sides = (item.get("pm") or {}).get("by_side") or {}
+    pm = sum(bool(market.pm_effective(sides.get(k))) for k in market.SIDES)
+    label = anchor_label(jc) if jc.get("anchor_feed") else "暂无价格锚"
+    return html_lib.escape(f"{label} · 有效欧赔 {jc['price_quality']['valid_count']}/2 · PM有效 {pm}/3 · 证据 {grade}")
+
+
 def apply_price_quality(jc, now):
     """Preserve observed prices separately from 1X2 inputs allowed into the model."""
     jc["raw_pin"], jc["raw_consensus"] = jc.get("euro_pin"), jc.get("euro")
@@ -3146,7 +3226,8 @@ def apply_price_quality(jc, now):
             jc[max(ages,key=ages.get)] = None
     if "euro" in ages and not jc["euro"]:
         jc["kelly_var"] = jc["euro_soft"] = None
-    jc["price_quality"] = {"age_seconds":ages, "warning":"，".join(reasons)}
+    jc["price_quality"] = {"valid_count":sum(bool(market.triple(jc.get(k))) for k in ("euro_pin","euro")),
+                           "age_seconds":ages, "warning":"，".join(reasons)}
 
 
 def pin_freshness(jc):
@@ -3294,7 +3375,7 @@ def main():
         backup_history = {k:v for k,v in (prev_odds_cache.get("backup") or {}).items()
                           if isinstance(v, dict) and (k=="_daily" or time.time() - v.get("attempt", 0) < 28800)}
         new_odds_cache["backup"] = backup_history
-        odds_note += " · " + backup_odds.supplement(jc_matches, lambda j: match_odds_api_event(j, odds_events), _get_en_pair, _norm_en_text, backup_history)
+        odds_note += " · " + backup_odds.supplement(jc_matches, lambda j: eligible_primary(match_odds_api_event(j, odds_events), time.time()), _get_en_pair, _norm_en_text, backup_history)
     arb_rows, arb_note = fetch_arbworld_moneyway() if jc_matches else ([], "未拉取")
     bfindex_map, bfindex_note = load_latest_bfindex_data(biz_date) if jc_matches else ({}, "")
     bf_big_trades, bf_big_note = load_latest_bfindex_big_trades() if jc_matches else ([], "")
@@ -3371,15 +3452,9 @@ def main():
         espn_ev = match_espn_event(jc, espn_events)
         jc["home_logo"], jc["away_logo"], jc["espn_event_id"] = espn_ev["home_logo"], espn_ev["away_logo"], espn_ev["event_id"]
         jc["league_logo"] = get_league_logo_url(jc.get("league", ""))
-        jc["euro"], jc["euro_pin"], jc["kelly_var"] = ev_o.get("euro"), ev_o.get("euro_pin"), ev_o.get("kelly_var")
-        if not market.triple(jc["euro"]) and market.triple(jc.get("backup_euro")):
-            jc["euro"] = jc["backup_euro"]
-        if not market.triple(jc.get("euro_pin")):
-            jc["euro_pin"] = jc.get("backup_pin")
-        if not jc.get("backup_pin") and jc["euro_pin"]:
-            jc["pin_updated"] = ev_o.get("pin_updated")
+        select_quotes(jc, ev_o, time.time())
         jc["pin_feed"] = "API-Football" if jc.get("backup_pin") else "The Odds API" if jc["euro_pin"] else ""
-        jc["euro_soft"], jc["ah_water_split"] = ev_o.get("euro_soft"), ev_o.get("ah_water_split")
+        jc["euro_soft"], jc["ah_water_split"] = (None if jc.get("backup_euro") else ev_o.get("euro_soft")), ev_o.get("ah_water_split")
         jc["bf_back"], jc["bf_lay"], jc["asian"] = ev_o.get("bf_back"), ev_o.get("bf_lay"), ev_o.get("asian", "")
         jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
 
@@ -3397,6 +3472,7 @@ def main():
         jc["bfindex"] = bfi
         if bfi and len(bfi.get("sides", [])) == 3:
             if not jc["bf_back"] and all((s.get("bid_price") or 0) > 1.0 for s in bfi["sides"]):
+                jc["bf_back_feed"] = "BFindex"
                 jc["bf_back"] = [round(s["bid_price"], 2) for s in bfi["sides"]]
             if not jc["bf_lay"] and all((s.get("ask_price") or 0) > 1.0 for s in bfi["sides"]):
                 jc["bf_lay"] = [round(s["ask_price"], 2) for s in bfi["sides"]]
@@ -3445,19 +3521,18 @@ def main():
         source, prices = market.benchmark(jc)
         jc["anchor_prices"] = prices
         jc["anchor_source"] = source
+        jc["anchor_feed"] = anchor_feed(jc,source)
         if prices:
             def earlier(snapshot):
-                if source == "Pinnacle" and snapshot.get("pin_feed", "The Odds API") != jc["pin_feed"]:
-                    return None
-                if source == "consensus" and snapshot.get("euro_feed") != jc["euro_feed"]:
-                    return None
-                return snapshot.get("anchor_prices") if snapshot.get("anchor_source") == source else None
+                return snapshot.get("anchor_prices") if same_anchor(jc,snapshot) else None
             jc["pin_factor"] = calc_pinnacle_price_discovery(
                 list(prices), jc["had"], earlier(init_d), earlier(prev_d),
                 source={"Pinnacle": "平博", "consensus": "欧赔参考", "Betfair": "必发参考"}[source]
             )
         else:
             ns_live_euro = _parse_ns_live_euro(jc["ns_euro"])
+            if market.triple(ns_live_euro):
+                jc.update(anchor_source="NS",anchor_feed="捷报",anchor_prices=ns_live_euro)
             jc["pin_factor"] = calc_pinnacle_price_discovery(
                 ns_live_euro, jc["had"], _parse_ns_live_euro(init_d.get("ns_euro", "")), _parse_ns_live_euro(prev_d.get("ns_euro", "")), source="捷报参考"
             )
@@ -3483,7 +3558,7 @@ def main():
         cur_state = {
             "raw_pin":jc["raw_pin"], "raw_consensus":jc["raw_consensus"], "price_quality":jc["price_quality"],
             "euro_updated":jc["euro_updated"],
-            "anchor_source": source, "anchor_prices": prices, "pin_updated": jc.get("pin_updated"), "euro_feed": jc["euro_feed"], "pin_feed": jc["pin_feed"], "goal_line": jc.get("goal_line"),
+            "anchor_source": jc["anchor_source"], "anchor_feed":jc["anchor_feed"], "anchor_prices": jc["anchor_prices"], "pin_updated": jc.get("pin_updated"), "euro_feed": jc["euro_feed"], "pin_feed": jc["pin_feed"], "goal_line": jc.get("goal_line"),
             "home": jc["home"], "away": jc["away"], "bf_back": jc.get("bf_back"),
             "had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"], "euro_pin": jc["euro_pin"], "asian": jc["asian"],
             "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"], "jqs": jc["jqs"], "bf": jc["bf"],
@@ -3583,6 +3658,7 @@ def main():
                     "stars": stars,
                     "dir": direction,
                     "had": jc_r.get("had"),
+                    "anchor_source":jc_r.get("anchor_source"), "anchor_feed":jc_r.get("anchor_feed"),
                     "pin_probs": (jc_r.get("pin_factor") or {}).get("pin_probs"),
                     "bf_vol": bf_vol,
                     "pm_vol": pm_r["1x2"][tk].get("vol") if liquid else None,
@@ -3726,6 +3802,7 @@ def main():
             k3_sub += f"<br/>模拟盈亏比（{observed['source']}，仅观察）{ratios}"
         kpi_strip_html = (
             '<table role="presentation" style="width:100%;border-collapse:collapse;margin-bottom:12px;">'
+            + _mail_metric("数据质量", quality_line(it), "")
             + _mail_metric("价格锚公允概率", k1_main, _mail_panel(k1_sub))
             + _mail_metric("机构亚指倾向", _mail_panel(k2_main), k2_sub)
             + _mail_metric("资金面主信号", k3_main, _mail_panel(k3_sub))
