@@ -89,6 +89,18 @@ def team_keys(team, mapped, normalize):
     return {normalize(name) for name in (mapped,*ALIASES.get(team,())) if name} - {""}
 
 
+def quote_age(value, now):
+    try:
+        if value.endswith(("+00", "-00")):
+            value += ":00"
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if stamp.tzinfo:
+            return now - stamp.timestamp()
+    except (ValueError, AttributeError, TypeError, OverflowError, OSError):
+        pass
+    return None
+
+
 def pin_expiry(state, early):
     """Recompute the window from the last successful fetch, never from a cache read."""
     until = state.get("until", 0)
@@ -116,7 +128,7 @@ def supplement(matches, primary, names, normalize, history=None):
     fixtures = {}
     calls = hits = reused = missing = unmatched = invalid = deferred = 0
     history = history if history is not None else {}
-    composites = cooling = 0
+    composites = cooling = euro_wait = 0
     failure = "接口或格式异常"
 
     # Bound this account's free-plan usage across persisted workflow snapshots.
@@ -203,7 +215,8 @@ def supplement(matches, primary, names, normalize, history=None):
         for field in ("backup_pin", "pin_cache_minutes", "pin_retry_minutes", "backup_euro"):
             jc.pop(field, None)
         source = primary(jc) or {}
-        if triple(source.get("euro_pin")):
+        primary_pin = bool(triple(source.get("euro_pin")))
+        if primary_pin and triple(source.get("euro")):
             continue
         h,a = names(jc)
         home = team_keys(jc.get("home"),h,normalize)
@@ -218,11 +231,22 @@ def supplement(matches, primary, names, normalize, history=None):
         if triple(state.get("median")) and now < state.get("median_until",0) and not triple(source.get("euro")):
             jc["backup_euro"] = state["median"]
             reused += 1
-        if triple(state.get("prices")) and now < pin_expiry(state, early):
+        need_euro = not (triple(source.get("euro")) or triple(jc.get("backup_euro")))
+        need_pin = not primary_pin
+        if need_pin and triple(state.get("prices")) and now < pin_expiry(state, early):
             fetched = state.get("pin_fetched", state.get("early_attempt", now))
             jc["pin_cache_minutes"] = max(0, int((now-fetched)/60))
             jc["backup_pin"], jc["pin_updated"] = state["prices"], state["updated"]
-            reused += 1
+            reused += int(not jc.get("backup_euro"))
+            need_pin = False
+        if not need_pin:
+            # A consensus-only retry must not replace a valid Pinnacle line.
+            if not need_euro:
+                continue
+            if now-state.get("attempt", -86400) < (3600 if early else 1200):
+                euro_wait += 1
+                continue
+            pending.append((ts, home, away, jc, state, True, False))
             continue
         # A missing line is not a reason to repeat the same call on every trigger.
         delay = 600 if ts-now<=7200 else 1200
@@ -234,8 +258,8 @@ def supplement(matches, primary, names, normalize, history=None):
             jc["pin_retry_minutes"] = max(1, math.ceil((state["early_attempt"] + 3600 - now)/60))
             cooling += 1
             continue
-        pending.append((ts, home, away, jc, state, not triple(source.get("euro"))))
-    if not pending and not missing and not reused and not cooling:
+        pending.append((ts, home, away, jc, state, need_euro, True))
+    if not pending and not missing and not reused and not cooling and not euro_wait:
         return "API-Football无需补采（主源已覆盖）"
     if pending and not budget:
         return f"API-Football当日预算已用完，复用{reused}项"
@@ -244,13 +268,15 @@ def supplement(matches, primary, names, normalize, history=None):
     if pending and not manual and 0 <= now-gate.get("attempt",-1800) < 1800:
         return f"API-Football上次访问被拒，暂停补采30分钟（复用{reused}场）"
     def priority(item):
-        ts, _, _, _, state, _ = item
+        ts, _, _, _, state, _, need_pin = item
         left = ts-now
         tier = 0 if left<=7200 else 1 if left<=27000 else 2
-        return tier, bool(triple(state.get("prices")) and not state.get("miss_at")), state.get("attempt",0), ts
+        age = quote_age(state.get("updated"), now)
+        stale = age is not None and age >= 3600 and left <= 27000 and not state.get("miss_at")
+        return tier, not need_pin, not stale, state.get("attempt",0), ts
 
     try:
-        for index, (ts, home, away, jc, state, need_euro) in enumerate(sorted(pending,key=priority)):
+        for index, (ts, home, away, jc, state, need_euro, need_pin) in enumerate(sorted(pending,key=priority)):
             if ts-now>27000 and meter["left"]<=10:
                 deferred += len(pending)-index
                 break
@@ -267,7 +293,7 @@ def supplement(matches, primary, names, normalize, history=None):
                 deferred += len(pending)-index
                 break
             state["attempt"] = now
-            if ts-now > 27000:
+            if need_pin and ts-now > 27000:
                 state["early_attempt"] = now
             ids = [f["fixture"]["id"] for f in fixtures[day]
                    if f["fixture"]["status"]["short"] == "NS"
@@ -275,7 +301,8 @@ def supplement(matches, primary, names, normalize, history=None):
                    and normalize(f["teams"]["home"]["name"]) in home
                    and normalize(f["teams"]["away"]["name"]) in away]
             if len(ids) != 1:
-                state["miss_at"] = now
+                if need_pin:
+                    state["miss_at"] = now
                 unmatched += 1
                 continue
             rows = fetch("odds", fixture=ids[0], bet=1)
@@ -290,6 +317,8 @@ def supplement(matches, primary, names, normalize, history=None):
                           for row in rows if row["fixture"]["id"] == ids[0]]
                 state.update(median=composite,median_until=min(min(stamps)+10800,now+3600))
                 composites += 1
+            if not need_pin:
+                continue
             if quote and ts > time.time() + 1800:
                 jc["backup_pin"], jc["pin_updated"] = quote
                 state.pop("miss_at",None)
@@ -302,7 +331,7 @@ def supplement(matches, primary, names, normalize, history=None):
                 invalid += 1
     except (requests.RequestException, ValueError, LookupError, TypeError, AttributeError, OverflowError):
         return f"API-Football补齐平博{hits}场，综合补充{composites}场（{calls}次请求），补采异常（{failure}），已停止补采"
-    stats = [(cooling,"等待重试"), (composites,"另补综合欧赔"), (reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
+    stats = [(euro_wait,"综合欧赔等待重试"), (cooling,"等待重试"), (composites,"另补综合欧赔"), (reused,"缓存"), (missing,"缺队名"), (unmatched,"未唯一匹配"),
              (invalid,"缺有效平博报价"), (deferred,"额度轮候")]
     detail = "".join(f"，{name}{count}场" for count, name in stats if count)
     return f"API-Football补齐平博{hits}场（{calls}次请求）{detail}，日预算余{meter['left']}"
