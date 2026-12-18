@@ -49,12 +49,19 @@ class RecordTime(unittest.TestCase):
         with sync_playwright() as pw:
             browser=pw.chromium.launch(chromium_sandbox=True)
             page=browser.new_page()
-            page.route("**/*",lambda route:route.fulfill(content_type="text/html",body="""
+            page.route("**/*",lambda route:route.fulfill(content_type="text/html; charset=utf-8",body="""
+            <meta charset="utf-8">
             <style>span{display:inline-block;width:120px}</style>
             <span>开赛时间</span><span onclick="document.querySelector('main').prepend(document.querySelector('main').lastElementChild)">纪录时间</span>
             <main><div><span>12/18 16:40</span><span>12/18 11:34</span></div>
             <div><span>12/18 16:40</span><span>12/18 12:59</span></div></main>"""))
             page.goto("https://www.tycpzs.com/")
-            self.assertTrue(c.newest_first(page))
-            self.assertEqual(len(c.visible_records(page)[1]),2)
+            self.assertEqual(page.evaluate("document.characterSet"),"UTF-8")
+            self.assertEqual(page.get_by_text("纪录时间",exact=True).count(),1,"中文表头解码异常")
+            header,before=c.visible_records(page)
+            self.assertIsNotNone(header,"未定位唯一可见的纪录时间表头")
+            self.assertEqual(len(before),2,"未识别两笔交易时间")
+            self.assertEqual(before[1]-before[0],85*60,"排序前应为11:34、12:59")
+            self.assertTrue(c.newest_first(page),"点击表头后未确认降序")
+            self.assertEqual(c.visible_records(page)[1],before[::-1],"排序后应为12:59、11:34")
             browser.close()
