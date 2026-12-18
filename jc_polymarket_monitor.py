@@ -24,7 +24,7 @@ from bfindex_csv_parser import (
     load_latest_bfindex_data,
     load_latest_bfindex_big_trades,
     match_big_trades_for_match,
-    annotate_big_trades_delta,
+    annotate_big_trades_delta, recent_trade_window,
     build_bfindex_html,
     build_bfindex_ai_brief,
 )
@@ -217,7 +217,7 @@ LEAGUE_TO_ODDS_API = {
     "挪超": "soccer_norway_eliteserien", "瑞超": "soccer_sweden_allsvenskan",
     "日职": "soccer_japan_j_league", "J联赛": "soccer_japan_j_league",
     "韩职": "soccer_korea_kleague1", "澳超": "soccer_australia_aleague",
-    "美职": "soccer_usa_mls", "巴甲": "soccer_brazil_campeonato", "墨超": "soccer_mexico_ligamx",
+    "美职": "soccer_usa_mls", "美职足": "soccer_usa_mls", "巴甲": "soccer_brazil_campeonato", "墨超": "soccer_mexico_ligamx",
     "欧冠": "soccer_uefa_champs_league", "欧联": "soccer_uefa_europa_league", "欧罗巴": "soccer_uefa_europa_league",
     "欧协联": "soccer_uefa_europa_conference_league", "欧会杯": "soccer_uefa_europa_conference_league",
     "解放者杯": "soccer_conmebol_copa_libertadores", "南球杯": "soccer_conmebol_copa_sudamericana",
@@ -863,8 +863,11 @@ ARB_EN_ALIASES = {
 
 
 def _get_en_pair(jc: dict) -> tuple[str, str]:
-    h_en = strip_accents(TEAM_NAME_MAP.get(jc.get("home", ""), "") or jc.get("en_home", ""))
-    a_en = strip_accents(TEAM_NAME_MAP.get(jc.get("away", ""), "") or jc.get("en_away", ""))
+    def english(side):
+        team = jc.get(side,"")
+        return strip_accents(TEAM_NAME_MAP.get(team) or jc.get("en_"+side) or backup_odds.ALIASES.get(team,("",))[0])
+    h_en = english("home")
+    a_en = english("away")
     return h_en, a_en
 
 
@@ -1413,9 +1416,9 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v4.5", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v4.9", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
-            "euro_source": "Pinnacle" if jc.get("euro_pin") else ("API-Football median" if jc.get("backup_euro") else "consensus" if jc.get("euro") else ""),
+            "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
             "biz_date": old.get("biz_date") or biz_date, "match_num": jc["match_num"], "league": jc["league"],
             "home": jc["home"], "away": jc["away"], "kickoff": jc["kickoff_str"],
@@ -1453,6 +1456,16 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
     league_cache = {sk: v for sk, v in dict(prev_cache.get("leagues", {})).items() if (now_ts - v.get("ts", 0)) < 18 * 3600}
     remaining = prev_cache.get("remaining", "未知")
     cache_ttl_sec = max(ODDS_CACHE_HOURS, 4.5) * 3600
+    # If no late games need a fetch, spend at most one h2h credit on an uncovered early league.
+    early_only = False
+    if not due_sports and str(remaining).isdigit() and int(remaining) > 10:
+        early = sorted((m["kickoff_ts"],LEAGUE_TO_ODDS_API[m["league"]]) for m in jc_matches
+                       if m.get("league") in LEAGUE_TO_ODDS_API and m.get("kickoff_ts")
+                       and 27000 < m["kickoff_ts"]-now_ts <= 86400
+                       and LEAGUE_TO_ODDS_API[m["league"]] not in league_cache)
+        if early:
+            due_sports.add(early[0][1])
+            early_only = True
     fetched_now = []
     for sk in sorted(due_sports):
         if sk in league_cache and (now_ts - league_cache[sk].get("ts", 0)) < cache_ttl_sec:
@@ -1463,7 +1476,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         # A cached zero may be from the previous quota period. Allow one refresh probe.
         if str(remaining) == "0" and fetched_now:
             break
-        markets = ("h2h",) if str(remaining) in ("0", "1") else ("h2h,spreads", "h2h")
+        markets = ("h2h",) if early_only or str(remaining) in ("0", "1") else ("h2h,spreads", "h2h")
         for mk_try in markets:
             try:
                 resp = requests.get(url, params={"apiKey": ODDS_API_KEY, "regions": "eu", "markets": mk_try, "oddsFormat": "decimal"}, timeout=(6, 15))
@@ -1590,7 +1603,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         fetched_now.append(sk)
     all_events = [dict(ev, euro_pin=ev.get("euro_pin") if 0 <= now_ts-v["ts"] <= 10800 else None)
                   for v in league_cache.values() for ev in v.get("events", [])]
-    note = ("早盘省流（仅临场7.5h内）" if not due_sports else
+    note = ("主源本轮未请求（早盘省流或联赛未映射）" if not due_sports else
             f"更新{len(fetched_now)}个联赛" if fetched_now else
             "使用缓存" if due_sports.issubset(league_cache) else "未获取全部联赛")
     note += f" · The Odds API 额度状态 {remaining}"
@@ -1602,6 +1615,17 @@ def match_odds_api_event(jc: dict, odds_events: list) -> dict:
     target_sk = LEAGUE_TO_ODDS_API.get(jc.get("league", ""))
     ko_ts = jc.get("kickoff_ts")
 
+    # Prefer exact team aliases and aligned kickoff before the legacy name matcher.
+    if ko_ts:
+        odds_events = [ev for ev in odds_events if ev.get("commence_ts")
+                       and abs(ev["commence_ts"]-ko_ts)<=900
+                       and (not target_sk or not ev.get("sport_key") or ev["sport_key"]==target_sk)]
+        home = backup_odds.team_keys(jc.get("home"),h_en,_norm_en_text)
+        away = backup_odds.team_keys(jc.get("away"),a_en,_norm_en_text)
+        exact = [ev for ev in odds_events if _norm_en_text(ev.get("home","")) in home
+                 and _norm_en_text(ev.get("away","")) in away]
+        if exact:
+            return exact[0] if len(exact)==1 else {}
     # 1. 双侧精确匹配（若同名多场，优先同联赛且开赛时间最接近）
     if h_en and a_en:
         cands = [ev for ev in odds_events if _en_team_match(h_en, ev.get("home", "")) and _en_team_match(a_en, ev.get("away", ""))]
@@ -2104,7 +2128,16 @@ def fmt_betfair_html(bf_back: list | None, bf_lay: list | None) -> str:
     return " &nbsp;|&nbsp; ".join(parts) + "<br/><span style='color:#94a3b8;font-size:11px;'>(买Back / 卖Lay)</span>"
 
 
+def apply_500_euro(jc, bf500):
+    odds = market.triple((bf500 or {}).get("euro_500"))
+    if odds and not market.triple(jc.get("euro")):
+        jc["euro"] = list(odds)
+        jc["euro_feed"] = "500网欧赔参考"
+
+
 def calc_jc_euro_html(had: list | None, euro: list | None, euro_pin: list | None, prev_euro: list | None, init_euro: list | None) -> tuple[str, bool]:
+    if not market.triple(euro) and market.triple(euro_pin):
+        return "平博 " + " / ".join(f"{v:.2f}" for v in market.triple(euro_pin)), False
     if not euro or len(euro) < 3 or any(x is None for x in euro[:3]):
         return "", False
     pe = prev_euro if (prev_euro and len(prev_euro) >= 3) else [None, None, None]
@@ -2405,7 +2438,7 @@ def _build_match_brief(it: dict) -> dict:
         "jc_official_hhad_dist_pnl": jc.get("jc_official_hhad"),
         "jc_jqs_top5_probs": jc.get("jc_jqs_probs") or None,
         "jc_bf_top5_probs": jc.get("jc_bf_probs") or None,
-        "euro_avg": jc["euro"], "euro_avg_source": "API-Football中位数" if jc.get("backup_euro") else "主源" if jc["euro"] else "", "euro_pinnacle": jc["euro_pin"], "euro_soft": jc.get("euro_soft"), "ah_water_split": jc.get("ah_water_split"), "kelly_variance": jc["kelly_var"],
+        "euro_avg": jc["euro"], "euro_avg_source": jc.get("euro_feed",""), "euro_pinnacle": jc["euro_pin"], "euro_soft": jc.get("euro_soft"), "ah_water_split": jc.get("ah_water_split"), "kelly_variance": jc["kelly_var"],
         "odds_trajectory": (jc.get("odds_trajectory") or None) if len(jc.get("odds_trajectory") or []) >= 2 else None,
         "pinnacle_price_discovery": jc.get("pin_factor") or None,
         "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": None if bfindex_brief or bf500_brief else bf_arb_brief, "betfair_500_volume": None if bfindex_brief else bf500_brief,
@@ -2440,7 +2473,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
     client = Channels()
     models = client.order
     if not models or not items:
-        return {}, "V4.5 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V4.9 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2453,7 +2486,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V4.5 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V4.9 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -2692,7 +2725,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
 
     deadline = client.deadline
 
-    base_rules += "BF大单是会籍限量样本，按记录时间区分历史和新见数据；不能当作全市场实时资金流。" + audit.SCHEMA
+    base_rules += "BFindex大单只纳入近60分钟的会籍限量样本，缺失不等于没有交易，按记录时间区分历史和新见数据；不能当作全市场实时资金流。" + audit.SCHEMA
     batch_prompt_tail = "返回纯JSON对象，按比赛key逐场输出。"+audit.SCHEMA
 
     # 场次 <= 7 时单次深度推理完成；场次 > 7 时自动按 6 场拆批精析，避免单次上下文过载导致 Pro 超时降级
@@ -2875,6 +2908,10 @@ def main():
     arb_rows, arb_note = fetch_arbworld_moneyway() if jc_matches else ([], "未拉取")
     bfindex_map, bfindex_note = load_latest_bfindex_data(biz_date) if jc_matches else ({}, "")
     bf_big_trades, bf_big_note = load_latest_bfindex_big_trades() if jc_matches else ([], "")
+    trade_state = {}
+    if jc_matches:
+        bf_big_trades, trade_state, bf_big_note = recent_trade_window(
+            bf_big_trades,prev_snap.get("_bf_window"),time.time())
     if bf_big_note:
         bfindex_note = f"{bfindex_note} + {bf_big_note}" if bfindex_note else bf_big_note
     if bfindex_note:
@@ -2911,6 +2948,7 @@ def main():
     espn_events = fetch_espn_scoreboard_events(jc_matches) if jc_matches else []
 
     items, new_matches_snap, missing_teams, bf500_debug = [], dict(prev_matches), set(), []
+    extra_500 = 0
     bf500_cb = {"tripped": False, "fails": 0, "reason": ""}
 
     now_ts = time.time()
@@ -2930,9 +2968,9 @@ def main():
             jc["hours_left"] = None
             continue
 
-        if jc["home"] not in TEAM_NAME_MAP:
+        if not _get_en_pair(jc)[0]:
             missing_teams.add(jc["home"])
-        if jc["away"] not in TEAM_NAME_MAP:
+        if not _get_en_pair(jc)[1]:
             missing_teams.add(jc["away"])
 
         ev_o = match_odds_api_event(jc, odds_events)
@@ -2994,11 +3032,17 @@ def main():
         jc["ns_euro"], jc["ns_asian"] = ns["euro_text"], ns["asian_text"]
         jc["asian_lean"] = analyze_asian_lean(jc["ns_asian"], jc["asian"])
 
-        if not jc.get("bfindex") and jc.get("fid") and PROXY_500_URL and not bf500_cb["tripped"]:
+        jc["euro_feed"] = ("API-Football 中位数" if jc.get("backup_euro") else
+                           "The Odds API" if market.triple(jc["euro"]) else "")
+        odds_only = bool(jc.get("bfindex"))
+        need_extra = odds_only and not jc["euro_feed"] and not market.triple(jc["euro_pin"]) and extra_500 < 6
+        if (not odds_only or need_extra) and jc.get("fid") and PROXY_500_URL and not bf500_cb["tripped"]:
+            if need_extra:
+                extra_500 += 1
             bf500 = fetch_500_betfair(session_500, jc["fid"], debug_log=bf500_debug, cb_state=bf500_cb)
-            jc["bf500"] = bf500
-            if not jc["euro"] and bf500 and bf500.get("euro_500"):
-                jc["euro"] = bf500["euro_500"]
+            if not odds_only:
+                jc["bf500"] = bf500
+            apply_500_euro(jc,bf500)
             if not bf500_cb["tripped"]:
                 time.sleep(0.4)
 
@@ -3009,6 +3053,8 @@ def main():
         if prices:
             def earlier(snapshot):
                 if source == "Pinnacle" and snapshot.get("pin_feed", "The Odds API") != jc["pin_feed"]:
+                    return None
+                if source == "consensus" and snapshot.get("euro_feed") != jc["euro_feed"]:
                     return None
                 return snapshot.get("anchor_prices") if snapshot.get("anchor_source") == source else None
             jc["pin_factor"] = calc_pinnacle_price_discovery(
@@ -3021,9 +3067,11 @@ def main():
                 ns_live_euro, jc["had"], _parse_ns_live_euro(init_d.get("ns_euro", "")), _parse_ns_live_euro(prev_d.get("ns_euro", "")), source="捷报参考"
             )
 
-        euro_html, euro_flag = calc_jc_euro_html(jc["had"], jc["euro"], jc["euro_pin"], prev_d.get("euro"), init_d.get("euro"))
-        if jc.get("backup_euro"):
-            euro_html += "（API-Football 多家公司中位数）"
+        def same_euro(snapshot):
+            return snapshot.get("euro") if snapshot.get("euro_feed")==jc["euro_feed"] else None
+        euro_html, euro_flag = calc_jc_euro_html(jc["had"], jc["euro"], jc["euro_pin"], same_euro(prev_d), same_euro(init_d))
+        if euro_html and jc["euro_feed"]:
+            euro_html += "（"+jc["euro_feed"]+"）"
         pm_data = match_all_pm_events(jc, pm_events)
         cross_html, cross_data = build_cross_validation(jc, pm_data)
 
@@ -3033,7 +3081,7 @@ def main():
                 hist_pts = hist_pts[-12:]
 
         cur_state = {
-            "anchor_source": source, "anchor_prices": prices, "pin_feed": jc["pin_feed"], "goal_line": jc.get("goal_line"),
+            "anchor_source": source, "anchor_prices": prices, "euro_feed": jc["euro_feed"], "pin_feed": jc["pin_feed"], "goal_line": jc.get("goal_line"),
             "home": jc["home"], "away": jc["away"], "bf_back": jc.get("bf_back"),
             "had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"], "euro_pin": jc["euro_pin"], "asian": jc["asian"],
             "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"], "jqs": jc["jqs"], "bf": jc["bf"],
@@ -3044,9 +3092,9 @@ def main():
             init_d, init_time = cur_state, now_str
         else:
             if not init_d.get("euro") and jc["euro"]:
-                init_d = dict(init_d); init_d["euro"] = jc["euro"]
+                init_d = dict(init_d, euro=jc["euro"], euro_feed=jc["euro_feed"])
             if not init_d.get("euro_pin") and jc["euro_pin"]:
-                init_d = dict(init_d); init_d["euro_pin"] = jc["euro_pin"]
+                init_d = dict(init_d, euro_pin=jc["euro_pin"], pin_feed=jc["pin_feed"])
 
         anomalies = detect_anomalies(jc, init_d, prev_d, pm_data, euro_flag)
         if pm_data:
@@ -3076,13 +3124,17 @@ def main():
             "hrs": hrs_v,
             "pin": jc.get("euro_pin"), "pin_feed": jc.get("pin_feed"),
             "soft": jc.get("euro_soft") or jc.get("euro"),
+            "soft_feed": "The Odds API soft" if jc.get("euro_soft") else jc.get("euro_feed"),
             "asian": jc.get("asian") or None,
         }
         if traj_node["pin"] or traj_node["soft"]:
-            if not odds_traj or odds_traj[-1].get("bucket") != t_bucket or odds_traj[-1].get("pin") != traj_node["pin"] or odds_traj[-1].get("asian") != traj_node["asian"]:
+            if not odds_traj or any(odds_traj[-1].get(k) != traj_node[k]
+                                    for k in ("soft_feed","pin_feed","bucket","pin","soft","asian")):
                 odds_traj.append(traj_node)
                 odds_traj = odds_traj[-8:]
-        jc["odds_trajectory"] = odds_traj
+        jc["odds_trajectory"] = [node for node in odds_traj
+                                 if node.get("soft_feed")==traj_node["soft_feed"]
+                                 and node.get("pin_feed")==traj_node["pin_feed"]]
 
         new_matches_snap[key] = {"samples_v4": samples, "init": init_d, "prev": cur_state, "init_time": init_time, "history": hist_pts, "ai_history": ai_history, "odds_trajectory": odds_traj}
 
@@ -3143,7 +3195,7 @@ def main():
                 it_ref["ai_history"] = ah
                 new_matches_snap[k]["ai_history"] = ah
 
-    save_snapshot({"_updated_at": now_str, "_odds_cache": new_odds_cache, "matches": new_matches_snap})
+    save_snapshot({"_updated_at": now_str, "_bf_window": trade_state, "_odds_cache": new_odds_cache, "matches": new_matches_snap})
     if items:
         upsert_records_csv(items, biz_date, ai_map)
 
@@ -3182,7 +3234,7 @@ def main():
 
         raw_odds_pairs = [("竞彩胜平负", had_html), ("竞彩让球", hhad_html)]
         if it["euro_html"]:
-            raw_odds_pairs.append(("平均欧赔", f"<span style='color:#0369a1;'>{it['euro_html']}</span>"))
+            raw_odds_pairs.append(("欧赔参考", f"<span style='color:#0369a1;'>{it['euro_html']}</span>"))
         if pf_html := fmt_pin_factor_html(jc.get("pin_factor")):
             pf_label = "平博价格锚" if (jc["pin_factor"].get("source") or "平博") == "平博" else "价格锚参考"
             raw_odds_pairs.append((pf_label, pf_html))
@@ -3410,10 +3462,15 @@ def main():
     if items:
         no_pin = sum(not market.triple(it["jc"].get("euro_pin")) for it in items)
         no_euro = sum(not (market.triple(it["jc"].get("euro_pin")) or market.triple(it["jc"].get("euro"))) for it in items)
+        filled_500 = sum(it["jc"].get("euro_feed")=="500网欧赔参考" for it in items)
+        odds_note += f" · 500网欧赔补充{filled_500}场"
         odds_note += f" · 缺平博{no_pin}场，其中也缺综合欧赔{no_euro}场"
+    if bf_big_trades:
+        trade_hits = sum(bool(it["jc"].get("bf_big_trades")) for it in items)
+        bfindex_note += f" · 近1小时大单匹配{trade_hits}场"
     bf_parts = []
     if bfindex_note or bfindex_cnt > 0:
-        bf_parts.append(f"{bfindex_note}（命中 {bfindex_cnt} 场）")
+        bf_parts.append(f"{bfindex_note}（赛事表命中 {bfindex_cnt} 场）")
     bf_parts.append(f"{arb_note}（命中 {arb_matched_cnt} 场）")
     if bf500_cb["tripped"]:
         bf_parts.append("500已熔断")

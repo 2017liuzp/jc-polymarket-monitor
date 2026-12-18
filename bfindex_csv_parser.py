@@ -531,6 +531,32 @@ def find_latest_big_trade_csvs(max_age_hours: float = 36.0) -> dict[str, str]:
     return result
 
 
+def recent_trade_window(rows, previous, now):
+    """Track the visible limited export, using trade timestamps rather than file mtimes."""
+    recent, state, parts = [], {}, []
+    for market in BIG_TRADE_PATTERNS:
+        unique = {big_trade_uid(t):t for t in rows if t.get("market")==market
+                  and t.get("kickoff_ts",0) and t["kickoff_ts"] > now
+                  and 0 < (t.get("record_ts") or 0) <= now}
+        if not unique:
+            parts.append(market+"无有效记录")
+            continue
+        latest = max(t["record_ts"] for t in unique.values())
+        age = int((now-latest)//60)
+        prior = (previous or {}).get(market) or {}
+        ids = sorted(unique)
+        same = ids == prior.get("ids")
+        state[market] = dict(ids=ids,latest=latest)
+        live = [t for t in unique.values() if now-t["record_ts"] <= 3600]
+        recent.extend(live)
+        status = "·样本未变" if same else "·时间回退" if latest < prior.get("latest",0) else ""
+        if not live:
+            status += "·仅历史"
+        parts.append(f"{market}{len(ids)}笔·最新距今{age}分·近1小时{len(live)}笔{status}")
+    recent.sort(key=lambda t:t["record_ts"],reverse=True)
+    return recent,state,"BF大单限量样本（"+"/".join(parts)+"）"
+
+
 def load_latest_bfindex_big_trades(max_age_hours: float = 36.0) -> tuple[list[dict], str]:
     """加载并合并最新的 标盘 + 大小 + 亚盘 大额交易记录，过滤已过期场次。"""
     paths = find_latest_big_trade_csvs(max_age_hours=max_age_hours)
@@ -576,14 +602,14 @@ def _cn_fuzzy_eq(a: str, b: str) -> bool:
 
 
 def match_big_trades_for_match(home: str, away: str, all_big_trades: list[dict]) -> list[dict]:
-    """按主客队中文模糊匹配某场比赛的全部大额交易（按金额降序）。"""
+    """按主客队中文模糊匹配某场比赛的全部大额交易（按记录时间降序）。"""
     if not all_big_trades:
         return []
     matched = [
         t for t in all_big_trades
         if _cn_fuzzy_eq(home, t["home"]) and _cn_fuzzy_eq(away, t["away"])
     ]
-    matched.sort(key=lambda x: x["amount"], reverse=True)
+    matched.sort(key=lambda x: (x.get("record_ts") or 0,x["amount"]), reverse=True)
     return matched
 
 

@@ -453,6 +453,26 @@ def check_football_name(download, folder, market):
         return True
 
 
+def newest_first(page):
+    """Use only an explicit, unique record-time sorter. Do not alter export limits."""
+    header = page.locator('th[aria-sort]:visible,[role=columnheader][aria-sort]:visible').filter(
+        has_text=re.compile(r"^\s*[纪记紀記][录錄][时時][间間]\s*$"))
+    if header.count()!=1:
+        return False
+    for _ in range(3):
+        before = header.get_attribute("aria-sort",timeout=2500)
+        if before=="descending":
+            return True
+        if before not in ("none","ascending"):
+            return False
+        trusted(page)
+        step("按记录时间排序",header.click,timeout=3000)
+        page.wait_for_timeout(1200)
+        if header.get_attribute("aria-sort",timeout=2500)==before:
+            break
+    return header.get_attribute("aria-sort",timeout=2500)=="descending"
+
+
 def export(page, folder):
     started = business_day()
     for market in MARKETS:
@@ -470,6 +490,18 @@ def export(page, folder):
             select_competition(page,attempt)
             if market!="足球":
                 confirm_trade(page,market)
+                try:
+                    ordered = newest_first(page)
+                except Exception as err:
+                    trusted(page)
+                    if failure_code(err) != "timeout":
+                        raise
+                    ordered = False
+                    print(market,"排序超时，重新核对市场")
+                    confirm_trade(page,market)
+                print(market,"页面记录时间降序，导出以文件为准" if ordered else "页面未确认时间降序，按文件逐笔核对时间")
+                if ordered:
+                    confirm_trade(page,market)
             download = download_market(page,market)
             name = download.suggested_filename
             if business_day() != started:
