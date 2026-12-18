@@ -152,7 +152,7 @@ def archive(path, row, item):
     inputs = {k: jc.get(k) for k in ("euro_pin", "euro", "raw_pin", "raw_consensus", "price_quality", "euro_updated", "bf_back", "bf_lay", "kelly_var",
                                      "ns_asian", "ns_euro", "hours_left", "ah_water_split")}
     quant = item.get("quant") or {}
-    record = {"strategy_blocks": item.get("strategy_blocks", []), "observation_v4": item.get("observation_v4"), "prediction": row, "inputs": inputs, "pm": (item.get("pm") or {}).get("by_side"),
+    record = {"market_audit":item.get("market_audit"), "strategy_blocks": item.get("strategy_blocks", []), "observation_v4": item.get("observation_v4"), "prediction": row, "inputs": inputs, "pm": (item.get("pm") or {}).get("by_side"),
               "quant": {k: quant.get(k) for k in ("probs", "evidence", "goals", "upset_alert", "cross_market_ev", "source_label", "exchange_observation")}}
     line = json.dumps(record, ensure_ascii=False, default=str, allow_nan=False)
     with dest.open("a", encoding="utf-8") as out:
