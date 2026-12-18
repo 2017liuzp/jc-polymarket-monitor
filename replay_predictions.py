@@ -6,6 +6,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from verdict_v61 import reversal_report
 from quality_v60 import quality_report
 from audit_records import cohort, event_key, read_rows, strategy_report
 from modeling.evaluator import evaluate_settled_records
@@ -13,7 +14,7 @@ from modeling.evaluator import evaluate_settled_records
 
 def replay(root, database):
     results = {event_key(r): r for r in cohort(read_rows(root / "records.csv"))}
-    phases = {}
+    phases, reversals = {}, {}
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS matches(event_id TEXT PRIMARY KEY, result TEXT, score TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS snapshots(event_id TEXT, stamp TEXT, payload TEXT, PRIMARY KEY(event_id, stamp))")
@@ -36,6 +37,11 @@ def replay(root, database):
                                (event, stamp, phase, json.dumps(row, ensure_ascii=False)))
                     if event in results:
                         selected = phases.setdefault(phase, {})
+                        info = ((record.get("inputs") or {}).get("price_quality") or {}).get("verdict") or {}
+                        if str(info.get("change","")).startswith(("方向反转","反转待核")):
+                            group = reversals.setdefault(phase,{})
+                            if event not in group or dt > group[event][0]:
+                                group[event] = (dt,info,results[event]["result"])
                         if stamp > selected.get(event, {}).get("predicted_at", ""):
                             inputs = record.get("inputs") or {}
                             ages = (inputs.get("price_quality") or {}).get("age_seconds") or {}
@@ -48,7 +54,8 @@ def replay(root, database):
     output = {}
     for phase, selected in phases.items():
         rows = list(selected.values())
-        output[phase] = {"n": len(rows), "quality":quality_report(rows), "paired": evaluate_settled_records(rows)["paired"],
+        stats = reversal_report((v,r) for _,v,r in reversals.get(phase,{}).values())
+        output[phase] = {"n": len(rows), "reversals":stats, "quality":quality_report(rows), "paired": evaluate_settled_records(rows)["paired"],
                          "simulated": strategy_report(rows)}
     return output
 
