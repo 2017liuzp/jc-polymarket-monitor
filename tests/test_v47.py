@@ -42,16 +42,28 @@ class MarketRecovery(unittest.TestCase):
                 c.confirm_trade(page,'亚盘')
 
     def test_prefer_tabs(self):
-        cell,tab = Mock(),Mock()
-        cell.evaluate.return_value = (0,None)
-        tab.evaluate.return_value = (55,"true")
         page = Mock()
-        page.get_by_text.return_value.all.return_value = [cell,tab]
-        self.assertEqual(c.trade_control(page,["亚盘"]),(tab,"true"))
-        cell.evaluate.return_value = (55,"false")
-        with self.assertRaises(c.ExportMismatch):
-            c.trade_control(page,["亚盘"])
+        bar = page.locator.return_value
+        bar.count.return_value = 1
+        bar.filter.return_value = bar
+        buttons = bar.locator.return_value
+        exact = buttons.filter.return_value
+        exact.count.return_value = 1
+        exact.evaluate.return_value = "true"
+        self.assertEqual(c.trade_control(page,c.ALIASES["亚盘"]),(exact,"true"))
+        buttons.filter.assert_called_once()
+        page.get_by_text.assert_not_called()
+        exact.count.return_value = 2
+        with self.assertRaisesRegex(c.ExportMismatch,"同名按钮 2"):
+            c.trade_control(page,c.ALIASES["亚盘"])
 
+    def test_transition(self):
+        page = Mock(url="https://www.tycpzs.com/")
+        with patch.object(c,"trade_control",side_effect=[c.ExportMismatch("重绘"),(Mock(),"true")]), \
+             patch.object(c,"step") as step:
+            c.click(page,c.ALIASES["亚盘"])
+            page.wait_for_timeout.assert_called_once()
+            step.assert_not_called()
 
     @unittest.skipUnless(c.os.getenv("BF43_TEST_BROWSER"),"optional browser test")
     def test_actual_controls(self):
@@ -61,9 +73,15 @@ class MarketRecovery(unittest.TestCase):
             page = browser.new_page()
             page.route("**/*",lambda route:route.fulfill(content_type="text/html; charset=utf-8",body="""
                 <button>亚盘</button><button>导出数据</button>
+                <table><tr><td>亚盘</td><td>亚盘</td></tr></table>
+                <div class="breadcrumb-actions-flex-container"><button class="customBtn">亚盘</button></div>
                 <div class="breadcrumb-actions-flex-container">
                 <button class="customBtn active">标盘</button><button class="customBtn">大小</button>
                 <button class="customBtn" onclick="this.previousElementSibling.previousElementSibling.classList.remove('active');this.classList.add('active')">亚盘</button></div>
+                <script>
+                const bar = document.querySelectorAll('.breadcrumb-actions-flex-container')[1];
+                bar.insertAdjacentHTML('beforeend','<button class="customBtn">亚指</button>');
+                </script>
                 <div class="filter-actions-dock">
                     <span class="filter-btn"><span>导出数据</span></span>
                 </div>

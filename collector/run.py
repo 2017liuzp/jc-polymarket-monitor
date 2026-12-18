@@ -130,46 +130,45 @@ def find(page, labels):
 
 
 def trade_control(page, labels):
-    # Prefer a control inside the group of market tabs to a same-name table cell.
-    candidates = []
-    for label in labels:
-        for el in page.get_by_text(label,exact=True).all():
-            if not el.is_visible():
-                continue
-            score, state = el.evaluate(r"""el => {
-                const btn = el.closest('button,a,[role=tab],[role=button],[role=radio],.q-tab,.q-btn,li');
-                const node = btn || el;
-                if(node.matches('.breadcrumb-actions-flex-container button.customBtn'))
-                    return [100, String(node.classList.contains('active'))];
-                let score = btn ? 10 : 0;
-                if(node.matches('[role=tab],.q-tab')) score += 5;
-                let parent = node.parentElement;
-                for(let i=0;parent && i<4;i++,parent=parent.parentElement){
-                    const t = parent.innerText || '';
-                    if(t.length<500 && /[亚亞][盘盤指]/.test(t) && /大小/.test(t) && /[标標][盘盤]/.test(t)){
-                        score += 40-i;
-                        break;
-                    }
-                }
-                const state = node.getAttribute('aria-selected') ?? node.getAttribute('aria-pressed')
-                    ?? node.getAttribute('aria-checked');
-                return [score,state];
-            }""")
-            candidates.append((score,el,state))
-    if not candidates:
-        return None,None
-    best = max(x[0] for x in candidates)
-    winners = [(el,state) for score,el,state in candidates if score==best]
-    if len(winners)!=1:
-        raise ExportMismatch(labels[0]+" 同名市场控件无法区分")
-    return winners[0]
+    # Query buttons directly, never text descendants or rows of the trade table.
+    bar = page.locator(".breadcrumb-actions-flex-container:visible")
+    custom = bar.count() > 0
+    if custom:
+        groups = bar
+        for names in ALIASES.values():
+            pattern = re.compile(r"^\s*(?:"+"|".join(map(re.escape,names))+r")\s*$")
+            groups = groups.filter(has=page.locator("button.customBtn:visible").filter(has_text=pattern))
+        buttons = groups.locator("button.customBtn:visible")
+    else:
+        # Legacy markup without the BFindex toolbar.
+        buttons = page.locator("button:visible, [role=tab]:visible")
+    for label in dict.fromkeys(labels):
+        match = buttons.filter(has_text=re.compile(r"^\s*"+re.escape(label)+r"\s*$"))
+        count = match.count()
+        if count > 1:
+            raise ExportMismatch(f"{labels[0]} 同名按钮 {count} 个，市场栏模式 {custom}")
+        if count == 1:
+            if custom:
+                state = match.evaluate("el => String(el.classList.contains('active'))")
+            else:
+                state = match.evaluate("el => el.getAttribute('aria-selected') ?? el.getAttribute('aria-pressed')")
+            return match,state
+    return None,None
 
 
 def click(page, labels):
-    for _ in range(24):
+    for attempt in range(24):
         trusted(page)
         if labels in ALIASES.values():
-            el, _ = trade_control(page,labels)
+            try:
+                el, selected = trade_control(page,labels)
+            except ExportMismatch:
+                if attempt == 23:
+                    raise
+                page.wait_for_timeout(250)
+                continue
+            if el and selected == "true":
+                return
         else:
             el = find(page,labels)
         if el:
@@ -420,7 +419,13 @@ def confirm_trade(page, market):
     labels = ALIASES[market]
     for attempt in range(2):
         for _ in range(6):
-            el,state = trade_control(page,labels)
+            try:
+                el,state = trade_control(page,labels)
+            except ExportMismatch:
+                if attempt and _ == 5:
+                    raise
+                page.wait_for_timeout(250)
+                continue
             if el and state != "false":
                 return
             page.wait_for_timeout(250)
