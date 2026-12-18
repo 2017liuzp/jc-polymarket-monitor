@@ -3418,6 +3418,18 @@ def _mail_panel(fragment: str) -> str:
         css = re.sub(r"font-size:(?:9|10|11)(?:\.5)?px", "font-size:12px", css)
         if tag.lower().startswith(("<td ", "<th ")):
             css = re.sub(r"padding:([\d.]+px) [\d.]+px", r"padding:\1 3px", css)
+            # Include padding in percentage widths so the last column stays inside the card.
+            css = css.replace("text-align:right", "text-align:center")
+            css = css.replace("white-space:nowrap", "white-space:normal")
+            css = css.rstrip(";") + ";box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;"
+        elif tag.lower().startswith("<table "):
+            css = css.rstrip(";") + ";max-width:100%;box-sizing:border-box;"
+            if "table-layout:" not in css and "width:100%" in match.group(3):
+                css += "table-layout:fixed;"
+        elif tag.lower().startswith(("<span ", "<div ")):
+            css = css.replace("white-space:nowrap", "white-space:normal")
+            if "display:inline-block" in css:
+                css = css.rstrip(";") + ";max-width:100%;box-sizing:border-box;"
         return tag + quote + css + quote
 
     return re.sub(r"""(<[a-z]+\s+[^<>]*?\bstyle=)(["'])(.*?)\2""", style, fragment, flags=re.I | re.S)
@@ -3425,8 +3437,8 @@ def _mail_panel(fragment: str) -> str:
 
 def _mail_metric(label: str, value: str, detail: str) -> str:
     return (
-        '<tr><td style="width:34%;padding:9px 4px;border-bottom:1px solid #23324d;color:#aabad0;font-size:12px;">'
-        f'{label}</td><td style="padding:9px 4px;border-bottom:1px solid #23324d;text-align:right;">'
+        '<tr><td style="width:32%;box-sizing:border-box;padding:10px 5px;vertical-align:top;border-bottom:1px solid #23324d;color:#aabad0;font-size:12px;">'
+        f'{label}</td><td style="padding:9px 10px 9px 6px;vertical-align:top;border-bottom:1px solid #23324d;text-align:left;overflow-wrap:anywhere;">'
         f'<strong style="font-size:15px;">{value}</strong>'
         f'<div style="font-size:12px;color:#aabad0;">{detail}</div></td></tr>'
     )
@@ -3831,7 +3843,7 @@ def main():
 
     def kv_row(label: str, val_html: str, idx: int = 0) -> str:
         bg = "#ffffff" if idx % 2 == 0 else "#f8fafc"
-        return f"<tr style='background:{bg};'><td style='padding:7px 10px;width:92px;color:#64748b;font-weight:700;font-size:12.5px;vertical-align:top;white-space:nowrap;border-bottom:1px solid #e2e8f0;'>{label}</td><td style='padding:7px 10px;color:#0f172a;font-size:13px;line-height:1.65;border-bottom:1px solid #e2e8f0;'>{val_html}</td></tr>"
+        return f"<tr style='background:{bg};'><td style='padding:7px 10px;width:28%;color:#64748b;font-weight:700;font-size:12.5px;vertical-align:top;white-space:nowrap;border-bottom:1px solid #e2e8f0;'>{label}</td><td style='padding:7px 10px;color:#0f172a;font-size:13px;line-height:1.65;border-bottom:1px solid #e2e8f0;'>{val_html}</td></tr>"
 
     for it in items:
         jc, init_d, prev_d, pm = it["jc"], it["init"], it["prev"], it["pm"]
@@ -3919,7 +3931,7 @@ def main():
             ratios = " / ".join(f"{market.LABELS[k]}{v:+.1%}" for k, v in observed["ratios"].items())
             k3_sub += f"<br/>模拟盈亏比（{observed['source']}，仅观察）{ratios}"
         kpi_strip_html = (
-            '<table role="presentation" style="width:100%;border-collapse:collapse;margin-bottom:12px;">'
+            '<table role="presentation" style="width:100%;table-layout:fixed;border-collapse:collapse;margin-bottom:12px;">'
             + _mail_metric("数据质量", quality_line(it), "")
             + _mail_metric("价格锚公允概率", k1_main, _mail_panel(k1_sub))
             + _mail_metric("机构亚指倾向", _mail_panel(k2_main), k2_sub)
@@ -4066,14 +4078,14 @@ def main():
             </div>
             <div>{_mail_badge(level, tone) if level else ""}{''.join(badges)}{quick_links}</div>
           </div>
-          <div style="padding:0 10px 12px;">
+          <div style="padding:0 12px 12px;">
             {kpi_strip_html}
             <div style="max-width:708px;padding:10px 12px;background:#0f1624;border-left:3px solid #38bdf8;margin-bottom:16px;font-size:15px;line-height:1.7;">
               <div style="font-size:13px;font-weight:700;color:#38bdf8;margin-bottom:6px;">AI 智能体深度研判</div>
               {_mail_panel(evo_html)}{ai_html}
             </div>
             <div style="font-size:14px;font-weight:700;color:#7dd3fc;margin:12px 0 6px;">竞彩与欧亚盘口明细</div>
-            <table style="width:100%;border-collapse:collapse;font-size:13px;">
+            <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;">
               {_mail_panel(''.join(odds_rows))}
             </table>
             {_mail_panel(details)}
@@ -4164,7 +4176,7 @@ def main():
     <html><head><meta name="viewport" content="width=device-width,initial-scale=1.0">
     <meta name="color-scheme" content="dark"></head>
     <body style="margin:0;background:#070b14;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;">
-    <div style="background:#070b14;color:#e2e8f0;padding:12px 6px;overflow-wrap:anywhere;word-wrap:break-word;font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums;">
+    <div style="background:#070b14;color:#e2e8f0;padding:12px 12px 48px;overflow-wrap:anywhere;word-wrap:break-word;font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums;">
       <div style="max-width:840px;margin:0 auto;">
         <div style="padding:12px;margin-bottom:14px;background:#0f1624;border-radius:8px;">
           <div style="color:#7dd3fc;font-size:12px;font-weight:600;">绿茵风向标　/　{target_wk}赛前快照</div>
