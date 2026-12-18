@@ -162,7 +162,7 @@ def estimate_strategy(legs, models):
     for leg in legs:
         grade = (models[leg["match_num"]].get("evidence") or {}).get("grade")
         if grade not in ("A","B"):
-            return ev, "证据等级不足"
+            return ev, f"证据等级不足（{leg['match_num']}，{grade or '未知'}级）"
     return ev, ""
 
 
@@ -180,24 +180,28 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
               if isinstance(it,dict) and isinstance(it.get("jc"),dict) and it["jc"].get("match_num")}
     owner = next((it for it in items if isinstance(it,dict)), {})
     owner["strategy_blocks"] = []
+    empty_status = []
     validated, html_lines = [], []
 
-    def reject(name, reason, legs, ev=None):
-        entry = dict(strategy=name, reason=reason, ev=ev,
+    def reject(name, reason, legs, ev=None, category="资格校验"):
+        entry = dict(strategy=name, reason=reason, category=category, ev=ev,
                      legs=[{k:x[k] for k in ("match_num","pick","odd","goal_line")} for x in legs])
         # One copy per observation batch, including failures before any valid leg.
-        owner["strategy_blocks"].append(entry)
+        (empty_status if category in ("主动空仓","无候选") else owner["strategy_blocks"]).append(entry)
         html_lines.append(f"<div><strong>【{name}】</strong>空仓（{escape(reason)}）</div>")
 
 
     for st_name, min_legs, max_legs, min_odd in STRATEGY_RULES:
         raw = ai_strategies.get(st_name)
         legs_raw = raw.get("legs") if isinstance(raw, dict) else None
-        if raw and not isinstance(legs_raw,list):
+        if raw and (not isinstance(raw,dict) or ("legs" in raw and not isinstance(legs_raw,list))):
             reject(st_name, "策略格式异常", [])
             continue
         if not legs_raw:
-            html_lines.append(f"<div><strong style='color:#1e3a8a;'>【{st_name}】</strong><span style='color:#64748b;'>今日空仓（无达标把握场次）</span></div>")
+            if st_name in ai_strategies and isinstance(raw,dict):
+                reject(st_name, "主动空仓，未提出组合", [], category="主动空仓")
+            else:
+                reject(st_name, "本轮未生成候选", [], category="无候选")
             continue
 
         legs_out, total_odd, min_ko_ts = [], 1.0, None
@@ -256,7 +260,8 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
             continue
         ev, block = estimate_strategy(legs_out, models)
         if block:
-            reject(st_name, block, legs_out, ev)
+            category = "非正EV" if ev is not None and ev<=0 else "证据不足" if ev is not None else "概率缺失或异常"
+            reject(st_name, block, legs_out, ev, category)
             continue
         total_odd = round(total_odd, 2)
         detail_str = " + ".join(
@@ -278,6 +283,7 @@ def validate_and_build_strategies(items: list, ai_strategies: dict | None) -> tu
     if risk_avoid:
         html_lines.append(f"<div style='margin-top:4px;'><strong style='color:#dc2626;'>【风险避坑】</strong>{escape(str(risk_avoid))}</div>")
 
+    owner["strategy_blocks"].extend(empty_status)
     return validated, "".join(html_lines)
 
 

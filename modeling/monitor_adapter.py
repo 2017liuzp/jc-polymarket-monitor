@@ -112,6 +112,21 @@ def _extract_total_line_and_odds(
     return 2.5, None
 
 
+def limit_price_evidence(jc, evidence):
+    """Apply a ceiling only. Other evidence requirements can still lower the grade."""
+    if not evidence:
+        return
+    valid = sum(bool(market.triple(jc.get(k))) for k in ("euro_pin","euro"))
+    warning = (jc.get("price_quality") or {}).get("warning")
+    reason = ("平博与综合欧赔均无有效报价", "仅一路有效欧赔", "")[valid]
+    for detail in (reason,warning):
+        if detail and detail not in evidence.setdefault("missing", []):
+            evidence["missing"].append(detail)
+    ceiling = ("C","B","A")[valid]
+    if evidence.get("grade") in ("A","B") and evidence["grade"] < ceiling:
+        evidence.update(grade=ceiling,label=reason,score=min(4 if valid==0 else 6,evidence.get("score",0)))
+
+
 def run_prematch_quant(
     jc: dict[str, Any],
     pm_data: dict[str, Any] | None = None,
@@ -184,12 +199,7 @@ def run_prematch_quant(
         )
         result = analyze_match(inp, cache=cache, enable_network=enable_network)
         if isinstance(result, dict):
-            evidence = result.get("evidence") or {}
-            warning = (jc.get("price_quality") or {}).get("warning")
-            if warning and evidence:
-                evidence.setdefault("missing", []).append(warning)
-                if evidence.get("grade") in ("A","B"):
-                    evidence.update(grade="C",label="报价时效受限",score=min(4,evidence.get("score",4)))
+            limit_price_evidence(jc, result.get("evidence"))
             result["exchange_observation"] = {"exposure": exposure, "heat": market.heat(jc)}
         return result
     except Exception:
