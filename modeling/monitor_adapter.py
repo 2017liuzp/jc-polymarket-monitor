@@ -48,7 +48,7 @@ def _extract_pm_signals(pm_data):
     quotes = pm_data.get("by_side", {})
     probs, asks = {}, {}
     for side, quote in quotes.items():
-        if not quote or float(quote.get("vol") or 0) < 2000:
+        if not market.pm_effective(quote):
             continue
         p = float(quote["prob"]) / 100
         if not 0 < p < 1:
@@ -57,7 +57,7 @@ def _extract_pm_signals(pm_data):
         ask = float(quote.get("best_ask") or 0)
         if 0 < ask < 1 and float(quote.get("ask_size") or 0) >= 1:
             asks[side] = ask
-    vol = sum(float(q.get("vol") or 0) for q in quotes.values() if q)
+    vol = sum(float(q.get("vol") or 0) for q in quotes.values() if market.pm_effective(q))
     return probs or None, asks, vol
 
 
@@ -184,6 +184,12 @@ def run_prematch_quant(
         )
         result = analyze_match(inp, cache=cache, enable_network=enable_network)
         if isinstance(result, dict):
+            evidence = result.get("evidence") or {}
+            warning = (jc.get("price_quality") or {}).get("warning")
+            if warning and evidence:
+                evidence.setdefault("missing", []).append(warning)
+                if evidence.get("grade") in ("A","B"):
+                    evidence.update(grade="C",label="报价时效受限",score=min(4,evidence.get("score",4)))
             result["exchange_observation"] = {"exposure": exposure, "heat": market.heat(jc)}
         return result
     except Exception:
