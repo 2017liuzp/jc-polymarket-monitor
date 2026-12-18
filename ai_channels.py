@@ -59,6 +59,22 @@ class Channels:
         primary = env("AI_PRIMARY", "DEEPSEEK").upper()
         self.order = [k for k in dict.fromkeys([primary,"DEEPSEEK","QWEN","OPENAI"]) if k in self.routes]
 
+    def check_direct_balance(self):
+        """Read only the boolean; never include balances, credentials or raw replies."""
+        route = self.routes.get("DEEPSEEK")
+        if not route or route[3] or route[0] != "https://api.deepseek.com":
+            return
+        try:
+            resp = requests.get("https://api.deepseek.com/user/balance",
+                                headers={"Authorization":"Bearer "+route[1]},
+                                timeout=(4,6),allow_redirects=False)
+            if resp.status_code == 200 and resp.json().get("is_available") is False:
+                self.disabled.add("DEEPSEEK")
+                self.order = [k for k in self.order if k != "DEEPSEEK"]
+                self.errors.append("DeepSeek 直连余额不足，本轮跳过")
+        except (requests.RequestException,ValueError,AttributeError):
+            pass  # A failed balance check must not disable an available model.
+
     def review_order(self, models):
         return sorted(models, key=lambda k: (k == models[0], k != "QWEN"))
 
