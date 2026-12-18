@@ -1416,7 +1416,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v4.9", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v5.0", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -1455,6 +1455,9 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
     due_sports = {LEAGUE_TO_ODDS_API[m["league"]] for m in jc_matches if m["league"] in LEAGUE_TO_ODDS_API and m.get("kickoff_ts") and 0 < (m["kickoff_ts"] - now_ts) <= window_hours * 3600}
     league_cache = {sk: v for sk, v in dict(prev_cache.get("leagues", {})).items() if (now_ts - v.get("ts", 0)) < 18 * 3600}
     remaining = prev_cache.get("remaining", "未知")
+    if not str(remaining).isascii() or not str(remaining).isdigit():
+        remaining = "未知"
+    problem = ""
     cache_ttl_sec = max(ODDS_CACHE_HOURS, 4.5) * 3600
     # If no late games need a fetch, spend at most one h2h credit on an uncovered early league.
     early_only = False
@@ -1479,24 +1482,37 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         markets = ("h2h",) if early_only or str(remaining) in ("0", "1") else ("h2h,spreads", "h2h")
         for mk_try in markets:
             try:
-                resp = requests.get(url, params={"apiKey": ODDS_API_KEY, "regions": "eu", "markets": mk_try, "oddsFormat": "decimal"}, timeout=(6, 15))
-                if "x-requests-remaining" in resp.headers:
+                resp = requests.get(url, params={"apiKey": ODDS_API_KEY, "regions": "eu", "markets": mk_try, "oddsFormat": "decimal"}, timeout=(6, 15), allow_redirects=False)
+                if re.fullmatch(r"[0-9]{1,12}",str(resp.headers.get("x-requests-remaining",""))):
                     remaining = resp.headers["x-requests-remaining"]
                 if resp.status_code != 422:
                     break
             except Exception as e:
-                remaining, resp = f"异常 {type(e).__name__}", None
+                problem, resp = f"异常 {type(e).__name__}", None
                 break
         if not resp or resp.status_code != 200:
             if resp is not None:
-                remaining = f"报错 HTTP {resp.status_code}"
+                problem = f"HTTP {resp.status_code}"
+                try:
+                    code = str(resp.json().get("error_code"))
+                except (ValueError, AttributeError):
+                    code = ""
+                reason = {"MISSING_KEY":"未收到密钥","INVALID_KEY":"密钥无效或未订阅",
+                          "DEACTIVATED_KEY":"密钥已停用","OUT_OF_USAGE_CREDITS":"额度已用尽"}.get(code)
+                if reason:
+                    problem += " " + reason
+                    remaining = "0" if code=="OUT_OF_USAGE_CREDITS" else "未知"
+                    break
+                if resp.status_code in (401,403):
+                    problem += " 访问被拒，需核对 ODDS_API_KEY 和订阅"
+                    remaining = "未知"
                 if resp.status_code in (401, 402, 403, 429):
                     break
             continue
         try:
             raw_events = resp.json()
         except Exception as e:
-            remaining = f"JSON异常 {type(e).__name__}"
+            problem = f"JSON异常 {type(e).__name__}"
             continue
         if not isinstance(raw_events, list):
             continue
@@ -1607,6 +1623,8 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             f"更新{len(fetched_now)}个联赛" if fetched_now else
             "使用缓存" if due_sports.issubset(league_cache) else "未获取全部联赛")
     note += f" · The Odds API 额度状态 {remaining}"
+    if problem:
+        note += "（" + problem + "）"
     return all_events, {"leagues": league_cache, "remaining": remaining}, note
 
 
@@ -2473,7 +2491,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
     client = Channels()
     models = client.order
     if not models or not items:
-        return {}, "V4.9 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V5.0 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2486,7 +2504,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V4.9 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V5.0 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]

@@ -16,10 +16,10 @@ def diagnose(errors, status):
         return "请求额度已用尽"
     if "ip address" in msg or "allowed ip" in msg:
         return "出口IP受限"
+    if "not subscribed" in msg or "subscription" in msg or "plan" in msg:
+        return "套餐限制" + ("（日期或赛季）" if "date" in msg or "season" in msg else "")
     if status==401 or any(k in msg for k in ("api key","apikey","api-key","token","invalid key")):
         return "请检查密钥及直连接口"
-    if "plan" in msg or "subscription" in msg:
-        return "套餐限制" + ("（日期或赛季）" if "date" in msg or "season" in msg else "")
     if status==403 or "access" in msg:
         return "访问被拒绝"
     return "接口错误，原因未确认"
@@ -95,6 +95,29 @@ def supplement(matches, primary, names, normalize, history=None):
     composites = cooling = 0
     failure = "接口或格式异常"
 
+    def account_status():
+        nonlocal calls
+        calls += 1
+        try:
+            response = requests.get("https://v3.football.api-sports.io/status",
+                                    headers={"x-apisports-key":key},timeout=(5,8),allow_redirects=False)
+            data = response.json()
+            if response.status_code != 200 or data.get("errors"):
+                return "账户检查：" + diagnose(data.get("errors"),response.status_code)
+            info = data["response"]
+            active = info["subscription"]["active"]
+            quota = info.get("requests",{})
+            used, cap = quota.get("current_day"), quota.get("limit_day")
+            if active is False:
+                return "订阅未激活"
+            if type(used) is int and type(cap) is int and used >= cap > 0:
+                return "当日额度已用尽"
+            if active is True:
+                return "订阅有效，请核对接口权限和出口IP"
+        except (requests.RequestException,ValueError,TypeError,AttributeError,KeyError):
+            pass
+        return "账户状态未确认"
+
     def fetch(resource, **params):
         nonlocal calls, failure
         calls += 1
@@ -109,7 +132,10 @@ def supplement(matches, primary, names, normalize, history=None):
             failure += "，非JSON响应"
             raise
         if r.status_code != 200 or obj.get("errors"):
-            failure += "，" + diagnose(obj.get("errors"),r.status_code)
+            reason = diagnose(obj.get("errors"),r.status_code)
+            failure += "，" + reason
+            if calls < budget and reason in ("访问被拒绝","请检查密钥及直连接口"):
+                failure += "，" + account_status()
             raise ValueError
         if not isinstance(obj["response"], list):
             raise ValueError

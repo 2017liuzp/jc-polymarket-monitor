@@ -62,6 +62,9 @@ def validate_export(file, m, now):
             raise InvalidCSV(m + " 交易市场、记录或时间异常")
         if trades:
             stamps = [t["record_ts"] for t in trades]
+            order = ("仅一个时间点，无法判序" if len(set(stamps)) < 2 else
+                     "文件时间降序" if stamps == sorted(stamps,reverse=True) else "文件未按时间降序")
+            print(m, order, f"近60分钟{sum(0 <= now-t <= 3600 for t in stamps)}笔")
             def stamp(ts):
                 return datetime.fromtimestamp(ts,bf.BJ_TZ).strftime("%m-%d %H:%M")
             print(m, len(trades), "笔，北京时间", stamp(min(stamps)), "至", stamp(max(stamps)))
@@ -455,12 +458,29 @@ def check_football_name(download, folder, market):
 
 def newest_first(page):
     """Use only an explicit, unique record-time sorter. Do not alter export limits."""
-    header = page.locator('th[aria-sort]:visible,[role=columnheader][aria-sort]:visible').filter(
-        has_text=re.compile(r"^\s*[纪记紀記][录錄][时時][间間]\s*$"))
-    if header.count()!=1:
+    direction = "aria-sort"
+    header = page.locator('[aria-sort]:visible').filter(
+        has_text=re.compile(r"^\s*(?:[纪记紀記][录錄]|成交|交易)[时時][间間]\s*[↑↓▲▼]?\s*$"))
+    count = header.count()
+    if count == 0:
+        # A custom grid may use an icon with an accessible label.
+        header = page.locator(",".join(f'[aria-sort][aria-label="{name}"]:visible'
+                                      for name in ("纪录时间","记录时间","成交时间","交易时间")))
+        count = header.count()
+    if count == 0:
+        direction = "data-sort-direction"
+        header = page.locator('button[data-sort-direction]:visible,'
+                              '[role=button][data-sort-direction]:visible').filter(
+            has_text=re.compile(r"^\s*(?:[纪记紀記][录錄]|成交|交易)[时時][间間]\s*[↑↓▲▼]?\s*$"))
+        count = header.count()
+    if count!=1:
+        print("可识别的时间排序控件数量",count)
         return False
-    for _ in range(3):
-        before = header.get_attribute("aria-sort",timeout=2500)
+    def state():
+        raw = header.get_attribute(direction,timeout=2500)
+        return {"asc":"ascending","desc":"descending"}.get(raw,raw)
+    for _ in range(2):
+        before = state()
         if before=="descending":
             return True
         if before not in ("none","ascending"):
@@ -468,9 +488,9 @@ def newest_first(page):
         trusted(page)
         step("按记录时间排序",header.click,timeout=3000)
         page.wait_for_timeout(1200)
-        if header.get_attribute("aria-sort",timeout=2500)==before:
+        if state()==before:
             break
-    return header.get_attribute("aria-sort",timeout=2500)=="descending"
+    return state()=="descending"
 
 
 def export(page, folder):
