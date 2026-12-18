@@ -1,5 +1,6 @@
 """Optional API-Football v3 pre-match Pinnacle 1X2 fallback."""
 from datetime import datetime, timezone
+import math
 import os
 import time
 from statistics import median
@@ -86,6 +87,22 @@ ALIASES = {
 
 def team_keys(team, mapped, normalize):
     return {normalize(name) for name in (mapped,*ALIASES.get(team,())) if name} - {""}
+
+
+def pin_expiry(state, early):
+    """Recompute the window from the last successful fetch, never from a cache read."""
+    until = state.get("until", 0)
+    fetched = state.get("pin_fetched")
+    if fetched is None:
+        # Only migrate legacy entries whose 15-minute TTL proves a successful fetch.
+        fetched = state.get("early_attempt")
+        if fetched is None or until != fetched + 900 or state.get("miss_at"):
+            return until
+    try:
+        stamp = datetime.fromisoformat(state["updated"].replace("Z", "+00:00")).timestamp()
+    except (KeyError, ValueError, AttributeError, OverflowError):
+        return 0
+    return min(stamp + 10800, fetched + (3600 if early else 900))
 
 
 def supplement(matches, primary, names, normalize, history=None):
@@ -181,6 +198,10 @@ def supplement(matches, primary, names, normalize, history=None):
         return "API-Football等待补采窗口（赛前24小时至30分钟）"
     pending = []
     for jc in active:
+        if jc.get("backup_pin"):
+            jc.pop("pin_updated", None)
+        for field in ("backup_pin", "pin_cache_minutes", "pin_retry_minutes", "backup_euro"):
+            jc.pop(field, None)
         source = primary(jc) or {}
         if triple(source.get("euro_pin")):
             continue
@@ -197,16 +218,20 @@ def supplement(matches, primary, names, normalize, history=None):
         if triple(state.get("median")) and now < state.get("median_until",0) and not triple(source.get("euro")):
             jc["backup_euro"] = state["median"]
             reused += 1
-        if triple(state.get("prices")) and now < state.get("until", 0):
+        if triple(state.get("prices")) and now < pin_expiry(state, early):
+            fetched = state.get("pin_fetched", state.get("early_attempt", now))
+            jc["pin_cache_minutes"] = max(0, int((now-fetched)/60))
             jc["backup_pin"], jc["pin_updated"] = state["prices"], state["updated"]
             reused += 1
             continue
         # A missing line is not a reason to repeat the same call on every trigger.
         delay = 600 if ts-now<=7200 else 1200
         if not early and not history.get("_access") and 0 <= now-state.get("miss_at",-86400)<delay:
+            jc["pin_retry_minutes"] = max(1, math.ceil((state["miss_at"] + delay - now)/60))
             cooling += 1
             continue
         if early and not history.get("_access") and 0 <= now-state.get("early_attempt",-86400) < 3600:
+            jc["pin_retry_minutes"] = max(1, math.ceil((state["early_attempt"] + 3600 - now)/60))
             cooling += 1
             continue
         pending.append((ts, home, away, jc, state, not triple(source.get("euro"))))
@@ -222,7 +247,7 @@ def supplement(matches, primary, names, normalize, history=None):
         ts, _, _, _, state, _ = item
         left = ts-now
         tier = 0 if left<=7200 else 1 if left<=27000 else 2
-        return tier, state.get("attempt",0), ts
+        return tier, bool(triple(state.get("prices")) and not state.get("miss_at")), state.get("attempt",0), ts
 
     try:
         for index, (ts, home, away, jc, state, need_euro) in enumerate(sorted(pending,key=priority)):
@@ -270,7 +295,8 @@ def supplement(matches, primary, names, normalize, history=None):
                 state.pop("miss_at",None)
                 hits += 1
                 updated = datetime.fromisoformat(quote[1].replace("Z", "+00:00")).timestamp()
-                state.update(prices=quote[0], updated=quote[1], until=min(updated+10800, now+900))
+                state.update(prices=quote[0], updated=quote[1], pin_fetched=now,
+                             until=min(updated+10800, now+(3600 if ts-now>27000 else 900)))
             else:
                 state["miss_at"] = now
                 invalid += 1
