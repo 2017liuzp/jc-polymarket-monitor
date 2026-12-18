@@ -456,6 +456,78 @@ def check_football_name(download, folder, market):
         return True
 
 
+_RECORD_HEADER = re.compile(r"^\s*[纪记紀記][录錄][时時][间間]\s*[↑↓▲▼]?\s*$")
+_CELL_TIME = re.compile(r"^\s*\d{1,2}/\d{1,2}\s+\d{1,2}:\d{2}\s*$")
+
+
+def visible_records(page):
+    header = page.get_by_text(_RECORD_HEADER).and_(page.locator(":visible"))
+    if header.count()!=1:
+        return None, []
+    box = header.bounding_box()
+    if not box or not 0 < box["width"] < 300:
+        return None, []
+    # Independent custom divs: distinguish kickoff (left) from record time (right).
+    raw = page.get_by_text(_CELL_TIME).evaluate_all("""(cells,h) => {
+        const x = h.x + h.width/2, y = h.y + h.height;
+        const rows = [];
+        for (const e of cells) {
+            const b = e.getBoundingClientRect();
+            const cx = b.left+b.width/2, cy = b.top+b.height/2;
+            if (!b.width || !b.height || b.width>240 || cy<=y || cy>=innerHeight ||
+                Math.abs(cx-x)>Math.max(40,h.width/2) ||
+                !e.contains(document.elementFromPoint(cx,cy))) continue;
+            rows.push([cy,e.innerText.trim()]);
+        }
+        return rows.sort((a,b)=>a[0]-b[0]).map(r=>r[1]);
+    }""",box)
+    now = datetime.fromtimestamp(time.time(),bf.BJ_TZ)
+    stamps = []
+    for value in raw:
+        candidates = []
+        for year in (now.year-1,now.year,now.year+1):
+            try:
+                dt = datetime.strptime(f"{year}/{value}","%Y/%m/%d %H:%M").replace(tzinfo=bf.BJ_TZ)
+                candidates.append(dt.timestamp())
+            except ValueError:
+                continue
+        if not candidates:
+            return None, []
+        stamps.append(min(candidates,key=lambda t:abs(t-now.timestamp())))
+    return header, stamps
+
+
+def sort_record_column(page):
+    for attempt in range(3):
+        header, stamps = visible_records(page)
+        if not header or len(stamps)<2:
+            return False
+        if len(set(stamps))>1 and stamps==sorted(stamps,reverse=True):
+            return True
+        if attempt==2:
+            break
+        trusted(page)
+        step("点击纪录时间表头",header.click,timeout=3000)
+        page.wait_for_timeout(1200)
+    return False
+
+
+def compare_latest(folder,market,latest):
+    file = folder/(market+".csv")
+    if not file.is_file() or not 0 < file.stat().st_size <= 12_000_000:
+        return
+    trades = bf.parse_bfindex_big_trades_csv(str(file))
+    last = max((t.get("record_ts") or 0 for t in trades),default=0)
+    display = datetime.fromtimestamp(latest,bf.BJ_TZ).strftime("%m/%d %H:%M")
+    if not last:
+        result = "CSV无可比时间"
+    elif latest//60 > last//60:
+        result = f"CSV落后网页{int(latest//60-last//60)}分钟"
+    else:
+        result = "CSV最新时间不早于网页可见记录"
+    print(market,"网页可见最新",display,result)
+
+
 def newest_first(page):
     """Use only an explicit, unique record-time sorter. Do not alter export limits."""
     direction = "aria-sort"
@@ -473,6 +545,8 @@ def newest_first(page):
                               '[role=button][data-sort-direction]:visible').filter(
             has_text=re.compile(r"^\s*(?:[纪记紀記][录錄]|成交|交易)[时時][间間]\s*[↑↓▲▼]?\s*$"))
         count = header.count()
+    if count == 0:
+        return sort_record_column(page)
     if count!=1:
         print("可识别的时间排序控件数量",count)
         return False
@@ -507,11 +581,16 @@ def export(page, folder):
                     page.wait_for_timeout(1200)
                 click(page,ALIASES[market])
                 page.wait_for_timeout(800)
+            latest = None
             select_competition(page,attempt)
             if market!="足球":
                 confirm_trade(page,market)
                 try:
                     ordered = newest_first(page)
+                    _, visible = visible_records(page)
+                    if visible:
+                        latest = max(visible)
+                        ordered = len(set(visible))>1 and visible==sorted(visible,reverse=True)
                 except Exception as err:
                     trusted(page)
                     if failure_code(err) != "timeout":
@@ -520,8 +599,7 @@ def export(page, folder):
                     print(market,"排序超时，重新核对市场")
                     confirm_trade(page,market)
                 print(market,"页面记录时间降序，导出以文件为准" if ordered else "页面未确认时间降序，按文件逐笔核对时间")
-                if ordered:
-                    confirm_trade(page,market)
+                confirm_trade(page,market)
             download = download_market(page,market)
             name = download.suggested_filename
             if business_day() != started:
@@ -534,6 +612,8 @@ def export(page, folder):
                 break
             if attempt:
                 raise ExportMismatch(market+" 导出文件名或筛选条件不符，已重选一次")
+        if latest is not None:
+            compare_latest(folder,market,latest)
 
 
 def collect(mode,folder):
