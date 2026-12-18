@@ -4,6 +4,7 @@ import audit_records as audit
 import market_v4 as market
 import quality_v60 as quality
 import verdict_v61 as verdicts
+import market_audit_v62 as market_audit
 import backup_odds
 from modeling.devig import parse_asian_line_str
 import html as html_lib
@@ -1435,7 +1436,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v6.1", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v6.2", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -1550,9 +1551,15 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         left = earliest.get(sk,float("inf")) - now_ts
         ttl = min(cache_ttl_sec, 1800 if left<=7200 else 3600) if left<=23400 else cache_ttl_sec
         if left <= 23400:
-            # Probe old or undated league data earlier, subject to the same daily reserve.
+            # Only schedule proactive probes for a listed fixture, respecting the reserve.
+            kickoffs = [j["kickoff_ts"] for j in jc_matches
+                        if LEAGUE_TO_ODDS_API.get(j.get("league"))==sk and j.get("kickoff_ts")
+                        and 1800<j["kickoff_ts"]-now_ts<=23400]
             for ev in league_cache.get(sk, {}).get("events", []):
-                if any(ev.get(k) and not backup_odds.current_quote(ev.get(stamp),now_ts)
+                if ev.get("commence_ts") and not any(abs(ev["commence_ts"]-t)<=900 for t in kickoffs):
+                    continue
+                if any(ev.get(k) and (not backup_odds.current_quote(ev.get(stamp),now_ts)
+                                      or backup_odds.refresh_due(ev.get(stamp),now_ts))
                        for k,stamp in (("euro","euro_updated"),("euro_pin","pin_updated"))):
                     ttl = min(ttl, 900 if left <= 7200 else 1800)
                     break
@@ -2726,7 +2733,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         client.check_direct_balance()
     models = client.order
     if not models or not items:
-        return {}, "V6.1 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V6.2 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2744,7 +2751,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V6.1 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V6.2 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -2938,12 +2945,16 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 size = 2
             elif client.tokens >= 4000 and len(audit_items) > 3 * budget:
                 size = 4
+            # Smaller review payloads when the existing call budget allows it.
+            if len(audit_items)>5 and "QWEN" in cand_models and budget >= (len(audit_items)+1)//2:
+                size = 2
             groups = [audit_items[i:i+size] for i in range(0,len(audit_items),size)]
             separate = len(groups)>1 and bool(draft_map.get("_strategies"))
             if separate:
                 groups.append([])
             res_c = {"revised_verdicts": {}, "revised_strategies": {}}
             reviewers = []
+            review_models = {}
             reviewed_by = {}
             confirmations = set()
             for group in groups:
@@ -2963,6 +2974,8 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                     scope += ("以下反转场次必须逐一核对。确认支持初判反转时，额外返回顶层字段"
                               ' "confirmed_directions":{"比赛原始key":"初判方向代码"}。'
                               "未确认保持为空对象。反转键 "+json.dumps(flips,ensure_ascii=False))
+                if group and not allow_strategy:
+                    scope += "只返回改动的比赛对象。text不超过90字，用中文标点，禁止字符串内换行或双引号。"
                 prompt = critic_rules + scope + json.dumps({"matches":payload,
                     "draft_strategies":draft_map.get("_strategies") if allow_strategy else None},
                     ensure_ascii=False,separators=(",",":"))
@@ -2977,6 +2990,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 reviewers.append(reviewer.split("/")[0])
                 confirmations.update(part.get("confirmed_directions",{}))
                 reviewed_by.update(dict.fromkeys(allowed_keys,reviewers[-1]))
+                review_models.update(dict.fromkeys(allowed_keys,reviewer))
                 res_c["revised_verdicts"].update(part["revised_verdicts"])
                 res_c["revised_strategies"].update(part["revised_strategies"])
             reviewer = "+".join(dict.fromkeys(reviewers))
@@ -2998,6 +3012,11 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 key = it["jc"]["key"]
                 before = audit.unpack(draft_map.get(key))[1].get("primary_1x2")
                 after = audit.unpack(out_map.get(key))[1].get("primary_1x2")
+                if key in reviewed_by:
+                    risks = [audit.unpack(mapping.get(key))[1].get("risk_level") for mapping in (draft_map,out_map)]
+                    it["review_trace"] = dict(author=authors.get(key) or "未知",reviewer=review_models[key],
+                        draft=before,final=after,risks=risks,confirmed=key in confirmations,edited=key in res_c["revised_verdicts"],
+                        reason=review_reason(draft_map.get(key),out_map.get(key)) or "无实质改动")
                 it["cross_review"] = bool(before and before==after and authors.get(key)
                                           and reviewed_by.get(key) and authors[key]!=reviewed_by[key]
                                           and (key not in reversal_keys or key in confirmations))
@@ -3765,6 +3784,7 @@ def main():
 
     eligible_items = [it for it in items if it["jc"]["phase"] == "临场" and audit.open_for_prediction(it["jc"])]
     validated_strategies, st_html = ([], "")
+    raw_strat = {}
     if eligible_items:
         raw_strat = ai_map.get("_strategies") if isinstance(ai_map.get("_strategies"), dict) else None
         if not raw_strat or not any(k in raw_strat for k in ("稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0")):
@@ -3782,6 +3802,13 @@ def main():
     else:
         risk = ai_map.get("_strategies")
         ai_map["_strategies"] = {"风险避坑": risk["风险避坑"]} if isinstance(risk, dict) and risk.get("风险避坑") else {}
+
+    blocks = eligible_items[0].get("strategy_blocks",[]) if eligible_items else []
+    nominations = market_audit.nomination_map(raw_strat,validated_strategies,blocks)
+    for it in items:
+        it["market_audit"] = market_audit.audit_item(it,nominations)
+    if eligible_items:
+        st_html = "<div>"+market_audit.summary(eligible_items)+"</div>"+st_html
 
     save_snapshot({"_500_breaker": bf500_cb if bf500_cb["tripped"] or bf500_cb.get("probe") else {}, "_updated_at": now_str, "_bf_window": trade_state, "_odds_cache": new_odds_cache, "matches": new_matches_snap})
     if items:
@@ -3895,7 +3922,8 @@ def main():
             k3_sub += f"<br/>模拟盈亏比（{observed['source']}，仅观察）{ratios}"
         kpi_strip_html = (
             '<table role="presentation" style="width:100%;border-collapse:collapse;margin-bottom:12px;">'
-            + _mail_metric("数据质量", quality_line(it), "")
+            + _mail_metric("数据质量", quality_line(it), html_lib.escape(market_audit.review_line(it["market_audit"]["review"])))
+            + _mail_metric("单项核算", "胜平负与让球", market_audit.market_html(it["market_audit"]))
             + _mail_metric("价格锚公允概率", k1_main, _mail_panel(k1_sub))
             + _mail_metric("机构亚指倾向", _mail_panel(k2_main), k2_sub)
             + _mail_metric("资金面主信号", k3_main, _mail_panel(k3_sub))

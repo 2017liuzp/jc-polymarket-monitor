@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from verdict_v61 import reversal_report
+from market_audit_v62 import calibration
 from quality_v60 import quality_report
 from audit_records import cohort, event_key, read_rows, strategy_report
 from modeling.evaluator import evaluate_settled_records
@@ -48,14 +49,14 @@ def replay(root, database):
                             quality = inputs.get("price_quality") or {}
                             feeds = {k:quality.get("pin_feed" if k=="euro_pin" else "euro_feed") for k in ages}
                             grade = ((record.get("quant") or {}).get("evidence") or {}).get("grade")
-                            selected[event] = dict(row, _grade=grade, _ages=ages, _feeds=feeds,
+                            selected[event] = dict(row, _market_audit=record.get("market_audit"), _grade=grade, _ages=ages, _feeds=feeds,
                                                    _valid=[k for k in ages if inputs.get(k)],status="settled", score=results[event]["score"],
                                                    result=results[event]["result"])
     output = {}
     for phase, selected in phases.items():
         rows = list(selected.values())
         stats = reversal_report((v,r) for _,v,r in reversals.get(phase,{}).values())
-        output[phase] = {"n": len(rows), "reversals":stats, "quality":quality_report(rows), "paired": evaluate_settled_records(rows)["paired"],
+        output[phase] = {"n": len(rows), "reversals":stats, "quality":quality_report(rows), "market_calibration":calibration(rows), "paired": evaluate_settled_records(rows)["paired"],
                          "simulated": strategy_report(rows)}
     return output
 

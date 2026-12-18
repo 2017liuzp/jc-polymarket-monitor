@@ -93,6 +93,10 @@ _STOP_TOKENS = {
 
 # Canonical English aliases to bridge Understat / FotMob / Polymarket naming variations
 EN_CANONICAL_ALIASES: dict[str, str] = {
+    "1 fc nurnberg":"nurnberg", "1 fc nuernberg":"nurnberg", "fc nurnberg":"nurnberg",
+    "vfl osnabruck":"osnabruck", "west brom":"west bromwich albion",
+    "west bromwich":"west bromwich albion", "heracles almelo":"heracles",
+    "ogc nice":"nice", "toulouse fc":"toulouse", "bv de graafschap":"de graafschap",
     "man city": "manchester city",
     "man utd": "manchester united",
     "man united": "manchester united",
@@ -161,6 +165,9 @@ EN_CANONICAL_ALIASES: dict[str, str] = {
 
 # Extended CN -> EN mappings layered on top of jc_polymarket_monitor.TEAM_NAME_MAP
 CN_TO_EN_EXTRA: dict[str, str] = {
+    "纽伦堡":"nurnberg", "奥斯纳":"osnabruck", "奥斯纳布吕克":"osnabruck",
+    "西布罗姆":"west bromwich albion", "谢菲联":"sheffield united",
+    "格拉夫":"de graafschap", "格拉夫夏普":"de graafschap", "赫拉克勒":"heracles",
     "阿森纳": "arsenal",
     "利物浦": "liverpool",
     "曼城": "manchester city",
@@ -389,3 +396,9 @@ def match_team_in_candidates(
     if best_fuzzy is not None and best_ratio >= min_ratio:
         return best_fuzzy
     return None
+
+
+def strict_team_key(name):
+    raw = str(name or "").strip()
+    return normalize_en_key(CN_TO_EN_EXTRA.get(raw) or _MONITOR_TEAM_MAP.get(raw)
+                            or (raw if raw.isascii() else ""))
