@@ -99,18 +99,42 @@ def review_line(trace):
 
 
 def market_html(record):
-    lines = []
+    """Keep the three outcomes side by side, even in narrow mail clients."""
+    rows = []
     for pool,book in record["markets"].items():
         name = "胜平负" if pool=="had" else "让球 "+str(record.get("line") or "")
-        if book["probs"] is None:
-            lines.append(escape(name+" · 未计算 · "+book["options"][0]["status"]))
-            continue
-        parts = []
-        for p,opt in zip(book["probs"],book["options"]):
-            price = "—" if opt["ev"] is None else f"{opt['ev']:+.1%}"
-            parts.append(f"{opt['pick']} {p:.1%} / {price} · {opt['status']}")
-        lines.append(escape(name+"（概率 / EV）")+"<br/>"+"<br/>".join(map(escape,parts)))
-    return "<br/>".join(lines)
+        cells = []
+        for i,opt in enumerate(book["options"]):
+            p = book["probs"][i] if book["probs"] else None
+            prob = "—" if p is None else f"{p:.1%}"
+            ev = "—" if opt["ev"] is None else f"{opt['ev']:+.1%}"
+            cells.append(
+                '<td width="33%" valign="top" style="padding:5px 2px;border-top:1px solid #293650;">'
+                f'<b>{escape(opt["pick"])} {prob}</b><br/>EV {ev}<br/>'
+                f'<span style="color:#aabad0;">{escape(opt["status"])}</span></td>')
+        rows.append(f'<tr><th colspan="3" style="text-align:left;padding:4px;color:#7dd3fc;background:#1a263d;">{escape(name)}</th></tr>'
+                    +'<tr>'+''.join(cells)+'</tr>')
+    return ('<table width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;'
+            'border-collapse:collapse;text-align:center;font-size:12px;line-height:1.6;color:#e2e8f0;">'
+            +''.join(rows)+'</table>')
+
+
+def appendix_html(items, eligible_items):
+    if not items:
+        return ""
+    parts = ['<div style="background:#101624;padding:12px;border-radius:8px;color:#e2e8f0;'
+             'font-size:13px;line-height:1.7;overflow-wrap:anywhere;">'
+             '<strong style="color:#7dd3fc;">附录 · 单项核算与 AI 复核</strong>']
+    if eligible_items:
+        parts.append('<div>'+escape(summary(eligible_items))+'</div>')
+    for item in items:
+        jc,record = item["jc"],item["market_audit"]
+        title = " · ".join(str(jc.get(k) or "") for k in ("match_num","phase","home","away"))
+        parts.append('<div style="margin-top:14px;padding:8px;background:#131c2e;">'
+                     f'<strong>{escape(title)}</strong>'+market_html(record)
+                     +'<div style="padding-top:6px;color:#aabad0;word-break:break-all;">AI 复核 · '
+                     +escape(review_line(record["review"]))+'</div></div>')
+    return ''.join(parts)+'</div>'
 
 
 def summary(items):
