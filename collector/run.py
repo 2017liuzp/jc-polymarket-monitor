@@ -44,33 +44,39 @@ class InvalidCSV(Stop):
     pass
 
 
+def validate_export(file, m, now):
+    if not file.is_file() or not 0 < file.stat().st_size <= 12_000_000:
+        raise InvalidCSV(m + " 文件缺失或大小异常")
+    with file.open(encoding="utf-8-sig", newline="") as f:
+        rows = [r for r in csv.reader(f, strict=True) if any(c.strip() for c in r)]
+    if not rows or len(rows[0]) != (11 if m=="足球" else 12) or any(len(r) != len(rows[0]) for r in rows):
+        raise InvalidCSV(m + " 空文件或列数错误")
+    if m != "足球":
+        if not {"开赛时间","主队","客队","市场","大额","纪录时间","属性","选项","价位"} <= set(rows[0]):
+            raise InvalidCSV(m + " 缺少交易列")
+        trades = bf.parse_bfindex_big_trades_csv(str(file))
+        if len(trades) != len(rows)-1 or any(t["market"] != m or not t["record_ts"]
+                or not t["option"] or not t["price"] or t["price"] <= 1
+                or not t["kickoff_ts"] or t["record_ts"] > now+300
+                or t["record_ts"] > t["kickoff_ts"] for t in trades):
+            raise InvalidCSV(m + " 交易市场、记录或时间异常")
+        if trades:
+            stamps = [t["record_ts"] for t in trades]
+            def stamp(ts):
+                return datetime.fromtimestamp(ts,bf.BJ_TZ).strftime("%m-%d %H:%M")
+            print(m, len(trades), "笔，北京时间", stamp(min(stamps)), "至", stamp(max(stamps)))
+        else:
+            print(m, "0 笔")
+        return trades
+    return rows
+
+
 def validate(folder, now):
     for m in MARKETS:
-        file = folder / (m + ".csv")
-        if not file.is_file() or not 0 < file.stat().st_size <= 12_000_000:
-            raise InvalidCSV(m + " 文件缺失或大小异常")
-        with file.open(encoding="utf-8-sig", newline="") as f:
-            rows = [r for r in csv.reader(f, strict=True) if any(c.strip() for c in r)]
-        if not rows or len(rows[0]) != (11 if m=="足球" else 12) or any(len(r) != len(rows[0]) for r in rows):
-            raise InvalidCSV(m + " 空文件或列数错误")
+        rows = validate_export(folder/(m+".csv"), m, now)
         if m != "足球":
-            if not {"开赛时间","主队","客队","市场","大额","纪录时间","属性","选项","价位"} <= set(rows[0]):
-                raise InvalidCSV(m + " 缺少交易列")
-            trades = bf.parse_bfindex_big_trades_csv(str(file))
-            if len(trades) != len(rows)-1 or any(t["market"] != m or not t["record_ts"]
-                    or not t["option"] or not t["price"] or t["price"] <= 1
-                    or not t["kickoff_ts"] or t["record_ts"] > now+300
-                    or t["record_ts"] > t["kickoff_ts"] for t in trades):
-                raise InvalidCSV(m + " 交易市场、记录或时间异常")
-            if trades:
-                stamps = [t["record_ts"] for t in trades]
-                def stamp(ts):
-                    return datetime.fromtimestamp(ts,bf.BJ_TZ).strftime("%m-%d %H:%M")
-                print(m, len(trades), "笔，北京时间", stamp(min(stamps)), "至", stamp(max(stamps)))
-            else:
-                print(m, "0 笔")
             continue
-        data = bf.parse_bfindex_csv(str(file))
+        data = bf.parse_bfindex_csv(str(folder/"足球.csv"))
         blocks = sum(len(r)>5 and "买家挂牌" in r[1] and "成交量" in r[5] for r in rows)
         if not data or "买家挂牌" not in rows[0][1] or len(data)!=blocks or any(not re.fullmatch(r"周[一二三四五六日]\d{3}",k)
                 or not v["home"] or not v["away"] or not v["kickoff_ts"]
@@ -123,10 +129,47 @@ def find(page, labels):
     return None
 
 
+def trade_control(page, labels):
+    # Prefer a control inside the group of market tabs to a same-name table cell.
+    candidates = []
+    for label in labels:
+        for el in page.get_by_text(label,exact=True).all():
+            if not el.is_visible():
+                continue
+            score, state = el.evaluate(r"""el => {
+                const btn = el.closest('button,a,[role=tab],[role=button],[role=radio],.q-tab,.q-btn,li');
+                const node = btn || el;
+                let score = btn ? 10 : 0;
+                if(node.matches('[role=tab],.q-tab')) score += 5;
+                let parent = node.parentElement;
+                for(let i=0;parent && i<4;i++,parent=parent.parentElement){
+                    const t = parent.innerText || '';
+                    if(t.length<500 && /[亚亞][盘盤指]/.test(t) && /大小/.test(t) && /[标標][盘盤]/.test(t)){
+                        score += 40-i;
+                        break;
+                    }
+                }
+                const state = node.getAttribute('aria-selected') ?? node.getAttribute('aria-pressed')
+                    ?? node.getAttribute('aria-checked');
+                return [score,state];
+            }""")
+            candidates.append((score,el,state))
+    if not candidates:
+        return None,None
+    best = max(x[0] for x in candidates)
+    winners = [(el,state) for score,el,state in candidates if score==best]
+    if len(winners)!=1:
+        raise ExportMismatch(labels[0]+" 同名市场控件无法区分")
+    return winners[0]
+
+
 def click(page, labels):
     for _ in range(24):
         trusted(page)
-        el = find(page,labels)
+        if labels in ALIASES.values():
+            el, _ = trade_control(page,labels)
+        else:
+            el = find(page,labels)
         if el:
             step("点击"+str(labels[0]),el.click)
             return
@@ -271,7 +314,19 @@ def download_market(page, market):
     page.on("download", receive)
     page.on("dialog", handle_dialog)
     try:
-        click(page,["导出数据","導出數據","匯出資料"])
+        labels = ["导出数据","導出數據","匯出資料"]
+        panels = page.locator('[role=tabpanel]:visible,.q-tab-panel:visible')
+        for scope in (panels,page):
+            buttons = scope.locator('button:visible,[role=button]:visible,a:visible').filter(
+                has_text=re.compile("导出数据|導出數據|匯出資料"))
+            if buttons.count()==1:
+                trusted(page)
+                step("点击导出数据",buttons.click,timeout=6000)
+                break
+            if buttons.count()>1:
+                raise ExportMismatch(market+" 多个导出按钮无法区分")
+        else:
+            click(page,labels)
         deadline = time.monotonic()+40
         while time.monotonic()<deadline:
             trusted(page)
@@ -357,6 +412,36 @@ def business_day():
     return datetime.fromtimestamp(time.time(),bf.BJ_TZ).date()
 
 
+def confirm_trade(page, market):
+    labels = ALIASES[market]
+    for attempt in range(2):
+        el,state = trade_control(page,labels)
+        if el and state != "false":
+            return
+        if not attempt:
+            click(page,labels)
+            page.wait_for_timeout(1500)
+    raise ExportMismatch(market+" 选择竞彩后市场未激活")
+
+
+def check_football_name(download, folder, market):
+    # Some exports may use a common football filename. Never trust the name alone.
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        candidate = Path(tmp)/"candidate.csv"
+        download.save_as(candidate)
+        try:
+            trades = validate_export(candidate,market,time.time())
+        except (InvalidCSV,csv.Error,UnicodeError,ValueError) as exc:
+            print(market,"足球文件未通过交易校验",str(exc) if isinstance(exc,InvalidCSV) else type(exc).__name__)
+            return False
+        if not trades:
+            print(market,"无交易行，无法确定文件市场")
+            return False
+        candidate.replace(folder/(market+".csv"))
+        print(market,"足球文件名，已逐行核实交易市场")
+        return True
+
+
 def export(page, folder):
     started = business_day()
     for market in MARKETS:
@@ -365,8 +450,15 @@ def export(page, folder):
                 click(page,["足球"])
                 click(page,["未开赛","未開賽"])
             else:
+                if attempt:
+                    click(page,["足球"])
+                    click(page,["大额交易","大額交易"])
+                    page.wait_for_timeout(1200)
                 click(page,ALIASES[market])
+                page.wait_for_timeout(800)
             select_competition(page,attempt)
+            if market!="足球":
+                confirm_trade(page,market)
             download = download_market(page,market)
             name = download.suggested_filename
             if business_day() != started:
@@ -375,6 +467,8 @@ def export(page, folder):
                 download.save_as(folder/(market+".csv"))
                 break
             print(f"{market} 文件名不符，第{attempt+1}次，实际文件名 {name[:120]!r}",flush=True)
+            if market!="足球" and export_name_ok(name,"足球") and check_football_name(download,folder,market):
+                break
             if attempt:
                 raise ExportMismatch(market+" 导出文件名或筛选条件不符，已重选一次")
 
