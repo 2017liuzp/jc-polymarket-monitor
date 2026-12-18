@@ -53,6 +53,39 @@ def respond(request, folder=None, reason="failed"):
         git("push","--force-with-lease="+ref+":"+parent,"origin",rev+":"+ref)
 
 
+def verify_snapshot(rev,folder):
+    for m,path in FILES.items():
+        spec=rev+":"+path
+        if not 0 < int(git("cat-file","-s",spec)) <= 12000000:
+            raise SystemExit("文件大小异常")
+        (folder/(m+".csv")).write_bytes(subprocess.check_output(["git","show",spec],timeout=20))
+    if not validate(folder,time.time()):
+        raise SystemExit("比赛已进入截止窗口")
+
+
+def scheduled_handoff(base):
+    """Only yield to an independent, validated automatic push on main."""
+    git("fetch","--no-tags","origin","main")
+    head = git("rev-parse","FETCH_HEAD")
+    if head == base or not git("diff","--name-only",base,head,"--","bfindex_data"):
+        return False
+    meta = git("show","-s","--format=%ae%n%s",head).splitlines()
+    if (meta != ["bf43@users.noreply.github.com","data: BFindex complete snapshot"]
+            or git("rev-parse",head+"^") != base
+            or git("diff","--name-only",base,head,"--",".",*(":(exclude)"+p for p in FILES.values()))):
+        raise SystemExit("主分支数据有其他变更，未确认定时采集，停止写入")
+    with tempfile.TemporaryDirectory() as tmp:
+        verify_snapshot(head,Path(tmp))
+    note = f"定时采集 {head[:10]} 已提交并校验四份数据。由自动工作流负责分析，本次避免重复运行。"
+    with open(os.environ["GITHUB_OUTPUT"],"a") as env:
+        print("handoff=1",file=env)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as summary:
+            print(note,file=summary)
+    print(note)
+    return True
+
+
 def receive(ref, base, started):
     git("fetch","--no-tags","origin",ref)
     rev = git("rev-parse","FETCH_HEAD")
@@ -66,17 +99,10 @@ def receive(ref, base, started):
                           "paused":"采集已暂停，请查看服务器 status","empty":"没有符合时间窗口的比赛",
                           "login":"登录已失效，请在服务器登录"}.get(fields[2],"采集失败，请查看服务器日志"))
     with tempfile.TemporaryDirectory() as tmp:
-        folder=Path(tmp)
-        for m,path in FILES.items():
-            spec=rev+":"+path
-            if not 0 < int(git("cat-file","-s",spec)) <= 12000000:
-                raise SystemExit("文件大小异常")
-            (folder/(m+".csv")).write_bytes(subprocess.check_output(["git","show",spec],timeout=20))
-        if not validate(folder,time.time()):
-            raise SystemExit("比赛已进入截止窗口")
-        git("fetch","--no-tags","origin","main")
-        if git("diff","--name-only",base,"FETCH_HEAD","--","bfindex_data"):
-            raise SystemExit("已有更新的定时采集，取消重复分析")
+        folder = Path(tmp)
+        verify_snapshot(rev,folder)
+        if scheduled_handoff(base):
+            return
         for m,path in FILES.items():
             Path(path).parent.mkdir(exist_ok=True)
             Path(path).write_bytes((folder/(m+".csv")).read_bytes())
@@ -84,7 +110,12 @@ def receive(ref, base, started):
     if git("diff","--cached","--name-only"):
         git("-c","user.name=github-actions[bot]","-c","user.email=41898282+github-actions[bot]@users.noreply.github.com",
             "commit","-m","data: mobile BFindex refresh")
-        git("push","origin","HEAD:refs/heads/main")
+        try:
+            git("push","origin","HEAD:refs/heads/main")
+        except subprocess.CalledProcessError:
+            if scheduled_handoff(base):
+                return
+            raise
     with open(os.environ["GITHUB_ENV"],"a") as env:
         print("BF45_CAPTURED="+fields[3],file=env)
 
