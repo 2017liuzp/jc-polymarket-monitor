@@ -205,5 +205,18 @@ class EmailLayoutTests(unittest.TestCase):
         self.assertEqual(m.build_frozen_cards_section(dc2, set(), "2026-12-20", t0 + 90000), ("", 0))
 
 
+    def test_team_aliases_fix_santander_excelsior_elversberg(self):
+        # 周六008: Racing Santander full name in Odds API & PM
+        self.assertTrue(m._en_team_match("racing santander", "Real Racing Club de Santander"))
+        self.assertTrue(m._en_team_match("racing santander", "Sevilla vs Racing de Santander"))
+        # 周六014: SBV精英 -> excelsior
+        self.assertEqual(m._get_en_pair({"home": "SBV精英", "away": "阿尔克马"}), ("excelsior", "az alkmaar"))
+        self.assertTrue(m._en_team_match("excelsior", "Excelsior vs AZ Alkmaar"))
+        # 周六010: 埃沃斯堡 Nowscore Chinese aliases
+        for alt in ("艾禾斯堡", "埃尔弗斯贝格", "艾尔弗斯贝格"):
+            res = m.match_nowscore_odds("埃沃斯堡", "汉堡", [{"home": alt, "away": "汉堡", "euro_text": "2.1 3.4 3.2", "asian_text": "平手"}])
+            self.assertEqual(res["euro_text"], "2.1 3.4 3.2")
+
+
 if __name__ == "__main__":
     unittest.main()

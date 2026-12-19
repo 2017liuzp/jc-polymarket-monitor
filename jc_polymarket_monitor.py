@@ -59,6 +59,7 @@ CN_TEAM_ALIASES = {
     "狼队": "伍尔弗汉普顿", "诺丁汉": "诺丁汉森林", "布伦特": "布伦特福德",
     "葡体": "葡萄牙体育", "米堡": "米德尔斯堡", "谢菲联": "谢菲尔德联",
     "马姆洛迪": "马梅洛迪", "马姆洛迪日落": "马梅洛迪日落", "维迪斯": "维特斯",
+    "艾禾斯堡": "埃沃斯堡", "埃尔弗斯贝格": "埃沃斯堡", "艾尔弗斯贝格": "埃沃斯堡", "埃弗斯堡": "埃沃斯堡",
 }
 
 
@@ -343,6 +344,7 @@ TEAM_NAME_MAP = {
     # 荷甲 / 葡超 / 欧战高频球队 / 挪超 / 瑞超 / 巴甲
     "阿贾克斯": "ajax", "埃因霍温": "psv", "费耶诺德": "feyenoord",
     "阿尔克马": "az alkmaar", "阿尔克马尔": "az alkmaar", "特温特": "twente", "乌德勒支": "utrecht",
+    "SBV精英": "excelsior", "精英队": "excelsior", "鹿特丹精英": "excelsior",
     "奈梅亨": "nec", "海伦芬": "heerenveen", "前进之鹰": "go ahead",
     "鹿特丹斯": "sparta rotterdam", "鹿特丹斯巴达": "sparta rotterdam",
     "布雷达": "nac breda", "福图纳": "fortuna sittard",
@@ -871,6 +873,8 @@ ARB_EN_ALIASES = {
     "real madrid": ["r madrid", "real madrid"],
     "athletic": ["ath bilbao", "athletic bilbao", "athletic club"],
     "real sociedad": ["r sociedad", "real sociedad", "sociedad"],
+    "racing santander": ["real racing club de santander", "racing de santander", "racing santander", "santander"],
+    "excelsior": ["sbv excelsior", "excelsior rotterdam", "excelsior"],
     "bayern": ["bayern munich", "bayern munchen", "bayern"],
     "dortmund": ["borussia dortmund", "b dortmund", "dortmund"],
     "monchengladbach": ["b monchengladbach", "gladbach", "monchengladbach"],

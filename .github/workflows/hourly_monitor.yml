@@ -80,7 +80,7 @@ jobs:
           DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
           OPENAI_USE_RELAY: ${{ vars.OPENAI_USE_RELAY }}
           DEEPSEEK_USE_RELAY: ${{ vars.DEEPSEEK_USE_RELAY }}
-          AI_MAX_CALLS: ${{ vars.AI_MAX_CALLS }}
+          AI_MAX_CALLS: ${{ vars.AI_MAX_CALLS || '18' }}
           AI_MAX_OUTPUT_TOKENS: ${{ vars.AI_MAX_OUTPUT_TOKENS }}
           AI_SEARCH_CALLS: ${{ vars.AI_SEARCH_CALLS }}
           AI_QWEN_PLUS_FALLBACK: ${{ vars.AI_QWEN_PLUS_FALLBACK }}

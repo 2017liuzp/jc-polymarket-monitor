@@ -136,6 +136,9 @@ class Channels:
                     if code == "AllocationQuota.FreeTierOnly":
                         self.cooldown[model] = time.time() + 86400
                         return None, "免费额度已尽，暂停24小时"
+                    if code and any(k in str(code) for k in ("Unpurchased", "Model.AccessDenied", "ModelNotAllowed")):
+                        self.cooldown[model] = time.time() + 86400
+                        return None, f"模型未开通或无权访问（{code}），暂跳过"
                 if response.status_code in (401, 402, 403, 429):
                     self.disabled.add(name)
                 if name=="DEEPSEEK" and response.status_code==402:
