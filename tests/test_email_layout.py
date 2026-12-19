@@ -171,5 +171,39 @@ class EmailLayoutTests(unittest.TestCase):
         self.assertEqual(sat_low["cap"], 30)
 
 
+    def test_daily_frozen_cards_lifecycle_and_zero_network(self):
+        t0 = 1800000000
+        it1 = {"jc": {"key": "k1", "match_num": "周六001", "kickoff_ts": t0, "kickoff_str": "12-19 14:00", "home": "A", "away": "B", "league": "澳超"}}
+        it2 = {"jc": {"key": "k2", "match_num": "周六002", "kickoff_ts": t0 + 7200, "kickoff_str": "12-19 16:00", "home": "C", "away": "D", "league": "英超"}}
+        card1 = "<div style=\"margin:0 0 24px;\"><img src='https://a.espncdn.com/i/teamlogos/soccer/500/1.png'/>CARD_1</div>"
+        card2 = "<div style=\"margin:0 0 24px;\">CARD_2</div>"
+
+        # Round 1: both matches open -> cached, zero frozen
+        dc = m._update_daily_cards(None, "2026-12-19", [it1, it2], [card1, card2], "2026-12-19 13:50")
+        self.assertNotIn("espncdn.com", dc["cards"]["k1"]["card_html"])
+        sec0, cnt0 = m.build_frozen_cards_section(dc, {"k1", "k2"}, "2026-12-19", t0 - 600)
+        self.assertEqual((sec0, cnt0), ("", 0))
+
+        # Round 2: k1 started/finished, only k2 open -> k1 shown in frozen archive without updating k1
+        dc2 = m._update_daily_cards(dc, "2026-12-19", [it2], ["<div>CARD_2_NEW</div>"], "2026-12-19 15:50")
+        self.assertEqual(dc2["cards"]["k1"]["frozen_at"], "2026-12-19 13:50")
+        self.assertEqual(dc2["cards"]["k2"]["frozen_at"], "2026-12-19 15:50")
+        sec1, cnt1 = m.build_frozen_cards_section(dc2, {"k2"}, "2026-12-19", t0 + 1800)
+        self.assertEqual(cnt1, 1)
+        self.assertIn("已开赛归档", sec1)
+        self.assertIn("CARD_1", sec1)
+        self.assertNotIn("CARD_2_NEW", sec1)
+
+        # After 2+ hours past k1 kickoff -> marked 已完赛归档
+        sec2, cnt2 = m.build_frozen_cards_section(dc2, {"k2"}, "2026-12-19", t0 + 7500)
+        self.assertEqual(cnt2, 1)
+        self.assertIn("已完赛归档", sec2)
+
+        # Next day (new biz_date) -> automatically clears previous day's cards
+        dc_next = m._update_daily_cards(dc2, "2026-12-20", [], [], "2026-12-20 11:00")
+        self.assertEqual(dc_next["cards"], {})
+        self.assertEqual(m.build_frozen_cards_section(dc2, set(), "2026-12-20", t0 + 90000), ("", 0))
+
+
 if __name__ == "__main__":
     unittest.main()

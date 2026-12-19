@@ -3937,6 +3937,78 @@ def build_source_panel_html(
     )
 
 
+def _strip_external_imgs(html_fragment: str) -> str:
+    """Remove external ESPN logo img tags from frozen cards so archived matches make zero HTTP calls."""
+    return re.sub(r"<img\b[^>]*src=['\"]https://a\.espncdn\.com/[^'\"]+['\"][^>]*>", "", str(html_fragment or ""))
+
+
+def _update_daily_cards(prev_daily, biz_date: str, items: list, cards: list[str], now_str: str) -> dict:
+    """Cache each open match's latest rendered pre-match card for the current biz_date."""
+    if isinstance(prev_daily, dict) and prev_daily.get("biz_date") == biz_date and isinstance(prev_daily.get("cards"), dict):
+        store = dict(prev_daily["cards"])
+    else:
+        store = {}
+    for it, card_html in zip(items, cards):
+        jc = it["jc"]
+        key = jc.get("key")
+        if not key:
+            continue
+        store[key] = {
+            "match_num": str(jc.get("match_num") or ""),
+            "kickoff_ts": jc.get("kickoff_ts") or 0,
+            "kickoff_str": str(jc.get("kickoff_str") or ""),
+            "home": str(jc.get("home") or ""),
+            "away": str(jc.get("away") or ""),
+            "league": str(jc.get("league") or ""),
+            "frozen_at": now_str,
+            "card_html": _strip_external_imgs(card_html),
+        }
+    return {"biz_date": biz_date, "cards": store}
+
+
+def build_frozen_cards_section(daily_cards, active_keys: set[str], biz_date: str, now_ts: float) -> tuple[str, int]:
+    """Render frozen pre-match cards for same-day matches that have already started or finished."""
+    if not isinstance(daily_cards, dict) or daily_cards.get("biz_date") != biz_date:
+        return "", 0
+    raw_cards = daily_cards.get("cards")
+    if not isinstance(raw_cards, dict):
+        return "", 0
+    frozen = [
+        entry for k, entry in raw_cards.items()
+        if k not in active_keys and isinstance(entry, dict) and entry.get("card_html")
+    ]
+    if not frozen:
+        return "", 0
+    frozen.sort(key=lambda e: (e.get("kickoff_ts") or 0, e.get("match_num") or ""))
+
+    blocks = []
+    for entry in frozen:
+        ko_ts = entry.get("kickoff_ts") or 0
+        if ko_ts and now_ts >= ko_ts + 7200:
+            status_lbl, status_col = "已完赛归档", "#94a3b8"
+        elif ko_ts and now_ts >= ko_ts:
+            status_lbl, status_col = "已开赛归档", "#fbbf24"
+        else:
+            status_lbl, status_col = "已截售归档", "#fbbf24"
+        frozen_at = html_lib.escape(str(entry.get("frozen_at") or ""))
+        inner_card = re.sub(r"margin:0 0 24px;", "margin:0;", entry["card_html"], count=1)
+        blocks.append(
+            '<div style="border:1px solid #334155;border-radius:8px;margin:0 0 20px;overflow:hidden;">'
+            f'<div style="background:#1e293b;padding:6px 12px;font-size:12px;color:#94a3b8;border-bottom:1px solid #334155;">'
+            f'<strong style="color:{status_col};">🔒 {status_lbl}</strong>'
+            f'　·　赛前终版冻结于 {frozen_at}（已停止采集，不消耗资源）</div>'
+            f'{inner_card}</div>'
+        )
+    header = (
+        '<div style="background:#111827;border:1px solid #334155;border-left:4px solid #64748b;'
+        'border-radius:8px;padding:10px 12px;margin:20px 0 14px;">'
+        f'<div style="font-size:14px;font-weight:700;color:#cbd5e1;">🔒 当日已开赛 / 已结束归档（{len(frozen)} 场）</div>'
+        '<div style="font-size:12px;color:#94a3b8;margin-top:2px;">以下场次保留开赛前最后一次完整分析与观点演变，已冻结不再发起数据采集或 AI 调用。</div>'
+        '</div>'
+    )
+    return header + "".join(blocks), len(frozen)
+
+
 def _mail_panel(fragment: str) -> str:
     if not fragment:
         return ""
@@ -4383,7 +4455,6 @@ def main():
     for it in items:
         it["market_audit"] = market_audit.audit_item(it,nominations)
 
-    save_snapshot({"_ai_cost_v67":cost_state, "_500_breaker": bf500_cb if bf500_cb["tripped"] or bf500_cb.get("probe") else {}, "_updated_at": now_str, "_bf_window": trade_state, "_odds_cache": new_odds_cache, "matches": new_matches_snap})
     if items:
         upsert_records_csv(items, biz_date, ai_map)
 
@@ -4690,6 +4761,19 @@ def main():
         bf_parts.append(f"500命中 {bf500_cnt} 场")
     bf_status = " / ".join(bf_parts)
 
+    daily_cards = _update_daily_cards(prev_snap.get("_daily_cards"), biz_date, items, cards, now_str)
+    save_snapshot({
+        "_ai_cost_v67": cost_state,
+        "_500_breaker": bf500_cb if bf500_cb["tripped"] or bf500_cb.get("probe") else {},
+        "_updated_at": now_str,
+        "_bf_window": trade_state,
+        "_odds_cache": new_odds_cache,
+        "_daily_cards": daily_cards,
+        "matches": new_matches_snap,
+    })
+    active_keys = {it["jc"]["key"] for it in items}
+    frozen_section_html, frozen_cnt = build_frozen_cards_section(daily_cards, active_keys, biz_date, time.time())
+
     if outside_window():
         return
     if send_report and validated_strategies:
@@ -4720,7 +4804,12 @@ def main():
         return
 
     err_banner = f"<div style='background:#fef2f2;color:#b91c1c;padding:8px 12px;border-radius:6px;font-size:12px;margin-bottom:12px;'>⚠ {jc_err}</div>" if jc_err else ""
-    empty_msg = f"<div style='background:#fff;padding:20px;border-radius:8px;text-align:center;color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</div>"
+    empty_msg = (
+        f"<div style='background:#fff;padding:16px;border-radius:8px;text-align:center;color:#64748b;margin-bottom:12px;'>今日【{target_wk}】期次比赛均已开赛，以下为当日赛前终版归档。</div>"
+        if frozen_cnt
+        else f"<div style='background:#fff;padding:20px;border-radius:8px;text-align:center;color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</div>"
+    )
+    frozen_badge = f"　<span style='color:#94a3b8;font-size:14px;font-weight:500;'>已开赛归档 {frozen_cnt} 场</span>" if frozen_cnt else ""
 
     html = f"""
     <html><head><meta name="viewport" content="width=device-width,initial-scale=1.0">
@@ -4730,7 +4819,7 @@ def main():
       <div style="max-width:840px;margin:0 auto;">
         <div style="padding:12px;margin-bottom:14px;background:#0f1624;border-radius:8px;">
           <div style="color:#7dd3fc;font-size:12px;font-weight:600;">绿茵风向标　/　{target_wk}赛前快照</div>
-          <div style="font-size:22px;font-weight:600;margin:6px 0;">未开赛 {len(items)} 场　<span style="color:#fb7185;">当前异动 {anomaly_cnt} 场</span><div style="font-size:13px;color:#cbd5e1">{change_summary}</div></div>
+          <div style="font-size:22px;font-weight:600;margin:6px 0;">未开赛 {len(items)} 场　<span style="color:#fb7185;">当前异动 {anomaly_cnt} 场</span>{frozen_badge}<div style="font-size:13px;color:#cbd5e1">{change_summary}</div></div>
           <div style="color:#aabad0;font-size:12px;">{now_str} 北京时间 · 上次推送 {prev_time}</div>
           <table role="presentation" style="width:100%;border-collapse:collapse;table-layout:fixed;margin-top:12px;text-align:center;background:#1a263d;font-size:12px;color:#aabad0;">
             <tr>
@@ -4743,6 +4832,7 @@ def main():
         {_mail_panel(err_banner)}
         {build_source_panel_html(items, odds_note, ns_note, ns_matched_cnt, jc_rate_note, jc_off_cnt, had_count, hhad_count, bf_status, bf_any_cnt, bfindex_cnt, arb_matched_cnt, bf500_cnt, matched_cnt, pm_full, ai_mode)}
         {''.join(cards) if cards else _mail_panel(empty_msg)}
+        {frozen_section_html}
         {market_audit.appendix_html(items, eligible_items) if cards else ""}
       </div>
     </div></body></html>"""
