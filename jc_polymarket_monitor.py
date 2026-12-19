@@ -1471,7 +1471,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v6.7", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v6.8", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -2861,7 +2861,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         client.check_direct_balance()
     models = client.order
     if not models or not items:
-        return {}, "V6.7 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查") + " · " + client.meter.summary()
+        return {}, "V6.8 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查") + " · " + client.meter.summary()
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2892,7 +2892,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         count = sum(bool(result.get(it["jc"]["key"])) for it in all_items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V6.7 {modes}{tag} · AI研判{count}/{len(all_items)}场，其余按规则 · {injury}{note} · {client.meter.summary()}"
+        return result, f"V6.8 {modes}{tag} · AI研判{count}/{len(all_items)}场，其余按规则 · {injury}{note} · {client.meter.summary()}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -3554,6 +3554,101 @@ def coverage_details(items):
         if missing:
             pm.append(num+("缺"+"/".join(missing) if item.get("pm") else "未匹配"))
     return tuple(html_lib.escape(" · "+"、".join(rows)) if rows else "" for rows in (pin, pm))
+
+
+def _engine_glance(engine):
+    """Only display known fields. Keep unabridged diagnostics in the footer."""
+    models = list(dict.fromkeys(re.findall(r"\b(DEEPSEEK|QWEN|OPENAI)/", engine)))
+    names = {"DEEPSEEK":"DeepSeek", "QWEN":"Qwen", "OPENAI":"OpenAI"}
+    lines = ["V6.8 " + (" + ".join(names[k] for k in models) or "内置规则")]
+    for pattern, label in (
+        (r"AI研判(\d+/\d+)", "研判"), (r"早盘复用(\d+场)", "复用"),
+        (r"跨通道复核方向一致(\d+/\d+)", "跨通道一致"),
+        (r"伤停联网有引用(\d+/\d+)", "伤停引用"), (r"伤停引用缓存(\d+场)", "引用缓存")
+    ):
+        match = re.search(pattern,engine)
+        if match:
+            lines.append(label + match[1])
+    usage = []
+    for pattern, suffix in ((r"本轮成功响应(\d+)次","次响应"), (r"已知([\d,]+) Tokens"," Tokens")):
+        match = re.search(pattern,engine)
+        if match:
+            usage.append(match[1]+suffix)
+    price = re.search(r"已知标价估算¥(\d+\.\d+)",engine)
+    if price:
+        usage.append("标价估算 ¥" + price[1])
+    if re.search(r"(?:用量不全|未定价)[1-9]",engine):
+        usage.append("部分未计")
+    if "不含搜索工具费" in engine:
+        usage.append("不含搜索费")
+    return " · ".join(lines), " · ".join(usage)
+
+
+def _mail_glance(items, official, betfair, ns, matched, full, trades, bf_status, odds, engine):
+    n = len(items)
+    if not n:
+        return ""
+    pin = sum(bool(market.triple(i["jc"].get("euro_pin"))) for i in items)
+    euro = sum(bool(market.triple(i["jc"].get("euro"))) for i in items)
+    pm = sum(all(market.pm_effective(((i.get("pm") or {}).get("by_side") or {}).get(k))
+                 for k in market.SIDES) for i in items)
+    hits = sum(bool(i["jc"].get("bf_big_trades")) for i in items)
+
+    def cell(label, count):
+        color = "#34d399" if count == n else "#fbbf24" if count else "#fb7185"
+        return (f'<td style="width:25%;padding:5px 1px;border-bottom:1px solid #263550;">'
+                f'{label}<br><b style="font-size:14px;color:{color};">{count}/{n}</b></td>')
+
+    grid = "".join("<tr>" + "".join(cell(*p) for p in row) + "</tr>" for row in (
+        (("竞彩选号",official),("必发",betfair),("捷报",ns),("PM匹配",matched)),
+        (("平博有效",pin),("综合欧赔有效",euro),("PM三项有效",pm),("必发大单",hits))))
+    title, usage = _engine_glance(engine)
+    rows = [f'<table role="presentation" style="width:100%;table-layout:fixed;border-collapse:collapse;'
+            f'margin:7px 0;text-align:center;background:#1a263d;color:#aabad0;font-size:12px;">{grid}</table>',
+            f'<div style="font-size:12px;color:#7dd3fc;">{html_lib.escape(title)}</div>']
+
+    def line(parts, color):
+        if parts:
+            rows.append(f'<div style="font-size:12px;color:{color};">' + html_lib.escape(" · ".join(parts)) + '</div>')
+
+    if usage:
+        line([usage],"#aabad0")
+    faults = []
+    if "额度已用尽" in odds.split("API-Football")[0]:
+        faults.append("The Odds API 额度用尽")
+    if "补采异常" in odds or "暂停补采" in odds:
+        faults.append("API-Football 受限")
+    if "iSports未配置" in odds:
+        faults.append("iSports 未配置")
+    if "500暂停" in bf_status:
+        faults.append("500 暂停")
+    if "DEEPSEEK HTTP 402" in engine or "DeepSeek 直连余额不足" in engine:
+        faults.append("DeepSeek 计费异常")
+    if "免费额度已尽" in engine:
+        faults.append("千问额度受限")
+    if "内置量化规则" in engine or "AI研判0/" in engine:
+        faults.append("AI 未出结果")
+    if "复核失败，保留初判" in engine:
+        faults.append("复核失败，保留初判")
+    if not betfair:
+        faults.append("必发未匹配")
+    line(faults,"#fb7185")
+    gaps = []
+    if pin < n:
+        gaps.append(f"平博缺有效报价{n-pin}场")
+    if full > pm:
+        gaps.append(f"PM仅观察{full-pm}场")
+    if matched > full:
+        gaps.append(f"PM缺项{matched-full}场")
+    if matched < n:
+        gaps.append(f"PM未匹配{n-matched}场")
+    line(gaps,"#fbbf24")
+    if trades:
+        stamp = re.search(r"本次重新采集 (\d\d-\d\d \d\d:\d\d)",bf_status)
+        source = "必发 " + stamp[1] if stamp else ("必发上次导出" if "使用仓库上次导出" in bf_status else "必发")
+        counts = [f'{k}{len(trades[k]["recent"])}笔' for k in ("标盘","大小","亚盘") if k in trades]
+        line([source+" · 近1小时去重"]+counts,"#aabad0")
+    return "".join(rows)
 
 
 def source_badges(items,odds,engine,pm_full):
@@ -4392,18 +4487,17 @@ def main():
       <div style="max-width:840px;margin:0 auto;">
         <div style="padding:12px;margin-bottom:14px;background:#0f1624;border-radius:8px;">
           <div style="color:#7dd3fc;font-size:12px;font-weight:600;">绿茵风向标　/　{target_wk}赛前快照</div>
-          <div style="font-size:22px;font-weight:600;margin:6px 0;">未开赛 {len(items)} 场　<span style="color:#fb7185;">当前异动 {anomaly_cnt} 场</span><div style="font-size:13px;color:#cbd5e1">{change_summary}</div></div>
+          <div style="font-size:22px;font-weight:600;margin:6px 0;">未开赛 {len(items)} 场　<span style="color:#fb7185;">当前异动 {anomaly_cnt} 场</span><div style="font-size:13px;color:#cbd5e1">{change_summary} · 临场 {len(eligible_items)}/{len(items)}</div></div>
           <div style="color:#aabad0;font-size:12px;">{now_str} 北京时间 · 上次推送 {prev_time}</div>
-          <table role="presentation" style="width:100%;border-collapse:collapse;table-layout:fixed;margin-top:12px;text-align:center;background:#1a263d;font-size:12px;color:#aabad0;">
-            <tr>
-              <td style="padding:8px 0;">欧亚指数<br><b style="color:#e2e8f0;font-size:16px;">{euro_cnt} 场</b></td>
-              <td style="padding:8px 0;">选号 / 必发<br><b style="color:#e2e8f0;font-size:16px;">{jc_off_cnt} / {bf_any_cnt} 场</b></td>
-              <td style="padding:8px 0;">Polymarket<br><b style="color:#e2e8f0;font-size:16px;">{matched_cnt} 场</b></td>
-            </tr>
-          </table>
+          {_mail_glance(items,jc_off_cnt,bf_any_cnt,ns_matched_cnt,matched_cnt,pm_full,trade_state,bf_status,odds_note,ai_mode)}
         </div>
+        {_mail_panel(err_banner)}
+        {_mail_panel(combos_html)}
+        {''.join(cards) if cards else _mail_panel(empty_msg)}
+        {market_audit.appendix_html(items, eligible_items) if cards else ""}
         <div style="background:#0f1624;padding:12px;margin-bottom:14px;border-radius:8px;font-size:13px;color:#e2e8f0;line-height:1.7;overflow-wrap:anywhere;word-break:break-word;">
-          <div style="margin-bottom:6px;"><strong style="color:#7dd3fc;font-size:14px;">数据来源与引擎</strong>　<span style="color:#aabad0;font-size:12px;">已归档 records.csv</span></div>
+          <div style="margin-bottom:6px;"><strong style="color:#7dd3fc;font-size:14px;">系统运行与数据源明细</strong>　<span style="color:#aabad0;font-size:12px;">已归档 records.csv</span></div>
+          欧亚指数 {euro_cnt} 场 · 选号 / 必发 {jc_off_cnt} / {bf_any_cnt} 场 · Polymarket {matched_cnt} 场
           {source_badges(items,odds_note,ai_mode,pm_full)}
           <div><strong style="color:#aabad0;">欧亚状态：</strong>{odds_note}{pin_detail}</div>
           <div><strong style="color:#aabad0;">捷报：</strong>{ns_note}（命中 {ns_matched_cnt} 场）</div>
@@ -4412,10 +4506,6 @@ def main():
           <div><strong style="color:#aabad0;">Polymarket：</strong>匹配 {matched_cnt} 场，胜平负三项齐全 {pm_full} 场{pm_detail}（有效要求每项成交≥$2,000，价格在0与1之间）</div>
           <div><strong style="color:#aabad0;">引擎：</strong>{ai_mode}</div>
         </div>
-        {_mail_panel(err_banner)}
-        {_mail_panel(combos_html)}
-        {''.join(cards) if cards else _mail_panel(empty_msg)}
-        {market_audit.appendix_html(items, eligible_items) if cards else ""}
       </div>
     </div></body></html>"""
 
