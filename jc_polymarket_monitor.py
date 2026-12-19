@@ -1517,14 +1517,20 @@ def probe_odds_quota():
     return None
 
 
+WEEKEND_ODDS_DAILY_CAP = 60
+
+
 def daily_odds_budget(now,remaining,prior):
     utc = datetime.fromtimestamp(now,timezone.utc)
+    bj = datetime.fromtimestamp(now,BJ_TZ)
     day = utc.date().isoformat()
     days = calendar.monthrange(utc.year,utc.month)[1]-utc.day+1
     left = int(remaining) if str(remaining).isdigit() else None
     used = prior.get("used",0) if prior.get("day")==day else 0
     # Recalculate from actual remaining credits, including today's local spend.
     cap = (left+used+days-1)//days if left else used+1
+    if left and bj.weekday() in (5, 6):
+        cap = max(cap, min(left + used, WEEKEND_ODDS_DAILY_CAP))
     return {"day":day,"used":used,"cap":cap}
 
 

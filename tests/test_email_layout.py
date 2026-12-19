@@ -155,5 +155,17 @@ class EmailLayoutTests(unittest.TestCase):
         self.assertEqual(get.call_count, 2)
 
 
+    def test_weekend_odds_daily_cap(self):
+        # NOW is Friday 2026-12-18 (BJ); +86400 is Saturday, +172800 is Sunday.
+        fri = m.daily_odds_budget(NOW, 423, {"day": "2026-12-18", "used": 36})
+        sat = m.daily_odds_budget(NOW + 86400, 423, {"day": "2026-12-19", "used": 36})
+        sun = m.daily_odds_budget(NOW + 172800, 423, {"day": "2026-12-20", "used": 10})
+        sat_low = m.daily_odds_budget(NOW + 86400, 20, {"day": "2026-12-19", "used": 10})
+        self.assertEqual(fri["cap"], 33)
+        self.assertEqual(sat["cap"], 60)
+        self.assertEqual(sun["cap"], 60)
+        self.assertEqual(sat_low["cap"], 30)
+
+
 if __name__ == "__main__":
     unittest.main()
