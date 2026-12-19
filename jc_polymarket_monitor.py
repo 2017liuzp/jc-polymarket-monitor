@@ -199,6 +199,7 @@ SENDER_EMAIL = os.getenv("QQ_EMAIL", "")
 SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL") or SENDER_EMAIL
 from ai_channels import Channels
+import ai_cost
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
 PROXY_500_URL = os.getenv("PROXY_500_URL", "").strip()
 
@@ -1469,7 +1470,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
                 "BFindex": jc.get("bfindex"), "500": jc.get("bf500"), "Arbworld": jc.get("bf_arb"),
                 "PM": (pm or {}).get("1x2"), "NowScore": jc.get("ns_euro") or jc.get("ns_asian"),
             }.items() if v),
-            "model_version": "v6.6", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
+            "model_version": "v6.7", "engine_status": it.get("engine_status", ""), "pin_feed": jc.get("pin_feed", ""), "pin_updated": jc.get("pin_updated", ""), "alert_level": it.get("alert_level", ""), "goal_line": jc.get("goal_line", ""),
             "hhad_h": hh[0], "hhad_d": hh[1], "hhad_a": hh[2],
             "euro_source": "Pinnacle" if jc.get("euro_pin") else jc.get("euro_feed",""),
             "entry_source": "JC" if sig_side else "", "entry_at": stamp if sig_side else "",
@@ -2833,13 +2834,19 @@ def review_reason(before, after):
     return ""
 
 
-def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = None) -> tuple[dict, str]:
+def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = None, cost_state=None) -> tuple[dict, str]:
     client = Channels()
+    state = cost_state if isinstance(cost_state,dict) else {}
+    prior = state.get("cooldown")
+    if isinstance(prior,dict):
+        client.cooldown.update({k:v for k,v in prior.items()
+                                if type(v) in (int,float) and time.time() < v <= time.time()+86400})
+    state["cooldown"] = client.cooldown
     if items and os.getenv("BF45_TRIGGER") == "workflow_dispatch":
         client.check_direct_balance()
     models = client.order
     if not models or not items:
-        return {}, "V6.6 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查")
+        return {}, "V6.7 内置量化规则 · " + (client.status() or "无可用 AI，未联网补查") + " · " + client.meter.summary()
     targets = []
     for it in items:
         jc = it["jc"]
@@ -2847,17 +2854,30 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         if not (jc.get("web_injury_note") or jc.get("web_injury_status") or lu.get("home_injuries") or lu.get("away_injuries")):
             targets.append(jc)
     targets.sort(key=lambda j: j.get("kickoff_ts") or float("inf"))
-    injury = client.injuries(targets)
+    injury, cached_notes = ai_cost.injuries(client, targets, state)
+    state["injuries"] = dict(cached_notes)
+    if cached_notes:
+        injury += f" · 伤停引用缓存{len(cached_notes)}场（未独立核实）"
     for it in items:
         game = it["jc"]
         if game.get("web_injury_note"):
             game["web_injury_note"] = quality.citation(game["web_injury_note"])
+            identity = ai_cost.identity(game)
+            if identity and game["web_injury_note"].startswith("伤停引文 "):
+                state["injuries"][identity] = dict(at=time.time(),phase=game.get("phase"),note=game["web_injury_note"])
+        elif ai_cost.identity(game) in cached_notes:
+            game["web_injury_note"] = cached_notes[ai_cost.identity(game)]["note"]
     injury = injury.replace("其余未核实","引用内容未独立核实")
+    all_items = items
     def summary(result, tag=""):
-        count = sum(bool(result.get(it["jc"]["key"])) for it in items)
+        remember(result)
+        result.update(hits)
+        if hits:
+            tag += f" · 早盘复用{len(hits)}场"
+        count = sum(bool(result.get(it["jc"]["key"])) for it in all_items)
         modes = "、".join(client.used) or "内置规则"
         note = " · " + client.status() if client.errors else ""
-        return result, f"V6.6 {modes}{tag} · AI研判{count}/{len(items)}场，其余按规则 · {injury}{note}"
+        return result, f"V6.7 {modes}{tag} · AI研判{count}/{len(all_items)}场，其余按规则 · {injury}{note} · {client.meter.summary()}"
 
     eligible_nums = sorted(strategy_eligible_nums) if strategy_eligible_nums else []
     brief_list = [_build_match_brief(it) for it in items]
@@ -2867,6 +2887,11 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         brief["prior_decision"] = verdicts.previous(it)
         brief["evidence_grade"] = ((it.get("quant") or {}).get("evidence") or {}).get("grade")
         brief["independent_hhad"] = verdicts.handicap(it.get("quant") or {},it["jc"].get("goal_line"))
+
+    items, brief_list, hits, remember = ai_cost.split(
+        items, brief_list, state, eligible_nums, verdicts.previous, audit.unpack)
+    if not items:
+        return summary({})
 
     base_rules = (
         "你是顶级足球盘口、必发交易所与预测市场量化分析师。请严格基于每场提供的真实 JSON 数据做深度研判：\n"
@@ -3900,7 +3925,10 @@ def main():
 
     items = [it for it in items if audit.open_for_prediction(it["jc"])]
     eligible_nums = {it["jc"]["match_num"] for it in items if it["jc"]["phase"] == "临场"}
-    ai_map, ai_mode = fetch_batch_analysis(items, strategy_eligible_nums=eligible_nums)
+    cost_state = prev_snap.get("_ai_cost_v67")
+    if not isinstance(cost_state,dict):
+        cost_state = {}
+    ai_map, ai_mode = fetch_batch_analysis(items, strategy_eligible_nums=eligible_nums, cost_state=cost_state)
     items = [it for it in items if audit.open_for_prediction(it["jc"])]
     check_trade_claims(ai_map,items,trade_now)
     for it_q in items:
@@ -3979,7 +4007,7 @@ def main():
     for it in items:
         it["market_audit"] = market_audit.audit_item(it,nominations)
 
-    save_snapshot({"_500_breaker": bf500_cb if bf500_cb["tripped"] or bf500_cb.get("probe") else {}, "_updated_at": now_str, "_bf_window": trade_state, "_odds_cache": new_odds_cache, "matches": new_matches_snap})
+    save_snapshot({"_ai_cost_v67":cost_state, "_500_breaker": bf500_cb if bf500_cb["tripped"] or bf500_cb.get("probe") else {}, "_updated_at": now_str, "_bf_window": trade_state, "_odds_cache": new_odds_cache, "matches": new_matches_snap})
     if items:
         upsert_records_csv(items, biz_date, ai_map)
 
