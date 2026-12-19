@@ -43,6 +43,29 @@ def citation(note):
     return "伤停引用无效，未采信"
 
 
+def citation_detail(note):
+    # Display-only summary + source link for the human reader. Never fed back to the AI brief.
+    if not note:
+        return None
+    parts = str(note).split()
+    if len(parts) < 2:
+        return None
+    url = parts[-1]
+    try:
+        u = urlsplit(url)
+    except ValueError:
+        return None
+    if not (u.scheme=="https" and not u.username and u.hostname and len(url)<=300
+            and re.fullmatch(r"[a-z0-9.-]+[.][a-z]+",u.hostname)):
+        return None
+    text = re.sub(r"https?://\S+|\[ref_\d+\]", "", " ".join(parts[:-1]))
+    text = re.sub(r"[\x00-\x1f\x7f]", "", text)
+    text = re.sub(r"\s+", " ", text).strip(" ：:-—")[:120]
+    if not text:
+        return None
+    return dict(text=text, url=url, host=u.hostname)
+
+
 def extra_feed(key, previous, now):
     if not key:
         return [], {}, ""

@@ -23,6 +23,18 @@ class Quality(TestCase):
         self.assertIn("未采信",q.citation("主力缺阵 http://bad.test"))
         self.assertEqual(q.citation("主力缺阵 https://club.test/a"),"伤停引文 club.test（内容未独立核实）")
 
+    def test_citation_detail(self):
+        self.assertIsNone(q.citation_detail("主力缺阵 http://bad.test"))
+        self.assertIsNone(q.citation_detail("https://club.test/a"))
+        d = q.citation_detail("主力<b>缺阵</b>\x07 [ref_1] https://club.test/a?x=1")
+        self.assertEqual(d, dict(text="主力<b>缺阵</b>", url="https://club.test/a?x=1", host="club.test"))
+        from modeling.monitor_adapter import build_quant_html
+        html = build_quant_html({"probs": {"blended_1x2": {"home": 0.5, "draw": 0.3, "away": 0.2}}},
+                                web_injury_note="伤停引文 club.test（内容未独立核实）", web_injury_detail=d)
+        self.assertIn("主力&lt;b&gt;缺阵&lt;/b&gt;", html)
+        self.assertIn("href='https://club.test/a?x=1'", html)
+        self.assertNotIn("<b>缺阵", html)
+
     @patch("requests.get")
     def test_cooldown(self,get):
         get.side_effect = TimeoutError()

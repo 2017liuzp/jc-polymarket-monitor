@@ -403,7 +403,8 @@ def _build_quant_plain_guide(
     )
 
 
-def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None = None) -> str:
+def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None = None,
+                     web_injury_detail: dict[str, Any] | None = None) -> str:
     """Render a clean, balanced HTML card (readable on desktop + fits mobile portrait) with always-visible Upset Index."""
     if not isinstance(quant, dict):
         return ""
@@ -527,9 +528,22 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
         ) and not any(k in web_lu_note for k in ("未见重大","未独立核实","未采信"))
         w_color = "#b45309" if is_risk else "#0f766e"
         w_prefix = "⚠️ 联网伤停/大名单风险：" if is_risk else "🏥 联网伤停检索："
+        detail = web_injury_detail if isinstance(web_injury_detail, dict) else {}
+        d_text = str(detail.get("text") or "").strip()
+        d_url = str(detail.get("url") or "").strip()
+        d_host = str(detail.get("host") or "").strip()
+        if d_text and d_url.startswith("https://") and d_host:
+            body = (
+                f"{html_lib.escape(d_text)} "
+                f"<a href='{html_lib.escape(d_url, quote=True)}' target='_blank' rel='noopener noreferrer nofollow' "
+                f"style='color:inherit;text-decoration:underline;'>来源 {html_lib.escape(d_host)}</a>"
+                "（内容未独立核实）"
+            )
+        else:
+            body = html_lib.escape(web_lu_note)
         lu_blocks.append(
             f"<div style='margin-top:4px;color:{w_color};font-size:12px;font-weight:{'700' if is_risk else '400'};'>"
-            f"<strong>{w_prefix}</strong>{html_lib.escape(web_lu_note)}</div>"
+            f"<strong>{w_prefix}</strong>{body}</div>"
         )
     lu_html = "".join(lu_blocks)
 

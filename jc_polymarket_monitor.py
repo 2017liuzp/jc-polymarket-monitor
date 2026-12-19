@@ -2895,10 +2895,14 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
     for it in items:
         game = it["jc"]
         if game.get("web_injury_note"):
-            game["web_injury_note"] = quality.citation(game["web_injury_note"])
+            raw_note = game["web_injury_note"]
+            game["web_injury_note"] = quality.citation(raw_note)
             identity = ai_cost.identity(game)
-            if identity and game["web_injury_note"].startswith("伤停引文 "):
-                state["injuries"][identity] = dict(at=time.time(),phase=game.get("phase"),note=game["web_injury_note"])
+            if game["web_injury_note"].startswith("伤停引文 "):
+                # AI brief keeps host-only note; summary/link are display-only.
+                game["web_injury_detail"] = quality.citation_detail(raw_note)
+                if identity:  # persisted state keeps host only (no model text / full URL)
+                    state["injuries"][identity] = dict(at=time.time(),phase=game.get("phase"),note=game["web_injury_note"])
         elif ai_cost.identity(game) in cached_notes:
             game["web_injury_note"] = cached_notes[ai_cost.identity(game)]["note"]
     injury = injury.replace("其余未核实","引用内容未独立核实")
@@ -4414,7 +4418,8 @@ def main():
             ai_map[key], it_q["decision"] = verdicts.guard(it_q,*audit.unpack(ai_map[key]))
         w_note = it_q["jc"].get("web_injury_note") or it_q["jc"].get("web_injury_status")
         if w_note and it_q.get("quant"):
-            it_q["quant_html"] = build_quant_html(it_q["quant"], web_injury_note=w_note)
+            it_q["quant_html"] = build_quant_html(it_q["quant"], web_injury_note=w_note,
+                                                  web_injury_detail=it_q["jc"].get("web_injury_detail"))
 
     item_by_key = {x["jc"]["key"]: x for x in items}
     for k, v in ai_map.items():
