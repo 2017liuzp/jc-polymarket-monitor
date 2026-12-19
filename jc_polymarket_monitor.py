@@ -200,6 +200,7 @@ SENDER_AUTH_CODE = os.getenv("QQ_AUTH_CODE", "")
 RECEIVER_EMAIL = os.getenv("TO_EMAIL") or SENDER_EMAIL
 from ai_channels import Channels
 import ai_cost
+from collector import window
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
 PROXY_500_URL = os.getenv("PROXY_500_URL", "").strip()
 
@@ -1991,6 +1992,17 @@ def fetch_500_bf(session: requests.Session) -> dict:
     return result
 
 
+def automatic_monitor():
+    return os.getenv("BF45_TRIGGER") in ("push", "schedule")
+
+
+def outside_window():
+    if automatic_monitor() and not window.is_open(datetime.now(BJ_TZ)):
+        print("北京时间11:00至23:00以外，跳过自动赛前任务")
+        return True
+    return False
+
+
 def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
     now_bj = datetime.now(BJ_TZ)
     biz_dt = now_bj - timedelta(hours=10)
@@ -2079,6 +2091,9 @@ def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
         })
 
     wk_matches = [x for x in today_matches if x["match_num"].startswith(target_wk)]
+    if automatic_monitor():
+        # Match the issue, not the calendar date of kickoff (overnight games).
+        return wk_matches, target_wk, biz_date, None, session
     if not wk_matches and today_matches:
         cur_wk = WEEKDAY_CN[now_bj.weekday()]
         cur_matches = [x for x in today_matches if x["match_num"].startswith(cur_wk)]
@@ -3635,6 +3650,8 @@ def main():
     if mode not in ("仅采集", "采集并发送邮件"):
         print("未选择有效操作，跳过赛前任务")
         return
+    if outside_window():
+        return
     send_report = mode == "采集并发送邮件"
     now_bj = datetime.now(BJ_TZ)
     now_str, now_hm = now_bj.strftime("%Y-%m-%d %H:%M"), now_bj.strftime("%H:%M")
@@ -3647,6 +3664,8 @@ def main():
         market.save_closes(RECORDS_FILE, jc_matches, biz_date, time.time(), CSV_FIELDS)
     jc_matches = list({audit.event_key(dict(m, biz_date=biz_date)): m for m in jc_matches
                        if audit.open_for_prediction(m)}.values())
+    if outside_window() or (automatic_monitor() and not jc_matches and not jc_err):
+        return
     odds_events, new_odds_cache, odds_note = fetch_odds_api_smart(jc_matches, prev_odds_cache) if jc_matches else ([], prev_odds_cache, "")
     pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
     if jc_matches:
@@ -3925,6 +3944,8 @@ def main():
 
     items = [it for it in items if audit.open_for_prediction(it["jc"])]
     eligible_nums = {it["jc"]["match_num"] for it in items if it["jc"]["phase"] == "临场"}
+    if outside_window():
+        return
     cost_state = prev_snap.get("_ai_cost_v67")
     if not isinstance(cost_state,dict):
         cost_state = {}
@@ -4314,6 +4335,8 @@ def main():
         bf_parts.append(f"500命中 {bf500_cnt} 场")
     bf_status = " / ".join(bf_parts)
 
+    if outside_window():
+        return
     if send_report and validated_strategies:
         upsert_strategies_to_sheet(biz_date, validated_strategies)
 
@@ -4412,6 +4435,8 @@ def main():
     msg["To"], msg["Subject"] = RECEIVER_EMAIL, Header(subject, "utf-8")
     last_smtp_err = None
     for attempt in range(2):
+        if outside_window():
+            return
         try:
             with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=20) as server:
                 server.login(SENDER_EMAIL, SENDER_AUTH_CODE)

@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import bfindex_csv_parser as bf
+from collector import window
 
 STATE = Path.home() / ".local/state/bf43"
 MARKETS = ("亚盘", "大小", "标盘", "足球")
@@ -74,7 +75,7 @@ def validate_export(file, m, now):
     return rows
 
 
-def validate(folder, now):
+def validate(folder, now, issue=None):
     for m in MARKETS:
         rows = validate_export(folder/(m+".csv"), m, now)
         if m != "足球":
@@ -86,7 +87,8 @@ def validate(folder, now):
                 or not now-300 < v["kickoff_ts"] <= now+48*3600 for k,v in data.items()):
             raise InvalidCSV("未开赛竞彩编号、球队或时间异常")
         print("足球 CSV 解析",len(data),"场")
-        future = [v["kickoff_ts"] for v in data.values() if v["kickoff_ts"] > now+1800]
+        future = [v["kickoff_ts"] for k,v in data.items()
+                  if (not issue or k.startswith(issue)) and v["kickoff_ts"] > now+1800]
         if not future:
             return []
         return sorted(future)
@@ -755,7 +757,10 @@ def run_job(mode,pause,status,request=None):
     now=time.time()
     bj=datetime.fromtimestamp(now,bf.BJ_TZ)
     previous = json.loads(status.read_text()) if status.exists() else {}
-    if not request and mode=="timer" and (6<=bj.hour<11 or (previous.get("next",0)>now and not (bj.hour==11 and bj.minute<5))):
+    automatic = mode == "timer" and not request
+    if automatic and not window.is_open(bj):
+        return
+    if automatic and previous.get("next",0)>now and not (bj.hour==11 and bj.minute<5):
         return
     try:
         with tempfile.TemporaryDirectory(dir=STATE) as tmp:
@@ -766,12 +771,19 @@ def run_job(mode,pause,status,request=None):
                 save("status",dict(time=str(bj),message="已登录",next=0))
                 print("已进入大额交易，登录状态已保存")
                 return
-            future=validate(folder,time.time())
+            if automatic and not window.is_open(datetime.fromtimestamp(time.time(),bf.BJ_TZ)):
+                print("已到北京时间23:00，跳过自动推送")
+                return
+            if automatic:
+                issue = "周" + "一二三四五六日"[bj.weekday()]
+                future = validate(folder,time.time(),issue)
+            else:
+                future = validate(folder,time.time())
             if not future:
                 if request:
                     respond(request,reason="empty")
                 print("没有距开赛超过30分钟的场次，不推送")
-                save("status",dict(time=str(bj),message="无可更新场次",next=now+3600))
+                save("status",dict(time=str(bj),message="无可更新场次",next=window.next_check(bj,now+3600) if automatic else now+3600))
                 return
             if request:
                 respond(request,folder)
@@ -785,6 +797,8 @@ def run_job(mode,pause,status,request=None):
                 # Rest until the next 11:00 Beijing collection window.
                 start = bj.replace(hour=11,minute=0,second=0,microsecond=0).timestamp()
                 due = start if bj.hour < 11 else start+86400
+            if automatic:
+                due = window.next_check(bj,due)
             print(message,len(future),"场")
             save("status",dict(time=str(bj),message=message,next=0 if mode=="test" else due))
     except Exception as exc:
