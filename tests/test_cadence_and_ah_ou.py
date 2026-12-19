@@ -73,3 +73,52 @@ class AhOuCrossSignalTests(unittest.TestCase):
     def test_trade_rule_includes_causal_boundary(self):
         self.assertIn("价格重定价", m.TRADE_RULE)
         self.assertIn("ah_ou_cross", m.TRADE_RULE)
+
+
+class FiveStateAndNoBetGateTests(unittest.TestCase):
+    def test_calc_asian_fair_odds_and_ev_handbook_examples(self):
+        from modeling.devig import calc_asian_ev, calc_asian_fair_odds
+        # Handbook p.20: -0.25 with P_W=0.5019, P_HL=0.2445, P_L=0.2536 -> O_fair ~= 1.75
+        fair = calc_asian_fair_odds(p_win=0.5019, p_half_win=0.0, p_half_loss=0.2445, p_loss=0.2536)
+        self.assertAlmostEqual(fair, 1.7489, places=3)
+        self.assertLess(calc_asian_ev(1.70, 0.5019, 0.0, 0.2445, 0.2536), 0.0)
+        self.assertGreater(calc_asian_ev(1.80, 0.5019, 0.0, 0.2445, 0.2536), 0.0)
+        # Handbook p.21: Over 2.75 with P_W=0.2969, P_HW=0.2216, P_L=0.4815 -> O_fair ~= 2.18
+        fair_ou = calc_asian_fair_odds(p_win=0.2969, p_half_win=0.2216, p_half_loss=0.0, p_loss=0.4815)
+        self.assertAlmostEqual(fair_ou, 2.1810, places=3)
+
+    def test_dixon_coles_five_state_ah_and_ou_sum_to_one(self):
+        from modeling.dixon_coles import build_score_matrix, derive_asian_handicap_from_matrix, derive_over_under_from_matrix
+        mat = build_score_matrix(1.65, 1.10, rho=0.0)
+        ah = derive_asian_handicap_from_matrix(mat, -0.75, home_odds=2.05, away_odds=1.85)
+        self.assertGreater(ah["home_half_win_prob"], 0.15)
+        self.assertEqual(ah["home_half_loss_prob"], 0.0)
+        total_ah = (ah["home_full_win_prob"] + ah["home_half_win_prob"] +
+                    ah["home_exact_push_prob"] + ah["home_half_loss_prob"] + ah["home_full_loss_prob"])
+        self.assertAlmostEqual(total_ah, 1.0, places=4)
+
+        ou = derive_over_under_from_matrix(mat, 2.75, over_odds=2.25, under_odds=1.70)
+        self.assertGreater(ou["over_half_win_prob"], 0.15)
+        self.assertAlmostEqual(ou["over_fair_odds"], 2.18, delta=0.03)
+        total_ou = (ou["over_full_win_prob"] + ou["over_half_win_prob"] +
+                    ou["over_exact_push_prob"] + ou["over_half_loss_prob"] + ou["over_full_loss_prob"])
+        self.assertAlmostEqual(total_ou, 1.0, places=4)
+
+    def test_no_bet_gate_and_ou_value_bet(self):
+        from modeling.signal_engine import _pick_best_value_bet, evaluate_no_bet_gate
+        vb = _pick_best_value_bet({}, {"over_under": {"total_line": 2.75, "over_ev": 0.06, "under_ev": -0.04}})
+        self.assertIsNotNone(vb)
+        self.assertEqual(vb["market"], "over_under")
+        self.assertEqual(vb["selection"], "over(2.75)")
+
+        gate_low_ev = evaluate_no_bet_gate({"grade": "C"}, None, vb, pm_vol=0.0, price_warning="Pinnacle过期")
+        self.assertTrue(gate_low_ev["triggered"])
+        self.assertEqual(gate_low_ev["action"], "放弃/仅观察")
+        self.assertGreaterEqual(len(gate_low_ev["reasons"]), 2)
+
+        gate_low_liq = evaluate_no_bet_gate({"grade": "A"}, None, {"market": "polymarket", "ev": 0.08}, pm_vol=120.0)
+        self.assertTrue(gate_low_liq["triggered"])
+        self.assertTrue(any("流动性不足" in r for r in gate_low_liq["reasons"]))
+
+        gate_ok = evaluate_no_bet_gate({"grade": "A"}, {"warnings": []}, vb, pm_vol=2000.0)
+        self.assertFalse(gate_ok["triggered"])

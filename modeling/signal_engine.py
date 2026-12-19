@@ -604,6 +604,14 @@ def analyze_match(
     )
 
     goals_src = dc_pred or market_implied
+    no_bet_gate = evaluate_no_bet_gate(
+        evidence=evidence,
+        coherence=coherence,
+        best_bet=best_bet,
+        pm_vol=float(inp.pm_vol or 0.0),
+    )
+    if no_bet_gate["triggered"] and best_bet:
+        best_bet = dict(best_bet, kelly=0.0, suppressed_by_no_bet=True)
     rec_scores = (
         derive_conditional_scorelines(
             lambda_home=float(goals_src["lambda_home"]),
@@ -644,6 +652,7 @@ def analyze_match(
         "market_implied": market_implied,
         "coherence": coherence,
         "evidence": evidence,
+        "no_bet_gate": no_bet_gate,
         "cross_market_ev": cross_market,
         "best_value_bet": best_bet,
         "microstructure": microstructure,
@@ -698,6 +707,37 @@ def _offline_tactical_profile(league: str, home: str, away: str, store: Modeling
     }
 
 
+def evaluate_no_bet_gate(
+    evidence: dict[str, Any] | None,
+    coherence: dict[str, Any] | None,
+    best_bet: dict[str, Any] | None,
+    pm_vol: float = 0.0,
+    price_warning: str = "",
+) -> dict[str, Any]:
+    """
+    Handbook Ch.19 No-Bet decision gate:
+    Returns triggered=True with concrete reasons when data quality, liquidity,
+    or market coherence does not support execution (suppressing Kelly sizing).
+    """
+    reasons: list[str] = []
+    grade = (evidence or {}).get("grade")
+    if grade in ("C", "D"):
+        reasons.append(f"证据等级偏低({grade}级)，模型优势不确定性过大")
+    if price_warning:
+        reasons.append(f"基准报价陈旧或缺失({price_warning})")
+    warnings = (coherence or {}).get("warnings") or []
+    if len(warnings) >= 2:
+        reasons.append("1X2/AH/OU盘口结构存在多重未解释冲突")
+    if best_bet and best_bet.get("market") == "polymarket" and pm_vol < 500.0:
+        reasons.append(f"PM流动性不足(${pm_vol:.0f}<$500)，疑似孤立报价而非可执行价值")
+    triggered = bool(reasons)
+    return {
+        "triggered": triggered,
+        "action": "放弃/仅观察" if triggered else "可进入研判",
+        "reasons": reasons,
+    }
+
+
 def _pick_best_value_bet(
     cross_market: dict[str, dict[str, float]],
     dc_pred: dict[str, Any] | None,
@@ -728,6 +768,20 @@ def _pick_best_value_bet(
                     {
                         "market": "asian_handicap",
                         "selection": f"{side}({ah['home_handicap']:+g})",
+                        "ev": ev,
+                        "kelly": round(min(0.03, max(0.0, ev * 0.25)), 4),
+                    }
+                )
+
+    if dc_pred and dc_pred.get("over_under"):
+        ou = dc_pred["over_under"]
+        for side in ("over", "under"):
+            ev = ou.get(f"{side}_ev")
+            if ev is not None and ev >= min_ev:
+                candidates.append(
+                    {
+                        "market": "over_under",
+                        "selection": f"{side}({ou['total_line']:g})",
                         "ev": ev,
                         "kelly": round(min(0.03, max(0.0, ev * 0.25)), 4),
                     }
@@ -772,9 +826,14 @@ def format_brief_for_ai(result: dict[str, Any]) -> str:
                 if ah.get("home_fair_odds") and ah.get("away_fair_odds")
                 else ""
             )
-            lines.append(
-                f"  亚盘({ah['home_handicap']:+g}): 主赢{ah['home_win_prob']*100:.1f}% 走水{ah['push_prob']*100:.1f}% 客赢{ah['away_win_prob']*100:.1f}%{fair_str}"
-            )
+            if ah.get("home_half_win_prob") or ah.get("home_half_loss_prob"):
+                lines.append(
+                    f"  亚盘({ah['home_handicap']:+g}): 全赢{ah['home_full_win_prob']*100:.1f}% 半赢{ah['home_half_win_prob']*100:.1f}% 半输{ah['home_half_loss_prob']*100:.1f}% 全输{ah['home_full_loss_prob']*100:.1f}%{fair_str}"
+                )
+            else:
+                lines.append(
+                    f"  亚盘({ah['home_handicap']:+g}): 主赢{ah['home_win_prob']*100:.1f}% 走水{ah['push_prob']*100:.1f}% 客赢{ah['away_win_prob']*100:.1f}%{fair_str}"
+                )
     coh = result.get("coherence") or {}
     if coh.get("profile") or coh.get("warnings"):
         parts = [p for p in [coh.get("profile"), "；".join(coh.get("warnings") or [])] if p]
@@ -783,9 +842,13 @@ def format_brief_for_ai(result: dict[str, Any]) -> str:
     if ev_info.get("grade"):
         miss = f"（{'/'.join(ev_info['missing'][:3])}）" if ev_info.get("missing") else ""
         lines.append(f"  证据等级: {ev_info['grade']}级-{ev_info.get('label', '')}{miss}")
+    nb = result.get("no_bet_gate") or {}
+    if nb.get("triggered"):
+        lines.append(f"  No-Bet放弃门控: {nb.get('action', '放弃/仅观察')}（{'；'.join(nb.get('reasons') or [])}）")
     if result.get("best_value_bet"):
         vb = result["best_value_bet"]
-        lines.append(f"  价值信号: {vb['market']} {vb['selection']} (EV={vb['ev']*100:+.1f}%, 建议仓位={vb['kelly']*100:.1f}%)")
+        sup = " [No-Bet已抑制仓位]" if vb.get("suppressed_by_no_bet") else ""
+        lines.append(f"  价值信号: {vb['market']} {vb['selection']} (EV={vb['ev']*100:+.1f}%, 建议仓位={vb['kelly']*100:.1f}%){sup}")
     micro = result.get("microstructure") or {}
     if micro.get("highlights"):
         lines.append(f"  微观因子: {'；'.join(micro['highlights'])}")

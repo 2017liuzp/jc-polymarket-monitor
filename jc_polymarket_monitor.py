@@ -2952,6 +2952,15 @@ def _build_match_brief(it: dict) -> dict:
         for h in ai_hist[-3:]
     ] or None
 
+    nb_gate = dict((it.get("quant") or {}).get("no_bet_gate") or {"triggered": False, "action": "可进入研判", "reasons": []})
+    pq_warn = (jc.get("price_quality") or {}).get("warning")
+    if pq_warn:
+        nb_reasons = list(nb_gate.get("reasons") or [])
+        warn_text = f"基准报价陈旧或缺失({pq_warn})"
+        if warn_text not in nb_reasons:
+            nb_reasons.append(warn_text)
+        nb_gate = {"triggered": True, "action": "放弃/仅观察", "reasons": nb_reasons}
+
     return {
         "key": jc["key"], "match": f"[{jc['match_num']}]{jc['league']} {jc['home']} vs {jc['away']}",
         "phase": jc.get("phase", "临场"), "hours_to_kickoff": jc.get("hours_left"),
@@ -2972,6 +2981,7 @@ def _build_match_brief(it: dict) -> dict:
         "ai_history": hist_brief,
         "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_1x2": pm_1x2, "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
         "ah_ou_cross": build_ah_ou_cross_signal(jc, it.get("quant"), pm),
+        "no_bet_gate": nb_gate if nb_gate.get("triggered") else None,
         "quant_prematch_model": build_quant_ai_brief(it.get("quant")),
     }
 
@@ -3174,6 +3184,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 "signal_tags": b.get("signal_tags"),
                 "web_injury_note": b.get("web_injury_note"),
                 "ah_ou_cross": b.get("ah_ou_cross"),
+                "no_bet_gate": b.get("no_bet_gate"),
                 "quant_prematch_model": b.get("quant_prematch_model"),
                 "prior_decision": b.get("prior_decision"),
                 "evidence_grade": b.get("evidence_grade"),
@@ -3192,7 +3203,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             "2. 同源反演、交易所多项因子不能重复加权，不按标签数量强制改判。\n"
             "3. 【方向自洽审计】分开核对胜平负、竞彩让球、亚盘及盘口符号。赢球未赢盘可以共存。\n"
             "4. 【中盘、伤停与AH×大小球审计】1.60~2.10中盘热门过热、核心伤停/轮换、尖庄领动/散户庄偏热、ah_ou_cross强队深让×低总进球(防赢球输盘)及无实证编造诱盘/内幕是否遗漏？\n"
-            "5. 【策略组合审计】若 draft_strategies 存在，检查稳胆/二串是否混入证据C/D级、冷门分>=30或被你改判降星的场次，若有则修正。\n"
+            "5. 【策略组合审计】若 draft_strategies 存在，检查稳胆/二串是否混入证据C/D级、no_bet_gate触发、冷门分>=30或被你改判降星的场次，若有则修正。\n"
             "严格返回纯 JSON 对象（不要 markdown 代码块）：\n"
             '{"revised_verdicts": {}, "revised_strategies": {}}\n'
             "两个字段都必须是对象。只在 revised_verdicts 内以原始 key 填写改判，保留【评级与倾向】。"

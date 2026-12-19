@@ -179,6 +179,41 @@ def calc_ev(true_prob: float, decimal_odds: float) -> float:
     return true_prob * decimal_odds - 1.0
 
 
+def calc_asian_fair_odds(
+    p_win: float,
+    p_half_win: float = 0.0,
+    p_half_loss: float = 0.0,
+    p_loss: float = 0.0,
+) -> float | None:
+    """
+    Exact 5-state Asian settlement fair decimal odds (push cancels out):
+    O_fair = 1 + (P_L + 0.5 * P_HL) / (P_W + 0.5 * P_HW)
+    """
+    eff_win = max(0.0, float(p_win)) + 0.5 * max(0.0, float(p_half_win))
+    eff_loss = max(0.0, float(p_loss)) + 0.5 * max(0.0, float(p_half_loss))
+    if eff_win <= 1e-12:
+        return None
+    return 1.0 + eff_loss / eff_win
+
+
+def calc_asian_ev(
+    decimal_odds: float,
+    p_win: float,
+    p_half_win: float = 0.0,
+    p_half_loss: float = 0.0,
+    p_loss: float = 0.0,
+) -> float:
+    """
+    Exact 5-state Asian settlement EV per 1 unit staked:
+    EV = P_W*(O - 1) + 0.5*P_HW*(O - 1) - 0.5*P_HL - P_L
+    """
+    if decimal_odds <= 1.0:
+        return -1.0
+    eff_win = max(0.0, float(p_win)) + 0.5 * max(0.0, float(p_half_win))
+    eff_loss = max(0.0, float(p_loss)) + 0.5 * max(0.0, float(p_half_loss))
+    return eff_win * (decimal_odds - 1.0) - eff_loss
+
+
 def calc_kelly(
     true_prob: float,
     decimal_odds: float,

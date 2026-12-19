@@ -103,6 +103,33 @@ def _eval_single_handicap(
     return w, push, l
 
 
+def _eval_five_state_handicap(
+    matrix: Sequence[Sequence[float]],
+    home_handicap: float,
+) -> tuple[float, float, float, float, float]:
+    """Return exact (full_win, half_win, exact_push, half_loss, full_loss) for home side."""
+    frac = abs(home_handicap * 4.0) % 2.0
+    is_quarter = abs(frac - 1.0) < 1e-6
+    if not is_quarter:
+        w, p, l = _eval_single_handicap(matrix, home_handicap)
+        return w, 0.0, p, 0.0, l
+    fw = hw = push = hl = fl = 0.0
+    for i, row in enumerate(matrix):
+        for j, p in enumerate(row):
+            margin = (i - j) + home_handicap
+            if margin > 0.25 + 1e-9:
+                fw += p
+            elif abs(margin - 0.25) <= 1e-9:
+                hw += p
+            elif abs(margin) <= 1e-9:
+                push += p
+            elif abs(margin + 0.25) <= 1e-9:
+                hl += p
+            else:
+                fl += p
+    return fw, hw, push, hl, fl
+
+
 def derive_asian_handicap_from_matrix(
     matrix: Sequence[Sequence[float]],
     home_handicap: float,
@@ -113,17 +140,10 @@ def derive_asian_handicap_from_matrix(
     Derive exact Asian Handicap probabilities (including quarter-ball splits like -0.25, +0.75)
     and expected value if odds are supplied.
     """
-    frac = abs(home_handicap * 4.0) % 2.0
-    is_quarter = abs(frac - 1.0) < 1e-6
-
-    if is_quarter:
-        w1, p1, l1 = _eval_single_handicap(matrix, home_handicap - 0.25)
-        w2, p2, l2 = _eval_single_handicap(matrix, home_handicap + 0.25)
-        h_win = 0.5 * (w1 + w2)
-        push = 0.5 * (p1 + p2)
-        a_win = 0.5 * (l1 + l2)
-    else:
-        h_win, push, a_win = _eval_single_handicap(matrix, home_handicap)
+    fw, hw, exact_push, hl, fl = _eval_five_state_handicap(matrix, home_handicap)
+    h_win = fw + 0.5 * hw
+    a_win = fl + 0.5 * hl
+    push = exact_push + 0.5 * (hw + hl)
 
     non_push = max(1e-9, h_win + a_win)
     res: dict[str, float] = {
@@ -131,14 +151,19 @@ def derive_asian_handicap_from_matrix(
         "home_win_prob": round(h_win, 6),
         "push_prob": round(push, 6),
         "away_win_prob": round(a_win, 6),
+        "home_full_win_prob": round(fw, 6),
+        "home_half_win_prob": round(hw, 6),
+        "home_exact_push_prob": round(exact_push, 6),
+        "home_half_loss_prob": round(hl, 6),
+        "home_full_loss_prob": round(fl, 6),
         "home_ex_push_prob": round(h_win / non_push, 6),
         "away_ex_push_prob": round(a_win / non_push, 6),
-        # Exact Asian settlement fair odds: O_fair = 1 + (P_L + 0.5*P_HL) / (P_W + 0.5*P_HW)
+        # Exact 5-state Asian settlement fair odds: O_fair = 1 + (P_L + 0.5*P_HL) / (P_W + 0.5*P_HW)
         "home_fair_odds": round(1.0 + a_win / max(h_win, 1e-9), 4),
         "away_fair_odds": round(1.0 + h_win / max(a_win, 1e-9), 4),
     }
     if home_odds and home_odds > 1.0:
-        # Expected return per 1 unit staked: win*(odds - 1) - loss*1
+        # Exact 5-state expected return per 1 unit staked
         res["home_ev"] = round(h_win * (home_odds - 1.0) - a_win, 4)
     if away_odds and away_odds > 1.0:
         res["away_ev"] = round(a_win * (away_odds - 1.0) - h_win, 4)
@@ -162,6 +187,33 @@ def _eval_single_total(
     return ov, push, un
 
 
+def _eval_five_state_total(
+    matrix: Sequence[Sequence[float]],
+    total_line: float,
+) -> tuple[float, float, float, float, float]:
+    """Return exact (full_win, half_win, exact_push, half_loss, full_loss) for Over side."""
+    frac = abs(total_line * 4.0) % 2.0
+    is_quarter = abs(frac - 1.0) < 1e-6
+    if not is_quarter:
+        ov, p, un = _eval_single_total(matrix, total_line)
+        return ov, 0.0, p, 0.0, un
+    fw = hw = push = hl = fl = 0.0
+    for i, row in enumerate(matrix):
+        for j, p in enumerate(row):
+            margin = (i + j) - total_line
+            if margin > 0.25 + 1e-9:
+                fw += p
+            elif abs(margin - 0.25) <= 1e-9:
+                hw += p
+            elif abs(margin) <= 1e-9:
+                push += p
+            elif abs(margin + 0.25) <= 1e-9:
+                hl += p
+            else:
+                fl += p
+    return fw, hw, push, hl, fl
+
+
 def derive_over_under_from_matrix(
     matrix: Sequence[Sequence[float]],
     total_line: float = 2.5,
@@ -169,17 +221,10 @@ def derive_over_under_from_matrix(
     under_odds: float | None = None,
 ) -> dict[str, float]:
     """Derive exact Over/Under probabilities (supports quarter lines like 2.25, 2.75)."""
-    frac = abs(total_line * 4.0) % 2.0
-    is_quarter = abs(frac - 1.0) < 1e-6
-
-    if is_quarter:
-        o1, p1, u1 = _eval_single_total(matrix, total_line - 0.25)
-        o2, p2, u2 = _eval_single_total(matrix, total_line + 0.25)
-        ov = 0.5 * (o1 + o2)
-        push = 0.5 * (p1 + p2)
-        un = 0.5 * (u1 + u2)
-    else:
-        ov, push, un = _eval_single_total(matrix, total_line)
+    fw, hw, exact_push, hl, fl = _eval_five_state_total(matrix, total_line)
+    ov = fw + 0.5 * hw
+    un = fl + 0.5 * hl
+    push = exact_push + 0.5 * (hw + hl)
 
     non_push = max(1e-9, ov + un)
     res: dict[str, float] = {
@@ -187,9 +232,14 @@ def derive_over_under_from_matrix(
         "over_prob": round(ov, 6),
         "push_prob": round(push, 6),
         "under_prob": round(un, 6),
+        "over_full_win_prob": round(fw, 6),
+        "over_half_win_prob": round(hw, 6),
+        "over_exact_push_prob": round(exact_push, 6),
+        "over_half_loss_prob": round(hl, 6),
+        "over_full_loss_prob": round(fl, 6),
         "over_ex_push_prob": round(ov / non_push, 6),
         "under_ex_push_prob": round(un / non_push, 6),
-        # Exact Asian total fair odds accounting for push / half-win / half-loss
+        # Exact 5-state Asian total fair odds accounting for push / half-win / half-loss
         "over_fair_odds": round(1.0 + un / max(ov, 1e-9), 4),
         "under_fair_odds": round(1.0 + ov / max(un, 1e-9), 4),
     }
