@@ -166,8 +166,8 @@ class EmailLayoutTests(unittest.TestCase):
         sun = m.daily_odds_budget(NOW + 172800, 423, {"day": "2026-12-20", "used": 10})
         sat_low = m.daily_odds_budget(NOW + 86400, 20, {"day": "2026-12-19", "used": 10})
         self.assertEqual(fri["cap"], 33)
-        self.assertEqual(sat["cap"], 60)
-        self.assertEqual(sun["cap"], 60)
+        self.assertEqual(sat["cap"], 80)
+        self.assertEqual(sun["cap"], 80)
         self.assertEqual(sat_low["cap"], 30)
 
 
@@ -216,6 +216,25 @@ class EmailLayoutTests(unittest.TestCase):
         for alt in ("艾禾斯堡", "埃尔弗斯贝格", "艾尔弗斯贝格"):
             res = m.match_nowscore_odds("埃沃斯堡", "汉堡", [{"home": alt, "away": "汉堡", "euro_text": "2.1 3.4 3.2", "asian_text": "平手"}])
             self.assertEqual(res["euro_text"], "2.1 3.4 3.2")
+
+    @patch.dict(os.environ, {"DEEPSEEK_API_KEY": "d", "DASHSCOPE_API_KEY": "q", "QWEN_REVIEW_MODEL": "qwen3.8-max"}, clear=True)
+    @patch("requests.post")
+    def test_qwen_review_model_override_and_tolerant_review_check(self, post):
+        import json
+        from test_v42 import reply
+        draft = {"a": {"text": "【评级与倾向】主胜", "primary_1x2": "HOME"}}
+        review_resp = {
+            "revised_verdicts": {},
+            "revised_strategies": None,
+            "confirmed_directions": {"a": "HOME"},
+            "summary": "无需改判",
+        }
+        post.side_effect = [reply(json.dumps(draft)), reply(json.dumps(review_resp))]
+        game_item = {"jc": {"key": "a", "match_num": "001", "web_injury_status": "known"}}
+        with patch.object(m, "_build_match_brief", return_value={"key": "a", "signal_tags": ["x"]}):
+            data, status = m.fetch_batch_analysis([game_item])
+        self.assertIn("红队风控复核通过", status)
+        self.assertEqual([c.kwargs["json"]["model"] for c in post.call_args_list], ["deepseek-v4-pro", "qwen3.8-max"])
 
 
 if __name__ == "__main__":

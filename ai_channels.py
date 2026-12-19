@@ -170,7 +170,7 @@ class Channels:
                     body["temperature"] = 0
                 body["max_tokens"] = self.tokens
                 if system:
-                    model = body["model"] = "qwen4-max"
+                    model = body["model"] = env("QWEN_REVIEW_MODEL", "qwen4-max")
             elif name == "DEEPSEEK":
                 body["max_tokens"] = self.tokens
                 if not relay:

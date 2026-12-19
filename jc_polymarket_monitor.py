@@ -1521,7 +1521,7 @@ def probe_odds_quota():
     return None
 
 
-WEEKEND_ODDS_DAILY_CAP = 60
+WEEKEND_ODDS_DAILY_CAP = 80
 
 
 def daily_odds_budget(now,remaining,prior):
@@ -1675,9 +1675,8 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
         # A cached zero may be from the previous quota period. Allow one refresh probe.
         if str(remaining) == "0" and attempts:
             break
-        # Prioritize 1X2 when credits are low.
-        lean = urgent or sk==early_key or allowance-reserve<2 or (str(remaining).isdigit() and int(remaining)<=10)
-        markets = ("h2h",) if lean else ("h2h,spreads", "h2h")
+        # 省流优化：亚盘已有捷报与 BFindex 亚盘大单，主源固定单拉 h2h（每次 1 点，续航翻倍）
+        markets = ("h2h",)
         if migration_due(sk):
             league_cache[sk]["migration_attempt"] = now_ts
         attempts += 1
@@ -3073,12 +3072,26 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             + "不复述输入。字符串内换行必须转义。每场text最多120字，每个策略说明最多60字。未改判不输出该场。"
         )
         def review_check(data):
-            confirmed = data.pop("confirmed_directions",{})
-            if not isinstance(confirmed,dict) or any(
-                    key not in allowed_keys or key not in reversal_keys or
-                    side != audit.unpack(draft_map[key])[1].get("primary_1x2")
-                    for key,side in confirmed.items()):
+            if not isinstance(data, dict):
                 return False
+            for extra_key in ("summary", "notes", "note", "comment", "reason", "status", "review_summary"):
+                data.pop(extra_key, None)
+            confirmed = data.pop("confirmed_directions", {})
+            if confirmed is None:
+                confirmed = {}
+            if not isinstance(confirmed, dict):
+                return False
+            confirmed = _normalize_ai_match_keys(confirmed)
+            if any(
+                    key not in allowed_keys or
+                    side != audit.unpack(draft_map[key])[1].get("primary_1x2")
+                    for key, side in confirmed.items()):
+                return False
+            confirmed = {k: v for k, v in confirmed.items() if k in reversal_keys}
+            if data.get("revised_verdicts") is None and "revised_verdicts" in data:
+                data["revised_verdicts"] = {}
+            if data.get("revised_strategies") is None and "revised_strategies" in data:
+                data["revised_strategies"] = {}
             if not allowed_keys and set(data) == {"revised_strategies"}:
                 data["revised_verdicts"] = {}
             verdicts = data.get("revised_verdicts")
