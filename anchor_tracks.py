@@ -127,6 +127,81 @@ def _windows(buckets):
     return lines
 
 
+def _stance(current, buckets, step_deltas):
+    """Human-readable synthesis of live multi-anchor consensus and short/medium-term momentum."""
+    if not current:
+        return ""
+    n = len(current)
+    avg = [sum(v[i] for v in current.values()) / n for i in range(3)]
+    order = sorted(range(3), key=lambda i: avg[i], reverse=True)
+    lead, second = order[0], order[1]
+    side = ("主胜", "平局", "客胜")[lead]
+    gap = avg[lead] - avg[second]
+    agree = sum(max(range(3), key=lambda i: v[i]) == lead for v in current.values())
+    spread = max(v[lead] for v in current.values()) - min(v[lead] for v in current.values())
+
+    if n == 1:
+        base = f"单锚暂偏{side}（{avg[lead]:.1f}%）"
+    else:
+        if agree == n:
+            if avg[lead] >= 55 and gap >= 20:
+                label = f"明显倾向{side}"
+            elif gap >= 8:
+                label = f"一致偏{side}"
+            else:
+                label = f"微弱偏{side}（格局胶着）"
+            base = f"{label}（{agree}/{n}路，均值 主{avg[0]:.1f}%/平{avg[1]:.1f}%/客{avg[2]:.1f}%"
+        else:
+            base = f"多锚静态分歧（均值暂偏{side}，{agree}/{n}路占优，主{avg[0]:.1f}%/平{avg[1]:.1f}%/客{avg[2]:.1f}%"
+        if spread >= 3.0:
+            base += f"，锚差{spread:.1f}pt"
+        base += "）"
+
+    trend = _trend(buckets)
+    if trend:
+        t_side = trend[:2]
+        if "上升" in trend:
+            move = f"{t_side}连续三段走强，与倾向共振" if t_side == side else f"{t_side}连续三段逆势走强，警惕变盘"
+        else:
+            move = f"{t_side}连续三段走弱，优势收窄" if t_side == side else f"{t_side}连续三段走弱"
+    else:
+        move = ""
+        for minutes in WINDOWS:
+            changes = buckets.get(minutes) or {}
+            if len({k.split("（")[0] for k in changes}) < 2:
+                continue
+            verdict = _joint(changes)
+            if "分歧" in verdict:
+                move = f"{minutes}分钟{verdict[:2]}多锚分歧，宜观望"
+            elif "同向增强" in verdict:
+                m_side = verdict[:2]
+                suffix = "，与倾向共振" if m_side == side else "，留意反向变盘"
+                move = f"{minutes}分钟{m_side}同向走强{suffix}"
+            elif "同向减弱" in verdict:
+                m_side = verdict[:2]
+                suffix = "，优势减弱" if m_side == side else ""
+                move = f"{minutes}分钟{m_side}同向走弱{suffix}"
+            else:
+                move = f"近{minutes}分钟盘面平稳"
+            break
+        if not move:
+            if step_deltas:
+                verdict = _joint(step_deltas) if len(step_deltas) >= 2 else ""
+                if "分歧" in verdict:
+                    move = f"短线{verdict[:2]}出现分歧，宜观望"
+                elif "同向增强" in verdict:
+                    m_side = verdict[:2]
+                    suffix = "，与倾向共振" if m_side == side else "，留意变盘"
+                    move = f"短线{m_side}同向走强{suffix}"
+                elif "同向减弱" in verdict:
+                    move = f"短线{verdict[:2]}同向走弱"
+                else:
+                    move = "短线持平，暂以静态倾向参考"
+            else:
+                move = "首次建档，待后续追踪"
+    return f"价格锚观点倾向：{base} · 动向：{move}"
+
+
 def track(jc, pm, previous, now):
     identity = [jc.get("event_id"), jc.get("kickoff_ts")]
     if not all(identity):
@@ -144,18 +219,24 @@ def track(jc, pm, previous, now):
             feeds[name] = row
 
     buckets = {w: {} for w in WINDOWS}
+    current, step_deltas = {}, {}
     lines, new = [], []
     for name, values, quote in _points(jc, pm, now):
+        family = name.split("（")[0]
         last = feeds.get(name)
         if last:
             if quote and quote < (market.number(last.get("quote")) or 0):
                 continue
+            current.setdefault(family, values)
             if now > float(last["time"]):
                 since = datetime.fromtimestamp(float(last["time"]), BJ).strftime("%m/%d %H:%M")
-                delta = [round(b - a, 1) or 0.0 for a, b in zip(last["values"], values)]
+                raw_delta = [b - a for a, b in zip(last["values"], values)]
+                step_deltas.setdefault(family, raw_delta)
+                delta = [round(v, 1) or 0.0 for v in raw_delta]
                 change = "持平" if not any(delta) else " / ".join(f"{v:+.1f}" for v in delta)
                 lines.append(f"{name} 较{since} {change}")
         else:
+            current.setdefault(family, values)
             new.append(name)
         history = _history(last or {}, now)
         for minutes, changes in buckets.items():
@@ -169,4 +250,7 @@ def track(jc, pm, previous, now):
         lines.append("同源建档 · " + "、".join(new))
     if lines or any(buckets.values()):
         lines.extend(_windows(buckets))
+    stance = _stance(current, buckets, step_deltas)
+    if stance:
+        lines.insert(0, stance)
     return dict(identity=identity, feeds=feeds), "\n".join(lines)

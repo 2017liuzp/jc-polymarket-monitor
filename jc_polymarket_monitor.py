@@ -2591,8 +2591,18 @@ def _fmt_vol_cn(v: float | int | None) -> str:
 
 def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None, parallel="") -> str:
     """渲染观点演变轨迹 + 关键数据前后对比（让早盘->临场观点变化与依据一目了然）"""
+    def _fmt_parallel(text: str) -> str:
+        styled = []
+        for ln in str(text).split("\n"):
+            esc_ln = html_lib.escape(ln)
+            if ln.startswith("价格锚观点倾向："):
+                styled.append(f"<strong style='color:#0369a1;'>{esc_ln}</strong>")
+            else:
+                styled.append(esc_ln)
+        return "<br/>".join(styled)
+
     if not ai_history or len(ai_history) < 2:
-        return html_lib.escape(parallel).replace("\n", "<br/>")
+        return _fmt_parallel(parallel) if parallel else ""
     pts = []
     for h in ai_history[-4:]:
         tag = f"{h.get('t', '')}[{h.get('phase', '')}]"
@@ -2629,7 +2639,7 @@ def _build_ai_evolution_html(ai_history: list[dict], jc: dict, pm: dict | None, 
             anchor_line = "<br/>主锚切换 · " + html_lib.escape(anchor_label(prev_h)+" → "+anchor_label(last))
         elif anchor_label(last) + " 较" in parallel:
             anchor_line = ""
-        anchor_line += "<br/>" + html_lib.escape(parallel).replace("\n", "<br/>")
+        anchor_line += "<br/>" + _fmt_parallel(parallel)
     h0, h1 = first.get("had"), last.get("had")
     if isinstance(h0, list) and isinstance(h1, list) and len(h0) >= 3 and len(h1) >= 3:
         if any(abs((h1[i] or 0) - (h0[i] or 0)) >= 0.03 for i in range(3)):
@@ -3591,12 +3601,14 @@ def build_source_summary_html(items, odds_note, ai_mode, bf_status, jc_off_cnt, 
 
     alerts = []
     odds_head = odds_s.split("API-Football")[0]
-    m_429 = re.search(r"The Odds API 额度状态\s*(\d+)", odds_head)
     m_pts = re.search(r"今日已计(\d+/\d+点)", odds_head)
+    m_odds_prob = re.search(r"The Odds API 额度状态\s*[^·（]*（([^）]+)）", odds_head)
     if "额度已用尽" in odds_head:
         alerts.append("Odds API 额度用尽" + (f"（{m_pts.group(1)}）" if m_pts else ""))
-    elif m_429:
-        alerts.append(f"Odds API 额度状态 {m_429.group(1)}" + (f"（{m_pts.group(1)}）" if m_pts else ""))
+    elif m_odds_prob:
+        alerts.append(f"Odds API {m_odds_prob.group(1)}" + (f"（{m_pts.group(1)}）" if m_pts else ""))
+    elif "暂停探测" in odds_head:
+        alerts.append("Odds API 暂停探测")
     if "补采异常" in odds_s or "暂停补采" in odds_s:
         alerts.append("API-Football 补采受限")
     if "500暂停（" in bf_s:

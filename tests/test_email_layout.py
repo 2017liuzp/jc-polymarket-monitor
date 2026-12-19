@@ -2,6 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
+import anchor_tracks as at
 import backup_odds as b
 import jc_polymarket_monitor as m
 from test_v55 import NOW, game, response
@@ -37,7 +38,7 @@ class EmailLayoutTests(unittest.TestCase):
     def test_compact_summary_with_alerts(self):
         items = self._sample_items()
         odds_note = (
-            "更新1个联赛 · The Odds API 额度状态 429 · 今日已计32/36点 · "
+            "更新1个联赛 · The Odds API 额度状态 427 · 今日已计34/36点 · "
             "API-Football补齐平博0场，综合补充0场（2次请求），补采异常（fixtures HTTP 200） · "
             "平博未达有效门槛1场（周六006）"
         )
@@ -52,7 +53,8 @@ class EmailLayoutTests(unittest.TestCase):
         )
         self.assertIn("数据健康与引擎", html)
         self.assertIn("⚠ 异常提醒：", html)
-        self.assertIn("Odds API 额度状态 429（32/36点）", html)
+        # Healthy remaining credits (427) must NOT trigger an alert
+        self.assertNotIn("427", html)
         self.assertIn("API-Football 补采受限", html)
         self.assertIn("竞彩 2/2（让球 2） · 捷报 2/2 · 必发 2/2（BFindex 1 · 大单 1） · PM 1/2（三项有效 1）", html)
         self.assertIn("复核一致 4/4场", html)
@@ -63,6 +65,46 @@ class EmailLayoutTests(unittest.TestCase):
         self.assertNotIn("未扣赠额及折扣", html)
         self.assertNotIn("伤停引用缓存8场", html)
         self.assertNotIn("平博未达有效门槛", html)
+
+    def test_odds_api_real_problem_alerts(self):
+        items = self._sample_items()
+        html_exhausted = m.build_source_summary_html(
+            items, "使用缓存 · The Odds API 额度状态 0（额度已用尽）", "V6.7", "", 2, 2, 2, 2, 0, 1, 1
+        )
+        self.assertIn("Odds API 额度用尽", html_exhausted)
+        html_err = m.build_source_summary_html(
+            items, "使用缓存 · The Odds API 额度状态 未知（请求受限） · 今日已计34/36点", "V6.7", "", 2, 2, 2, 2, 0, 1, 1
+        )
+        self.assertIn("Odds API 请求受限（34/36点）", html_err)
+
+    def test_anchor_stance_consensus_divergence_and_styling(self):
+        s1 = at._stance(
+            {"平博": [45.0, 28.0, 27.0], "综合欧赔": [44.0, 28.5, 27.5], "必发": [46.0, 27.5, 26.5]},
+            {15: {}, 30: {}, 60: {}},
+            {"平博": [0.0, 0.0, 0.0], "必发": [0.1, -0.1, 0.0]},
+        )
+        self.assertIn("价格锚观点倾向：一致偏主胜（3/3路", s1)
+        self.assertIn("短线持平", s1)
+
+        s2 = at._stance(
+            {"平博": [46.0, 27.0, 27.0], "必发": [47.0, 26.5, 26.5]},
+            {15: {"平博（A）": [1.2, -0.6, -0.6], "必发（BFindex）": [1.5, -0.8, -0.7]}, 30: {}, 60: {}},
+            {},
+        )
+        self.assertIn("15分钟主胜同向走强，与倾向共振", s2)
+
+        s3 = at._stance(
+            {"平博": [42.0, 28.0, 30.0], "PM支持率": [32.0, 28.0, 40.0]},
+            {15: {"平博（A）": [1.0, -0.5, -0.5], "PM支持率": [-1.2, 0.2, 1.0]}, 30: {}, 60: {}},
+            {},
+        )
+        self.assertIn("多锚静态分歧", s3)
+        self.assertIn("锚差10.0pt", s3)
+        self.assertIn("多锚分歧，宜观望", s3)
+
+        evo = m._build_ai_evolution_html([], {}, None, s1 + "\n普通行")
+        self.assertIn("<strong style='color:#0369a1;'>价格锚观点倾向：", evo)
+        self.assertIn("<br/>普通行", evo)
 
     def test_compact_summary_clean_without_alerts(self):
         items = self._sample_items()
