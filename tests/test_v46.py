@@ -65,7 +65,7 @@ class Recovery(unittest.TestCase):
     @patch("collector.refresh.pending",return_value=None)
     def test_login_pause(self,pending,report):
         with patch.object(c,"collect",side_effect=c.LoginRequired("请登录")),patch.object(c,"time") as clock:
-            clock.time.return_value = c.datetime(2026,12,18,1,10,tzinfo=c.bf.BJ_TZ).timestamp()
+            clock.time.return_value = c.datetime(2026,12,18,11,10,tzinfo=c.bf.BJ_TZ).timestamp()
             with (self.root/"lock").open("w") as lock, self.assertRaises(SystemExit):
                 c.run_locked("timer",lock)
         self.assertTrue(self.pause.exists())
