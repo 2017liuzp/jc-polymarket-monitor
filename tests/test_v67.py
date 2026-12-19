@@ -48,9 +48,10 @@ class Costs(unittest.TestCase):
     @patch("requests.post")
     def test_flash_quota(self,post):
         post.side_effect=[exhausted(),reply("ok")]
-        c=Channels()
-        c.injuries([{} for _ in range(6)])
-        self.assertEqual(c.ask("a",["QWEN"],c.deadline)[0],"ok")
+        with patch.dict("os.environ",{"QWEN_SEARCH_MODEL":"qwen3.8-flash"}):
+            c=Channels()
+            c.injuries([{} for _ in range(6)])
+            self.assertEqual(c.ask("a",["QWEN"],c.deadline)[0],"ok")
         self.assertEqual(post.call_count,2)
 
     def test_usage(self):

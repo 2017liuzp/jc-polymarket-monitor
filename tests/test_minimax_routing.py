@@ -66,3 +66,14 @@ class MiniMaxRoutingTests(unittest.TestCase):
         meter.record({"usage": {"prompt_tokens": 100000, "completion_tokens": 10000}}, "MiniMax-M2.5", False)
         self.assertAlmostEqual(meter.estimated, 0.294)
         self.assertEqual(meter.unpriced, 0)
+
+    @patch("requests.post")
+    def test_injury_search_defaults_to_qwen37_plus(self, post):
+        post.return_value = reply(dict(output=dict(
+            search_info=dict(search_results=[dict(index=1, url="https://example.org/inj")]),
+            choices=[dict(finish_reason="stop", message=dict(content=[dict(text="[1] 主力伤缺[ref_1]")]))])))
+        group = [{}]
+        summary = Channels().injuries(group)
+        self.assertEqual(post.call_args.kwargs["json"]["model"], "qwen3.7-plus")
+        self.assertIn("qwen3.7-plus", summary)
+        self.assertIn("example.org/inj", group[0]["web_injury_note"])

@@ -80,6 +80,7 @@ jobs:
           DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
           QWEN_MODEL: ${{ vars.QWEN_MODEL }}
           QWEN_REVIEW_MODEL: ${{ vars.QWEN_REVIEW_MODEL || 'qwen3.7-plus' }}
+          QWEN_SEARCH_MODEL: ${{ vars.QWEN_SEARCH_MODEL || 'qwen3.7-plus' }}
           MINIMAX_MODEL: ${{ vars.MINIMAX_MODEL }}
           AI_ENABLE_MINIMAX: ${{ vars.AI_ENABLE_MINIMAX }}
           OPENAI_USE_RELAY: ${{ vars.OPENAI_USE_RELAY }}
