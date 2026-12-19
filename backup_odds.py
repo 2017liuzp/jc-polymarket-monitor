@@ -224,9 +224,11 @@ def supplement(matches, primary, names, normalize, history=None):
                 if reason.startswith("服务端已限制"):
                     history["_access"]["hard"] = True
             if calls < budget and reason in ("访问被拒绝","请检查密钥及直连接口","服务端已限制访问，请在官方后台核对账户"):
-                failure += "，" + account_status()
-                if "账户检查：访问被拒绝" in failure:
-                    failure += "，请核对直连 API_FOOTBALL_KEY 与出口IP限制"
+                acct = account_status()
+                if acct == "账户检查：访问被拒绝":
+                    failure += "，" + acct + "，请核对直连 API_FOOTBALL_KEY 与出口IP限制"
+                elif acct and acct != "账户检查：" + reason:
+                    failure += "，" + acct
             raise ValueError
         if not isinstance(obj["response"], list):
             raise ValueError

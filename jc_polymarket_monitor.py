@@ -3582,6 +3582,129 @@ def source_badges(items,odds,engine,pm_full):
     return "<div style='font-size:12px;margin-bottom:5px;'>"+"".join(rows)+"</div>"
 
 
+def build_source_summary_html(items, odds_note, ai_mode, bf_status, jc_off_cnt, hhad_count, ns_matched_cnt, bf_any_cnt, bfindex_cnt, matched_cnt, pm_full):
+    """Build a compact, scannable data-health and AI-engine card for the top of the email."""
+    n = len(items)
+    odds_s = str(odds_note or "")
+    ai_s = str(ai_mode or "")
+    bf_s = str(bf_status or "")
+
+    alerts = []
+    odds_head = odds_s.split("API-Football")[0]
+    m_429 = re.search(r"The Odds API 额度状态\s*(\d+)", odds_head)
+    m_pts = re.search(r"今日已计(\d+/\d+点)", odds_head)
+    if "额度已用尽" in odds_head:
+        alerts.append("Odds API 额度用尽" + (f"（{m_pts.group(1)}）" if m_pts else ""))
+    elif m_429:
+        alerts.append(f"Odds API 额度状态 {m_429.group(1)}" + (f"（{m_pts.group(1)}）" if m_pts else ""))
+    if "补采异常" in odds_s or "暂停补采" in odds_s:
+        alerts.append("API-Football 补采受限")
+    if "500暂停（" in bf_s:
+        alerts.append("500网暂熔断")
+    if "DeepSeek 直连余额不足" in ai_s or "DEEPSEEK HTTP 402（直连" in ai_s:
+        alerts.append("DeepSeek 余额不足")
+    elif "DEEPSEEK HTTP 402" in ai_s:
+        alerts.append("DeepSeek 计费异常")
+    if "内置规则" in ai_s:
+        alerts.append("AI降级为内置规则")
+    elif "复核失败" in ai_s or "保留初判" in ai_s:
+        alerts.append("红队复核未通过（保留初判）")
+
+    alert_html = ""
+    if alerts:
+        alert_html = (
+            "<div style='background:#231420;border-left:3px solid #fb7185;border-radius:4px;"
+            "padding:5px 8px;margin:6px 0;font-size:12px;color:#fda4af;line-height:1.5;'>"
+            "<strong>⚠ 异常提醒：</strong>" + html_lib.escape(" · ".join(alerts)) + "</div>"
+        )
+
+    pm_eff = sum(
+        all(market.pm_effective(((i.get("pm") or {}).get("by_side") or {}).get(k)) for k in market.SIDES)
+        for i in items
+    )
+    trade_hits = sum(bool(it["jc"].get("bf_big_trades")) for it in items)
+    bf_detail = []
+    if bfindex_cnt:
+        bf_detail.append(f"BFindex {bfindex_cnt}")
+    if trade_hits:
+        bf_detail.append(f"大单 {trade_hits}")
+    bf_part = f"必发 {bf_any_cnt}/{n}" + (f"（{' · '.join(bf_detail)}）" if bf_detail else "")
+    cov_line = (
+        f"竞彩 {jc_off_cnt}/{n}（让球 {hhad_count}） · 捷报 {ns_matched_cnt}/{n} · "
+        f"{bf_part} · PM {matched_cnt}/{n}（三项有效 {pm_eff}）"
+    ) if n else "当前无未开赛场次"
+
+    ai_parts = [p.strip() for p in ai_s.split(" · ") if p.strip()]
+    eng_items = []
+    if ai_parts:
+        eng_items.append(ai_parts[0])
+    m_rev = re.search(r"跨通道复核方向一致(\d+/\d+场)", ai_s)
+    if m_rev:
+        eng_items.append(f"复核一致 {m_rev.group(1)}")
+    elif "红队风控复核通过" in ai_s:
+        eng_items.append("红队复核通过")
+    m_judge = re.search(r"AI研判(\d+/\d+场)", ai_s)
+    if m_judge:
+        eng_items.append(f"研判 {m_judge.group(1)}")
+    m_reuse = re.search(r"早盘复用(\d+场)", ai_s)
+    if m_reuse:
+        eng_items.append(f"早盘复用 {m_reuse.group(1)}")
+    m_tok = re.search(r"已知([\d,]+)\s*Tokens", ai_s)
+    m_cost = re.search(r"¥([\d.]+)", ai_s)
+    if m_tok or m_cost:
+        cost_txt = ""
+        if m_cost:
+            try:
+                cv = float(m_cost.group(1))
+                cost_txt = f"¥{cv:.2f}" if cv >= 0.01 else f"¥{cv:.4f}"
+            except ValueError:
+                cost_txt = f"¥{m_cost.group(1)}"
+        if m_tok and cost_txt:
+            eng_items.append(f"{m_tok.group(1)} Tokens（约 {cost_txt}）")
+        elif m_tok:
+            eng_items.append(f"{m_tok.group(1)} Tokens")
+        else:
+            eng_items.append(f"约 {cost_txt}")
+    eng_line = " · ".join(eng_items) if eng_items else (ai_s[:120] or "未运行")
+
+    return (
+        '<div style="background:#0f1624;padding:10px 12px;margin-bottom:14px;border-radius:8px;'
+        'font-size:12.5px;color:#cbd5e1;line-height:1.65;overflow-wrap:anywhere;">'
+        '<div style="margin-bottom:4px;"><strong style="color:#7dd3fc;font-size:13.5px;">数据健康与引擎</strong>'
+        '　<span style="color:#64748b;font-size:11.5px;">已归档 records.csv</span></div>'
+        f'{source_badges(items, odds_s, ai_s, pm_full)}'
+        f'{alert_html}'
+        f'<div><strong style="color:#94a3b8;">数据覆盖：</strong>{html_lib.escape(cov_line)}</div>'
+        f'<div><strong style="color:#94a3b8;">AI 引擎：</strong>{html_lib.escape(eng_line)}</div>'
+        '<div style="margin-top:4px;font-size:11.5px;color:#64748b;">逐场报价时效、大单窗口及完整日志已移至文末「附录 · 数据来源与引擎诊断」</div>'
+        '</div>'
+    )
+
+
+def build_source_appendix_html(odds_note, pin_detail, ns_note, ns_matched_cnt, jc_rate_note, jc_off_cnt, had_count, hhad_count, bf_status, matched_cnt, pm_full, pm_detail, ai_mode):
+    """Render the full source and engine diagnostics as a clean bottom appendix."""
+    rows = [
+        ("欧亚状态", f"{odds_note}{pin_detail}"),
+        ("捷报", f"{ns_note}（命中 {ns_matched_cnt} 场）"),
+        ("选号盈亏", f"{jc_rate_note}（命中 {jc_off_cnt} 场）· 胜平负赔率 {had_count} 场，竞彩让球 {hhad_count} 场"),
+        ("必发", f"{bf_status}"),
+        ("Polymarket", f"匹配 {matched_cnt} 场，胜平负三项齐全 {pm_full} 场{pm_detail}（有效要求每项成交≥$2,000，价格在0与1之间）"),
+        ("引擎", f"{ai_mode}"),
+    ]
+    body = "".join(
+        f'<div style="border-top:1px solid #1e293b;padding-top:6px;margin-top:6px;">'
+        f'<strong style="color:#94a3b8;">{label}：</strong>{val}</div>'
+        for label, val in rows
+    )
+    return (
+        '<div style="background:#101624;padding:12px;border-radius:8px;margin-top:14px;'
+        'color:#cbd5e1;font-size:12px;line-height:1.65;overflow-wrap:anywhere;word-break:break-word;">'
+        '<div style="margin-bottom:4px;"><strong style="color:#7dd3fc;font-size:13px;">附录 · 数据来源与引擎诊断</strong>'
+        '　<span style="color:#64748b;font-size:11.5px;">已归档 records.csv</span></div>'
+        f'{body}</div>'
+    )
+
+
 def _mail_panel(fragment: str) -> str:
     if not fragment:
         return ""
@@ -4402,20 +4525,12 @@ def main():
             </tr>
           </table>
         </div>
-        <div style="background:#0f1624;padding:12px;margin-bottom:14px;border-radius:8px;font-size:13px;color:#e2e8f0;line-height:1.7;overflow-wrap:anywhere;word-break:break-word;">
-          <div style="margin-bottom:6px;"><strong style="color:#7dd3fc;font-size:14px;">数据来源与引擎</strong>　<span style="color:#aabad0;font-size:12px;">已归档 records.csv</span></div>
-          {source_badges(items,odds_note,ai_mode,pm_full)}
-          <div><strong style="color:#aabad0;">欧亚状态：</strong>{odds_note}{pin_detail}</div>
-          <div><strong style="color:#aabad0;">捷报：</strong>{ns_note}（命中 {ns_matched_cnt} 场）</div>
-          <div><strong style="color:#aabad0;">选号盈亏：</strong>{jc_rate_note}（命中 {jc_off_cnt} 场）· 胜平负赔率 {had_count} 场，竞彩让球 {hhad_count} 场</div>
-          <div><strong style="color:#aabad0;">必发：</strong>{bf_status}</div>
-          <div><strong style="color:#aabad0;">Polymarket：</strong>匹配 {matched_cnt} 场，胜平负三项齐全 {pm_full} 场{pm_detail}（有效要求每项成交≥$2,000，价格在0与1之间）</div>
-          <div><strong style="color:#aabad0;">引擎：</strong>{ai_mode}</div>
-        </div>
         {_mail_panel(err_banner)}
         {_mail_panel(combos_html)}
+        {build_source_summary_html(items, odds_note, ai_mode, bf_status, jc_off_cnt, hhad_count, ns_matched_cnt, bf_any_cnt, bfindex_cnt, matched_cnt, pm_full)}
         {''.join(cards) if cards else _mail_panel(empty_msg)}
         {market_audit.appendix_html(items, eligible_items) if cards else ""}
+        {build_source_appendix_html(odds_note, pin_detail, ns_note, ns_matched_cnt, jc_rate_note, jc_off_cnt, had_count, hhad_count, bf_status, matched_cnt, pm_full, pm_detail, ai_mode)}
       </div>
     </div></body></html>"""
 
