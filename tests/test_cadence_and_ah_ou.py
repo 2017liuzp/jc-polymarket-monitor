@@ -122,3 +122,33 @@ class FiveStateAndNoBetGateTests(unittest.TestCase):
 
         gate_ok = evaluate_no_bet_gate({"grade": "A"}, {"warnings": []}, vb, pm_vol=2000.0)
         self.assertFalse(gate_ok["triggered"])
+
+    def test_quant_email_html_renders_no_bet_quadrant_and_five_state(self):
+        from modeling.monitor_adapter import build_quant_html
+        quant = {
+            "source_label": "市场反演 · 平博",
+            "probs": {"blended_1x2": {"home": 0.62, "draw": 0.23, "away": 0.15}},
+            "goals": {
+                "lambda_home": 1.60, "lambda_away": 0.60, "expected_total": 2.20,
+                "over_under": {
+                    "total_line": 2.25, "over_prob": 0.44, "over_full_win_prob": 0.36,
+                    "over_half_win_prob": 0.0, "over_half_loss_prob": 0.22, "over_fair_odds": 2.15,
+                },
+                "asian_handicap": {
+                    "home_handicap": -1.25, "home_win_prob": 0.42, "away_win_prob": 0.58,
+                    "home_full_win_prob": 0.34, "home_half_win_prob": 0.0, "home_half_loss_prob": 0.26,
+                    "home_full_loss_prob": 0.40, "home_fair_odds": 2.38, "away_fair_odds": 1.72,
+                },
+            },
+            "evidence": {"grade": "C", "label": "单源"},
+            "no_bet_gate": {"triggered": True, "action": "放弃/仅观察", "reasons": ["证据等级偏低(C级)"]},
+            "best_value_bet": {"market": "over_under", "selection": "over(2.25)", "ev": 0.05, "kelly": 0.0, "suppressed_by_no_bet": True},
+            "upset_alert": {"score": 15, "level": "LOW", "favorite": "home", "reasons": []},
+        }
+        html = build_quant_html(quant)
+        self.assertIn("⛔ 建议放弃/观察", html)
+        self.assertIn("⛔ No-Bet 放弃门控：证据等级偏低(C级)", html)
+        self.assertIn("No-Bet已抑制仓位", html)
+        self.assertIn("大小球 大2.25球", html)
+        self.assertIn("深让×低总球·防赢球输盘", html)
+        self.assertIn("全赢<b>34.0%</b>", html)

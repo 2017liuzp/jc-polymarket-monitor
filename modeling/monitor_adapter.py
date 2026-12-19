@@ -12,7 +12,7 @@ from typing import Any
 
 from modeling.cache import ModelingCache
 from modeling.entity_mapper import cn_to_en_key, match_team_in_candidates
-from modeling.signal_engine import MatchInput, analyze_match, format_brief_for_ai
+from modeling.signal_engine import MatchInput, analyze_match, evaluate_no_bet_gate, format_brief_for_ai
 
 
 def _parse_odds_triple(raw: Any) -> tuple[float, float, float] | None:
@@ -200,6 +200,17 @@ def run_prematch_quant(
         result = analyze_match(inp, cache=cache, enable_network=enable_network)
         if isinstance(result, dict):
             limit_price_evidence(jc, result.get("evidence"))
+            pq_warn = str((jc.get("price_quality") or {}).get("warning") or "").strip()
+            nb_gate = evaluate_no_bet_gate(
+                evidence=result.get("evidence"),
+                coherence=result.get("coherence"),
+                best_bet=result.get("best_value_bet"),
+                pm_vol=float(pm_vol or 0.0),
+                price_warning=pq_warn,
+            )
+            result["no_bet_gate"] = nb_gate
+            if nb_gate["triggered"] and isinstance(result.get("best_value_bet"), dict):
+                result["best_value_bet"] = dict(result["best_value_bet"], kelly=0.0, suppressed_by_no_bet=True)
             result["exchange_observation"] = {"exposure": exposure, "heat": market.heat(jc)}
         return result
     except Exception:
@@ -225,6 +236,7 @@ def _format_value_bet_cn(vb: dict[str, Any]) -> str:
     """Translate raw market/selection keys (e.g. asian_handicap away(-0.25)) into intuitive Chinese."""
     market_map = {
         "asian_handicap": "亚盘",
+        "over_under": "大小球",
         "jc": "竞彩",
         "polymarket": "PM",
     }
@@ -232,7 +244,14 @@ def _format_value_bet_cn(vb: dict[str, Any]) -> str:
     mkt = market_map.get(str(vb.get("market") or ""), str(vb.get("market") or ""))
     sel = str(vb.get("selection") or "")
 
-    if vb.get("market") == "asian_handicap":
+    if vb.get("market") == "over_under":
+        if sel.startswith("over(") and sel.endswith(")"):
+            sel_cn = f"大{sel[5:-1]}球"
+        elif sel.startswith("under(") and sel.endswith(")"):
+            sel_cn = f"小{sel[6:-1]}球"
+        else:
+            sel_cn = sel
+    elif vb.get("market") == "asian_handicap":
         # selection format: "home(-0.25)" or "away(-0.25)" where number is home_handicap
         if sel.startswith("home(") and sel.endswith(")"):
             try:
@@ -438,20 +457,49 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
     if f:
         row1 += f" <span style='color:#64748b;font-size:12px;'>（底模 {f['home']*100:.1f}% / {f['draw']*100:.1f}% / {f['away']*100:.1f}%）</span>"
 
-    # Row 2: Expected Goals + O/U + Asian Handicap
+    # Row 2: Expected Goals + O/U + Asian Handicap (with 5-state breakdown for quarter lines)
     row2_parts: list[str] = []
+    quad_pill = ""
     if g:
         ou = g.get("over_under") or {}
-        row2_parts.append(
-            f"预期进球 <b>{g['lambda_home']:.2f} - {g['lambda_away']:.2f}</b>（大{ou.get('total_line', 2.5)}球 {ou.get('over_prob', 0)*100:.1f}%）"
-        )
+        ou_line = ou.get("total_line", 2.5)
+        if ou.get("over_half_win_prob") or ou.get("over_half_loss_prob"):
+            ou_fair = f" 公平<b>{ou['over_fair_odds']:.2f}</b>" if ou.get("over_fair_odds") else ""
+            row2_parts.append(
+                f"预期进球 <b>{g['lambda_home']:.2f} - {g['lambda_away']:.2f}</b>"
+                f"（大{ou_line}球 全赢<b>{ou.get('over_full_win_prob', 0)*100:.1f}%</b>/半赢{ou.get('over_half_win_prob', 0)*100:.1f}%/半输{ou.get('over_half_loss_prob', 0)*100:.1f}%{ou_fair}）"
+            )
+        else:
+            row2_parts.append(
+                f"预期进球 <b>{g['lambda_home']:.2f} - {g['lambda_away']:.2f}</b>（大{ou_line}球 {ou.get('over_prob', 0)*100:.1f}%）"
+            )
         ah = g.get("asian_handicap")
         if ah:
             h_line = ah["home_handicap"]
             h_str = f"{h_line:+g}" if h_line != 0 else "0"
-            row2_parts.append(
-                f"亚盘(主{h_str}) 主赢 <b>{ah['home_win_prob']*100:.1f}%</b> / 客赢 <b>{ah['away_win_prob']*100:.1f}%</b>"
-            )
+            if ah.get("home_half_win_prob") or ah.get("home_half_loss_prob"):
+                ah_fair = (
+                    f" 公平{ah['home_fair_odds']:.2f}/{ah['away_fair_odds']:.2f}"
+                    if ah.get("home_fair_odds") and ah.get("away_fair_odds")
+                    else ""
+                )
+                row2_parts.append(
+                    f"亚盘(主{h_str}) 全赢<b>{ah['home_full_win_prob']*100:.1f}%</b>/半赢{ah['home_half_win_prob']*100:.1f}%/半输{ah['home_half_loss_prob']*100:.1f}%/全输<b>{ah['home_full_loss_prob']*100:.1f}%</b>{ah_fair}"
+                )
+            else:
+                row2_parts.append(
+                    f"亚盘(主{h_str}) 主赢 <b>{ah['home_win_prob']*100:.1f}%</b> / 客赢 <b>{ah['away_win_prob']*100:.1f}%</b>"
+                )
+            tot_ref = g.get("expected_total")
+            if isinstance(tot_ref, (int, float)):
+                if abs(h_line) >= 1.0 and tot_ref <= 2.35:
+                    quad_pill = "<span style='display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;padding:1px 6px;border-radius:10px;font-size:11px;font-weight:700;margin-left:5px;'>⚠️ 深让×低总球·防赢球输盘</span>"
+                elif abs(h_line) >= 1.0 and tot_ref >= 2.80:
+                    quad_pill = "<span style='display:inline-block;background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;padding:1px 6px;border-radius:10px;font-size:11px;font-weight:700;margin-left:5px;'>📐 深让×高总球</span>"
+                elif abs(h_line) <= 0.25 and tot_ref >= 2.80:
+                    quad_pill = "<span style='display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;padding:1px 6px;border-radius:10px;font-size:11px;font-weight:700;margin-left:5px;'>⚡ 浅让×高总球·防开放对攻</span>"
+                elif abs(h_line) <= 0.25 and tot_ref <= 2.35:
+                    quad_pill = "<span style='display:inline-block;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;padding:1px 6px;border-radius:10px;font-size:11px;font-weight:700;margin-left:5px;'>🛡️ 浅让×低总球·偏小/平</span>"
 
     row2_html = f"<div style='margin-top:4px;color:#334155;'>{' &nbsp;|&nbsp; '.join(row2_parts)}</div>" if row2_parts else ""
     rs = (g or {}).get("recommended_scores") or {}
@@ -547,11 +595,32 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
         )
     lu_html = "".join(lu_blocks)
 
+    nb_gate = quant.get("no_bet_gate") or {}
+    nb_pill = ""
+    if nb_gate.get("triggered"):
+        nb_pill = (
+            "<span style='display:inline-block;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;"
+            "padding:1px 6px;border-radius:10px;font-size:11px;font-weight:700;margin-left:5px;'>"
+            "⛔ 建议放弃/观察</span>"
+        )
+
     vb_conflict = _detect_vb_micro_conflict(vb, micro)
     badges: list[str] = []
+    if nb_gate.get("triggered") and nb_gate.get("reasons"):
+        nb_reasons = html_lib.escape("；".join(nb_gate.get("reasons") or []))
+        badges.append(
+            "<span style='display:inline-block;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;"
+            "padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;margin:2px 6px 2px 0;'>"
+            f"⛔ No-Bet 放弃门控：{nb_reasons}</span>"
+        )
     if vb:
         vb_cn = html_lib.escape(_format_value_bet_cn(vb))
-        if vb_conflict:
+        if vb.get("suppressed_by_no_bet"):
+            badges.append(
+                f"<span style='display:inline-block;background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;margin:2px 6px 2px 0;'>"
+                f"🔍 观察信号（No-Bet已抑制仓位）：{vb_cn} EV {vb['ev']*100:+.1f}%（建议仓位 0.0%）</span>"
+            )
+        elif vb_conflict:
             conf_txt = html_lib.escape("、".join(vb_conflict))
             badges.append(
                 f"<span style='display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;margin:2px 6px 2px 0;'>"
@@ -583,7 +652,7 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
         "<div style='background:#f0f9ff;border:1px solid #bae6fd;border-left:4px solid #0284c7;"
         "border-radius:8px;padding:9px 12px;margin:8px 0;font-size:12.5px;color:#0f172a;line-height:1.65;'>"
         f"<div style='font-weight:700;color:#0369a1;font-size:13px;margin-bottom:4px;'>📐 赛前量化模型 "
-        f"<span style='font-weight:400;color:#64748b;font-size:11.5px;'>[{mode_str}]</span>{u_pill}{ev_pill}</div>"
+        f"<span style='font-weight:400;color:#64748b;font-size:11.5px;'>[{mode_str}]</span>{u_pill}{ev_pill}{quad_pill}{nb_pill}</div>"
         f"<div>{row1}</div>"
         f"{row2_html}{score_html}{coh_html}{micro_html}{lu_html}{badge_html}{guide_html}{legend_html}</div>"
     )
