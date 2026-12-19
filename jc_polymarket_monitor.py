@@ -3080,42 +3080,49 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             if confirmed is None:
                 confirmed = {}
             if not isinstance(confirmed, dict):
+                print("[复核校验拒绝] confirmed_directions 非对象")
                 return False
             confirmed = _normalize_ai_match_keys(confirmed)
             if any(
                     key not in allowed_keys or
                     side != audit.unpack(draft_map[key])[1].get("primary_1x2")
                     for key, side in confirmed.items()):
+                print(f"[复核校验拒绝] confirmed_directions 含越界键或方向不一致: {list(confirmed.keys())}")
                 return False
             confirmed = {k: v for k, v in confirmed.items() if k in reversal_keys}
             if data.get("revised_verdicts") is None and "revised_verdicts" in data:
                 data["revised_verdicts"] = {}
             if data.get("revised_strategies") is None and "revised_strategies" in data:
                 data["revised_strategies"] = {}
-            if not allowed_keys and set(data) == {"revised_strategies"}:
+            if not allowed_keys and "revised_strategies" in data:
+                # Strategy-only batch: ignore any stray match verdicts instead of failing the whole batch.
                 data["revised_verdicts"] = {}
             verdicts = data.get("revised_verdicts")
             if not isinstance(verdicts, dict):
+                print("[复核校验拒绝] revised_verdicts 缺失或非对象")
                 return False
-            if not allow_strategy and set(data) == {"revised_verdicts"}:
-                data.setdefault("revised_strategies", {})
+            if not allow_strategy:
+                # Match-only batch: ignore any stray strategy draft instead of failing match review.
+                data["revised_strategies"] = {}
             strategies = data.get("revised_strategies")
             if not isinstance(strategies, dict) or set(data) != {"revised_verdicts", "revised_strategies"}:
-                return False
-            if strategies and not allow_strategy:
+                print(f"[复核校验拒绝] 顶层字段异常: {sorted(data.keys())}")
                 return False
             if strategies and not any(k in strategies for k in ("稳胆", "二串≥2.0", "二串≥3.0", "博单≥10.0", "风险避坑")):
+                print(f"[复核校验拒绝] revised_strategies 键无效: {sorted(strategies.keys())}")
                 return False
             # A revision cannot silently drop a direction already present in the draft.
             normalized = _normalize_ai_match_keys(verdicts)
             if len(normalized) != len(verdicts) or any(
                     k not in allowed_keys or "【评级与倾向】" not in audit.unpack(v)[0]
                     for k, v in normalized.items()):
+                print(f"[复核校验拒绝] 比赛键越界或缺【评级与倾向】: raw={list(verdicts.keys())} allowed={sorted(allowed_keys)}")
                 return False
             for key,value in normalized.items():
                 old_side = audit.unpack(draft_map.get(key))[1].get("primary_1x2")
                 new_side = audit.unpack(value)[1].get("primary_1x2")
                 if (old_side and not new_side) or (key in confirmed and new_side!=confirmed[key]):
+                    print(f"[复核校验拒绝] {key} 丢失或冲突 primary_1x2: old={old_side} new={new_side}")
                     return False
             if confirmed:
                 data["confirmed_directions"] = confirmed
@@ -3185,6 +3192,10 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                             separate = True
                             groups.append([])
                         split_count += len(group)
+                        continue
+                    if not group:
+                        # Strategy-only review failure must not discard already-validated match reviews.
+                        print(f"[红队策略复核跳过] {err_c}")
                         continue
                     print(f"[红队审校跳过] {err_c}")
                     return draft_map, " · 复核失败，保留初判"

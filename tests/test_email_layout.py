@@ -236,6 +236,22 @@ class EmailLayoutTests(unittest.TestCase):
         self.assertIn("红队风控复核通过", status)
         self.assertEqual([c.kwargs["json"]["model"] for c in post.call_args_list], ["deepseek-v4-pro", "qwen3.8-max"])
 
+    @patch.dict(os.environ, {"DEEPSEEK_API_KEY": "d", "DASHSCOPE_API_KEY": "q", "QWEN_REVIEW_MODEL": "qwen3.8-max"}, clear=True)
+    @patch("requests.post")
+    def test_qwen_review_model_never_falls_back_to_qwen4_max(self, post):
+        import json
+        from test_v42 import reply
+        draft = {"a": {"text": "【评级与倾向】主胜", "primary_1x2": "HOME"}}
+        # qwen3.8-max returns invalid JSON -> must fall back directly to deepseek-v4-pro, NOT qwen4-max
+        post.side_effect = [reply(json.dumps(draft)), reply("{"), reply('{"revised_verdicts":{},"revised_strategies":{}}')]
+        game_item = {"jc": {"key": "a", "match_num": "001", "web_injury_status": "known"}}
+        with patch.object(m, "_build_match_brief", return_value={"key": "a", "signal_tags": ["x"]}):
+            _, status = m.fetch_batch_analysis([game_item])
+        self.assertIn("红队风控复核通过", status)
+        models_called = [c.kwargs["json"]["model"] for c in post.call_args_list]
+        self.assertNotIn("qwen4-max", models_called)
+        self.assertEqual(models_called, ["deepseek-v4-pro", "qwen3.8-max", "deepseek-v4-pro"])
+
 
 if __name__ == "__main__":
     unittest.main()

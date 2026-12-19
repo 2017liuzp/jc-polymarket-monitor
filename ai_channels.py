@@ -184,7 +184,7 @@ class Channels:
                 if getattr(self, "prefer_review_backup", False):
                     candidates.reverse()
             if name == "QWEN":
-                if "qwen4-max" not in candidates:
+                if "qwen4-max" not in candidates and not (system and env("QWEN_REVIEW_MODEL")):
                     candidates.append("qwen4-max")
                 if env("AI_QWEN_PLUS_FALLBACK").lower() == "true":
                     candidates.insert(1,"qwen3.7-plus")
