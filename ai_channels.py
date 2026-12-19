@@ -56,11 +56,21 @@ class Channels:
         key = env("DASHSCOPE_API_KEY")
         if key and re.fullmatch(r"trial|llm-[a-z0-9-]+", workspace):
             host = f"https://{workspace}.cn-beijing.maas.aliyuncs.com"
-            self.routes["QWEN"] = (host, key, "qwen3.8-max", False)
+            qwen_model = env("QWEN_MODEL", "qwen3.7-plus")
+            if re.fullmatch(r"[A-Za-z0-9_./:-]{1,100}", qwen_model):
+                self.routes["QWEN"] = (host, key, qwen_model, False)
+            else:
+                self.errors.append("QWEN模型名无效")
+            if env("AI_ENABLE_MINIMAX", "true").lower() != "false":
+                mm_model = env("MINIMAX_MODEL", "MiniMax-M2.5")
+                if re.fullmatch(r"[A-Za-z0-9_./:-]{1,100}", mm_model):
+                    self.routes["MINIMAX"] = (host, key, mm_model, False)
+                else:
+                    self.errors.append("MINIMAX模型名无效")
         elif key:
             self.errors.append("百炼空间 ID 格式有误")
         primary = env("AI_PRIMARY", "DEEPSEEK").upper()
-        self.order = [k for k in dict.fromkeys([primary,"DEEPSEEK","QWEN","OPENAI"]) if k in self.routes]
+        self.order = [k for k in dict.fromkeys([primary, "DEEPSEEK", "MINIMAX", "QWEN", "OPENAI"]) if k in self.routes]
 
     def check_direct_balance(self):
         """Read only the boolean; never include balances, credentials or raw replies."""
@@ -79,7 +89,8 @@ class Channels:
             pass  # A failed balance check must not disable an available model.
 
     def review_order(self, models):
-        return sorted(models, key=lambda k: (k == models[0], k != "QWEN"))
+        pref = {"MINIMAX": 0, "QWEN": 1, "OPENAI": 2}
+        return sorted(models, key=lambda k: (k == models[0], pref.get(k, 3)))
 
     def qwen_search(self, group, prompt):
         body = dict(model="qwen3.8-flash", input={"messages":[{"role":"user","content":[{"text":prompt}]}]},
@@ -117,7 +128,7 @@ class Channels:
     def post(self, name, path, body, deadline):
         base, key, _, relay = self.routes[name]
         model = body.get("model")
-        if name == "QWEN" and self.cooldown.get(model,0) > time.time():
+        if name in ("QWEN", "MINIMAX") and self.cooldown.get(model, 0) > time.time():
             return None, "免费额度已尽，暂跳过"
         left = min(self.deadline, deadline) - time.monotonic()
         if left < 2 or not self.remaining or not self.tokens:
@@ -127,7 +138,7 @@ class Channels:
             response = requests.post(base + path, headers={"Authorization": "Bearer " + key},
                                      json=body, allow_redirects=False, timeout=(6, min(85, left)))
             if response.status_code != 200:
-                if name == "QWEN" and response.status_code == 403:
+                if name in ("QWEN", "MINIMAX") and response.status_code == 403:
                     try:
                         payload = response.json()
                         code = payload.get("code") or (payload.get("error") or {}).get("code")
@@ -162,7 +173,7 @@ class Channels:
             if parser:
                 spec += " 只输出符合用户指定字段的合法 JSON 对象，不加注释或代码围栏。"
             body = dict(model=model, messages=[dict(role="system", content=spec+retry_hint), dict(role="user", content=prompt)])
-            if parser:
+            if parser and name != "MINIMAX":
                 body["response_format"] = {"type": "json_object"}
             if name == "QWEN":
                 body["enable_thinking"] = False
@@ -170,28 +181,29 @@ class Channels:
                     body["temperature"] = 0
                 body["max_tokens"] = self.tokens
                 if system:
-                    model = body["model"] = env("QWEN_REVIEW_MODEL", "qwen4-max")
+                    model = body["model"] = env("QWEN_REVIEW_MODEL", self.routes[name][2])
+            elif name == "MINIMAX":
+                body["max_tokens"] = self.tokens
             elif name == "DEEPSEEK":
                 body["max_tokens"] = self.tokens
                 if not relay:
                     body["thinking"] = {"type": "disabled"}
             else:
                 body["max_completion_tokens"] = self.tokens
-            path = "/compatible-mode/v1/chat/completions" if name == "QWEN" else "/chat/completions"
+            path = "/compatible-mode/v1/chat/completions" if name in ("QWEN", "MINIMAX") else "/chat/completions"
             candidates = [model]
             if name == "QWEN" and system and self.routes[name][2] != model:
                 candidates.append(self.routes[name][2])
                 if getattr(self, "prefer_review_backup", False):
                     candidates.reverse()
             if name == "QWEN":
-                if "qwen4-max" not in candidates and not (system and env("QWEN_REVIEW_MODEL")):
-                    candidates.append("qwen4-max")
-                if env("AI_QWEN_PLUS_FALLBACK").lower() == "true":
-                    candidates.insert(1,"qwen3.7-plus")
+                if env("AI_QWEN_PLUS_FALLBACK").lower() == "true" and "qwen3.7-plus" not in candidates:
+                    candidates.insert(1, "qwen3.7-plus")
             quota_seen = False
             for candidate in candidates:
-                if name == "QWEN" and (candidate == "qwen3.7-plus" or
-                        (not system and candidate == "qwen4-max")) and not quota_seen:
+                if (name == "QWEN" and candidate == "qwen3.7-plus"
+                        and candidate != model and candidate != self.routes[name][2]
+                        and not quota_seen):
                     continue
                 if name in self.disabled:
                     break
@@ -204,6 +216,8 @@ class Channels:
                         choice = data["choices"][0]
                         finish = choice.get("finish_reason")
                         raw = (choice["message"].get("content") or "").strip()
+                        if parser and raw:
+                            raw = re.sub(r"^\s*<think>.*?</think>\s*", "", raw, flags=re.S).strip()
                         if finish == "length":
                             err = "输出截断"
                         elif finish != "stop":

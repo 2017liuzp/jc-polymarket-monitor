@@ -7,6 +7,7 @@ import time
 # CNY per million tokens, list prices before credits. DeepSeek uses peak rates.
 RATES = {"qwen4-max": (10,30), "qwen3.8-max": (12,36),
          "qwen3.8-flash": (0.8,2.7), "qwen3.7-plus": (2,8),
+         "MiniMax-M2.5": (2.1,8.4),
          "deepseek-v4-pro": (9,27)}
 
 

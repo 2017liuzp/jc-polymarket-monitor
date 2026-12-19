@@ -18,7 +18,7 @@ class Qwen(unittest.TestCase):
         with patch.object(m,"_build_match_brief",return_value=dict(key="a",signal_tags=["test"])):
             _, status=m.fetch_batch_analysis([dict(jc=dict(key="a",match_num="001",web_injury_status="known"))])
         self.assertIn("复核通过",status)
-        self.assertEqual([c.kwargs["json"]["model"] for c in post.call_args_list],["deepseek-v4-pro","qwen4-max"])
+        self.assertEqual([c.kwargs["json"]["model"] for c in post.call_args_list],["deepseek-v4-pro","MiniMax-M2.5"])
 
     @patch("requests.post")
     def test_injury(self,post):
@@ -33,13 +33,15 @@ class Qwen(unittest.TestCase):
     def test_failover(self,post):
         post.side_effect=[reply({},402),reply("ok")]
         c=Channels()
-        self.assertEqual(c.ask("q",c.order,c.deadline)[1],"QWEN/qwen3.8-max")
+        self.assertEqual(c.ask("q",c.order,c.deadline)[1],"MINIMAX/MiniMax-M2.5")
         self.assertEqual(post.call_args.kwargs["headers"]["Authorization"],"Bearer q")
 
     def test_workspace(self):
         with patch.dict("os.environ",{"DASHSCOPE_WORKSPACE":"bad.example.org"}):
-            self.assertNotIn("QWEN",Channels().routes)
+            routes = Channels().routes
+            self.assertNotIn("QWEN",routes)
+            self.assertNotIn("MINIMAX",routes)
         with patch.dict("os.environ",{"DASHSCOPE_WORKSPACE":"llm-abc","OPENAI_API_KEY":"o"}):
             c=Channels()
             self.assertIn("llm-abc.cn-beijing.maas.aliyuncs.com",c.routes["QWEN"][0])
-            self.assertEqual(c.review_order(c.order),["QWEN","OPENAI","DEEPSEEK"])
+            self.assertEqual(c.review_order(c.order),["MINIMAX","QWEN","OPENAI","DEEPSEEK"])

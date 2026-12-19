@@ -217,7 +217,7 @@ class EmailLayoutTests(unittest.TestCase):
             res = m.match_nowscore_odds("埃沃斯堡", "汉堡", [{"home": alt, "away": "汉堡", "euro_text": "2.1 3.4 3.2", "asian_text": "平手"}])
             self.assertEqual(res["euro_text"], "2.1 3.4 3.2")
 
-    @patch.dict(os.environ, {"DEEPSEEK_API_KEY": "d", "DASHSCOPE_API_KEY": "q", "QWEN_REVIEW_MODEL": "qwen3.8-max"}, clear=True)
+    @patch.dict(os.environ, {"DEEPSEEK_API_KEY": "d", "DASHSCOPE_API_KEY": "q", "QWEN_REVIEW_MODEL": "qwen3.8-max", "AI_ENABLE_MINIMAX": "false"}, clear=True)
     @patch("requests.post")
     def test_qwen_review_model_override_and_tolerant_review_check(self, post):
         import json
@@ -236,7 +236,7 @@ class EmailLayoutTests(unittest.TestCase):
         self.assertIn("红队风控复核通过", status)
         self.assertEqual([c.kwargs["json"]["model"] for c in post.call_args_list], ["deepseek-v4-pro", "qwen3.8-max"])
 
-    @patch.dict(os.environ, {"DEEPSEEK_API_KEY": "d", "DASHSCOPE_API_KEY": "q", "QWEN_REVIEW_MODEL": "qwen3.8-max"}, clear=True)
+    @patch.dict(os.environ, {"DEEPSEEK_API_KEY": "d", "DASHSCOPE_API_KEY": "q", "QWEN_MODEL": "qwen3.8-max", "QWEN_REVIEW_MODEL": "qwen3.8-max", "AI_ENABLE_MINIMAX": "false"}, clear=True)
     @patch("requests.post")
     def test_qwen_review_model_never_falls_back_to_qwen4_max(self, post):
         import json

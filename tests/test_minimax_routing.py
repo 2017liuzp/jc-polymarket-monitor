@@ -1,0 +1,68 @@
+import json
+import unittest
+from unittest.mock import patch
+from test_v42 import reply
+import ai_cost
+from ai_channels import Channels
+import jc_polymarket_monitor as m
+
+
+def exhausted():
+    return reply({"error": {"code": "AllocationQuota.FreeTierOnly"}}, 403)
+
+
+@patch.dict("os.environ", {"DEEPSEEK_API_KEY": "d", "DASHSCOPE_API_KEY": "q"}, clear=True)
+class MiniMaxRoutingTests(unittest.TestCase):
+    def test_default_order_and_review_order(self):
+        c = Channels()
+        self.assertEqual(c.order, ["DEEPSEEK", "MINIMAX", "QWEN"])
+        self.assertEqual(c.routes["MINIMAX"][2], "MiniMax-M2.5")
+        self.assertEqual(c.routes["QWEN"][2], "qwen3.7-plus")
+        self.assertEqual(c.review_order(c.order), ["MINIMAX", "QWEN", "DEEPSEEK"])
+
+    def test_review_order_when_minimax_is_primary(self):
+        with patch.dict("os.environ", {"AI_PRIMARY": "MINIMAX"}):
+            c = Channels()
+        self.assertEqual(c.order, ["MINIMAX", "DEEPSEEK", "QWEN"])
+        self.assertEqual(c.review_order(c.order), ["QWEN", "DEEPSEEK", "MINIMAX"])
+
+    def test_disable_minimax_flag(self):
+        with patch.dict("os.environ", {"AI_ENABLE_MINIMAX": "false"}):
+            c = Channels()
+        self.assertNotIn("MINIMAX", c.routes)
+        self.assertEqual(c.order, ["DEEPSEEK", "QWEN"])
+        self.assertEqual(c.review_order(c.order), ["QWEN", "DEEPSEEK"])
+
+    @patch("requests.post")
+    def test_minimax_payload_and_think_strip(self, post):
+        post.return_value = reply('<think>internal reasoning</think>\n{"revised_verdicts":{},"revised_strategies":{}}')
+        c = Channels()
+        val, label, err = c.ask("review", ["MINIMAX"], c.deadline, system="critic", parser=json.loads)
+        self.assertEqual(err, "")
+        self.assertEqual(label, "MINIMAX/MiniMax-M2.5")
+        self.assertEqual(val, {"revised_verdicts": {}, "revised_strategies": {}})
+        body = post.call_args.kwargs["json"]
+        self.assertEqual(body["model"], "MiniMax-M2.5")
+        self.assertNotIn("enable_thinking", body)
+        self.assertNotIn("temperature", body)
+        self.assertNotIn("response_format", body)
+        self.assertIn("/compatible-mode/v1/chat/completions", post.call_args.args[0])
+
+    @patch("requests.post")
+    def test_minimax_quota_exhausted_falls_back_to_qwen37_plus_for_cross_review(self, post):
+        draft = {"a": {"text": "【评级与倾向】主胜", "primary_1x2": "HOME"}}
+        ok_review = {"revised_verdicts": {}, "revised_strategies": {}}
+        post.side_effect = [reply(json.dumps(draft)), exhausted(), reply(json.dumps(ok_review))]
+        item = {"jc": {"key": "a", "match_num": "001", "web_injury_status": "known"}}
+        with patch.object(m, "_build_match_brief", return_value={"key": "a", "signal_tags": ["x"]}):
+            _, status = m.fetch_batch_analysis([item])
+        self.assertEqual([call.kwargs["json"]["model"] for call in post.call_args_list],
+                         ["deepseek-v4-pro", "MiniMax-M2.5", "qwen3.7-plus"])
+        self.assertTrue(item["cross_review"])
+        self.assertIn("跨通道复核方向一致1/1场", status)
+
+    def test_minimax_cost_rate(self):
+        meter = ai_cost.Meter()
+        meter.record({"usage": {"prompt_tokens": 100000, "completion_tokens": 10000}}, "MiniMax-M2.5", False)
+        self.assertAlmostEqual(meter.estimated, 0.294)
+        self.assertEqual(meter.unpriced, 0)

@@ -21,7 +21,7 @@ class Review(unittest.TestCase):
                 monitor,"_build_match_brief",return_value=dict(key="a",signal_tags=["test"])):
             result, mode = monitor.fetch_batch_analysis([dict(jc=dict(key="a",match_num="001",web_injury_status="known"))])
         self.assertEqual([c.kwargs["json"]["model"] for c in post.call_args_list],
-                         ["deepseek-v4-pro","qwen4-max","qwen3.8-max"])
+                         ["deepseek-v4-pro","MiniMax-M2.5","qwen3.7-plus"])
         self.assertIn("QWEN + 红队",mode)
         self.assertIn("主胜",result["a"]["text"])
         return mode

@@ -18,23 +18,24 @@ class Costs(unittest.TestCase):
     def test_quota_scoped_and_persisted(self,post):
         post.side_effect=[exhausted(),reply("ok"),reply("ok")]
         c=Channels()
-        self.assertEqual(c.ask("a",["QWEN"],c.deadline)[0],"ok")
+        self.assertEqual(c.ask("a",["MINIMAX","QWEN"],c.deadline)[0],"ok")
         state=json.loads(json.dumps({"cooldown":c.cooldown}))
         other=Channels()
         other.cooldown=state["cooldown"]
-        self.assertEqual(other.ask("a",["QWEN"],other.deadline)[0],"ok")
+        self.assertEqual(other.ask("a",["MINIMAX","QWEN"],other.deadline)[0],"ok")
         self.assertEqual([x.kwargs["json"]["model"] for x in post.call_args_list],
-                         ["qwen3.8-max","qwen4-max","qwen4-max"])
+                         ["MiniMax-M2.5","qwen3.7-plus","qwen3.7-plus"])
         self.assertEqual(other.remaining,9)
 
     @patch("requests.post")
     def test_plus_explicit(self,post):
-        post.side_effect=[exhausted(),exhausted(),reply("ok")]
-        c=Channels()
-        self.assertIsNone(c.ask("a",["QWEN"],c.deadline)[0])
-        with patch.dict("os.environ",{"AI_QWEN_PLUS_FALLBACK":"true"}):
-            self.assertEqual(c.ask("a",["QWEN"],c.deadline)[1],"QWEN/qwen3.7-plus")
-        self.assertEqual(post.call_count,3)
+        post.side_effect=[exhausted(),reply("ok")]
+        with patch.dict("os.environ",{"QWEN_MODEL":"qwen3.8-max"}):
+            c=Channels()
+            self.assertIsNone(c.ask("a",["QWEN"],c.deadline)[0])
+            with patch.dict("os.environ",{"AI_QWEN_PLUS_FALLBACK":"true"}):
+                self.assertEqual(c.ask("a",["QWEN"],c.deadline)[1],"QWEN/qwen3.7-plus")
+        self.assertEqual(post.call_count,2)
 
     @patch("requests.post")
     def test_other_denial(self,post):
@@ -111,8 +112,8 @@ class Costs(unittest.TestCase):
     @patch("requests.post")
     def test_opt_in_before_other_max(self,post):
         post.side_effect=[exhausted(),reply("ok")]
-        c=Channels()
-        with patch.dict("os.environ",{"AI_QWEN_PLUS_FALLBACK":"true"}):
+        with patch.dict("os.environ",{"QWEN_MODEL":"qwen3.8-max","QWEN_REVIEW_MODEL":"qwen4-max","AI_QWEN_PLUS_FALLBACK":"true"}):
+            c=Channels()
             self.assertEqual(c.ask("a",["QWEN"],c.deadline,system="review")[1],"QWEN/qwen3.7-plus")
         self.assertEqual(post.call_count,2)
 

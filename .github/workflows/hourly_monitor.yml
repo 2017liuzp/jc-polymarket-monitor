@@ -78,7 +78,10 @@ jobs:
           AI_PRIMARY: ${{ vars.AI_PRIMARY }}
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
-          QWEN_REVIEW_MODEL: ${{ vars.QWEN_REVIEW_MODEL || 'qwen3.8-max' }}
+          QWEN_MODEL: ${{ vars.QWEN_MODEL }}
+          QWEN_REVIEW_MODEL: ${{ vars.QWEN_REVIEW_MODEL || 'qwen3.7-plus' }}
+          MINIMAX_MODEL: ${{ vars.MINIMAX_MODEL }}
+          AI_ENABLE_MINIMAX: ${{ vars.AI_ENABLE_MINIMAX }}
           OPENAI_USE_RELAY: ${{ vars.OPENAI_USE_RELAY }}
           DEEPSEEK_USE_RELAY: ${{ vars.DEEPSEEK_USE_RELAY }}
           AI_MAX_CALLS: ${{ vars.AI_MAX_CALLS || '18' }}

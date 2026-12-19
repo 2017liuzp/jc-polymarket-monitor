@@ -3155,7 +3155,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             elif client.tokens >= 4000 and len(audit_items) > 3 * budget:
                 size = 4
             # Smaller review payloads when the existing call budget allows it.
-            if len(audit_items)>5 and "QWEN" in cand_models and budget >= (len(audit_items)+1)//2:
+            if len(audit_items)>5 and ("QWEN" in cand_models or "MINIMAX" in cand_models) and budget >= (len(audit_items)+1)//2:
                 size = 2
             groups = [audit_items[i:i+size] for i in range(0,len(audit_items),size)]
             separate = len(groups)>1 and bool(draft_map.get("_strategies"))
