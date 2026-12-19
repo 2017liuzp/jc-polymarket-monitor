@@ -4,6 +4,7 @@ import re
 import time
 from urllib.parse import urlsplit
 import requests
+import ai_cost
 
 
 def env(key, default=""):
@@ -19,6 +20,8 @@ def limit(name, default, maximum):
 
 class Channels:
     def __init__(self):
+        self.meter = ai_cost.Meter()
+        self.cooldown = {}
         self.routes = {}
         self.disabled = set()
         self.used = []
@@ -112,7 +115,10 @@ class Channels:
             return 0
 
     def post(self, name, path, body, deadline):
-        base, key, _, _ = self.routes[name]
+        base, key, _, relay = self.routes[name]
+        model = body.get("model")
+        if name == "QWEN" and self.cooldown.get(model,0) > time.time():
+            return None, "免费额度已尽，暂跳过"
         left = min(self.deadline, deadline) - time.monotonic()
         if left < 2 or not self.remaining or not self.tokens:
             return None, "达到调用上限"
@@ -121,13 +127,24 @@ class Channels:
             response = requests.post(base + path, headers={"Authorization": "Bearer " + key},
                                      json=body, allow_redirects=False, timeout=(6, min(85, left)))
             if response.status_code != 200:
+                if name == "QWEN" and response.status_code == 403:
+                    try:
+                        payload = response.json()
+                        code = payload.get("code") or (payload.get("error") or {}).get("code")
+                    except (ValueError, AttributeError, TypeError):
+                        code = None
+                    if code == "AllocationQuota.FreeTierOnly":
+                        self.cooldown[model] = time.time() + 86400
+                        return None, "免费额度已尽，暂停24小时"
                 if response.status_code in (401, 402, 403, 429):
                     self.disabled.add(name)
                 if name=="DEEPSEEK" and response.status_code==402:
                     hint = "请检查中转账户额度和上游余额" if self.routes[name][3] else "直连账户余额不足"
                     return None, f"DEEPSEEK HTTP 402（{hint}）"
                 return None, f"{name} HTTP {response.status_code}"
-            return response.json(), ""
+            data = response.json()
+            self.meter.record(data,model,relay,"tools" in body or "parameters" in body)
+            return data, ""
         except (requests.RequestException, ValueError, TypeError):
             return None, name + "网络或响应异常"
 
@@ -163,12 +180,22 @@ class Channels:
                 candidates.append(self.routes[name][2])
                 if getattr(self, "prefer_review_backup", False):
                     candidates.reverse()
+            if name == "QWEN":
+                if "qwen4-max" not in candidates:
+                    candidates.append("qwen4-max")
+                if env("AI_QWEN_PLUS_FALLBACK").lower() == "true":
+                    candidates.insert(1,"qwen3.7-plus")
+            quota_seen = False
             for candidate in candidates:
+                if name == "QWEN" and (candidate == "qwen3.7-plus" or
+                        (not system and candidate == "qwen4-max")) and not quota_seen:
+                    continue
                 if name in self.disabled:
                     break
                 if retry_hint:
                     body["messages"][0] = dict(role="system",content=spec+" "+retry_hint)
                 data, err = self.post(name, path, dict(body, model=candidate), deadline)
+                quota_seen |= err.startswith("免费额度已尽")
                 if not err:
                     try:
                         choice = data["choices"][0]
@@ -236,6 +263,8 @@ class Channels:
                       "格式为 [编号] 中文摘要及行内引用。无法核实则略过，不要猜测。\n" + "\n".join(lines))
             if qwen:
                 checked += self.qwen_search(group, prompt)
+                if self.cooldown.get("qwen3.8-flash",0) > time.time():
+                    break
                 continue
             data, err = self.post("OPENAI", "/responses", dict(
                 model=self.routes["OPENAI"][2], input=prompt, store=False,
