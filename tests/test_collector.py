@@ -40,7 +40,7 @@ class Collector(unittest.TestCase):
             c.validate(self.path,self.now)
 
     def test_timer(self):
-        self.assertEqual([c.interval(t) for t in [45,90,210,500,800]],[10,15,30,60,120])
+        self.assertEqual([c.interval(t) for t in [45,90,210,500,800]],[30,45,60,90,120])
 
     def test_pause(self):
         with patch.object(c,'STATE',self.path), patch.object(sys,'argv',['run','once']), \

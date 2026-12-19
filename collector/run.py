@@ -662,7 +662,7 @@ def collect(mode,folder):
 
 
 def interval(minutes):
-    return 10 if minutes<=60 else 15 if minutes<=180 else 30 if minutes<=360 else 60 if minutes<=720 else 120
+    return 30 if minutes<=60 else 45 if minutes<=180 else 60 if minutes<=360 else 90 if minutes<=720 else 120
 
 
 def main():

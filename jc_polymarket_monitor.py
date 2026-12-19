@@ -2012,6 +2012,26 @@ def outside_window():
     return False
 
 
+def _auto_run_cooldown_skip(prev_snap: dict, now_ts: float | None = None) -> tuple[bool, str]:
+    """Throttle automatic push/schedule runs to avoid burning AI quota every 10-15 min."""
+    if not automatic_monitor():
+        return False, ""
+    try:
+        min_minutes = max(0, min(360, int(os.getenv("AUTO_RUN_MIN_INTERVAL_MIN", "45").strip() or "45")))
+    except ValueError:
+        min_minutes = 45
+    if min_minutes <= 0:
+        return False, ""
+    last_ts = (prev_snap or {}).get("_last_auto_run_ts")
+    if not isinstance(last_ts, (int, float)):
+        return False, ""
+    now = time.time() if now_ts is None else now_ts
+    elapsed = now - last_ts
+    if 0 <= elapsed < min_minutes * 60:
+        return True, f"距上次自动研判仅 {elapsed / 60:.1f} 分钟（冷却阈值 {min_minutes} 分钟），本轮跳过AI研判与发邮件"
+    return False, ""
+
+
 def fetch_jc_today() -> tuple[list, str, str, str | None, requests.Session]:
     now_bj = datetime.now(BJ_TZ)
     biz_dt = now_bj - timedelta(hours=10)
@@ -2755,6 +2775,109 @@ def _parse_ai_json_dict(raw_txt: str) -> dict | None:
     return None
 
 
+def _parse_signed_ah_line(raw) -> float | None:
+    """Parse home-perspective AH line float from strings like '-0.75', '+0.25', '主让0.75', '受让0.5', '平手'."""
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        val = float(raw)
+        return val if -6.0 <= val <= 6.0 else None
+    s = str(raw).strip()
+    if not s:
+        return None
+    if "平手" in s and not re.search(r"\d", s):
+        return 0.0
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)", s)
+    if not m:
+        return None
+    val = float(m.group(1))
+    if "受让" in s and val > 0:
+        val = val
+    elif "让" in s and "受让" not in s and not m.group(1).startswith(("+", "-")) and val > 0:
+        val = -val
+    return val if -6.0 <= val <= 6.0 else None
+
+
+def build_ah_ou_cross_signal(jc: dict, quant: dict | None = None, pm: dict | None = None) -> dict | None:
+    """AH x O/U cross-quadrant & divergence signal (Handbook Ch.4/5/6)."""
+    if not isinstance(jc, dict):
+        return None
+    ah_line = None
+    bfi = jc.get("bfindex") if isinstance(jc.get("bfindex"), dict) else {}
+    if isinstance(bfi.get("ah"), dict):
+        ah_line = _parse_signed_ah_line(bfi["ah"].get("line"))
+    if ah_line is None:
+        ah_line = _parse_signed_ah_line(jc.get("asian"))
+    if ah_line is None:
+        ah_line = _parse_signed_ah_line(jc.get("goal_line"))
+
+    goals = (quant or {}).get("goals") if isinstance(quant, dict) else None
+    expected_total = goals.get("expected_total") if isinstance(goals, dict) else None
+    ou_line = None
+    if isinstance(goals, dict) and isinstance(goals.get("over_under"), dict):
+        ou_line = goals["over_under"].get("total_line")
+    if ou_line is None and isinstance(bfi.get("ou"), dict):
+        m = re.search(r"(\d+(?:\.\d+)?)", str(bfi["ou"].get("line") or ""))
+        if m:
+            ou_line = float(m.group(1))
+    if ou_line is None and isinstance(pm, dict) and isinstance(pm.get("totals"), dict):
+        for k in pm["totals"]:
+            m = re.fullmatch(r"(\d+(?:\.\d+)?)球", str(k))
+            if m:
+                ou_line = float(m.group(1))
+                break
+
+    if ah_line is None and expected_total is None and ou_line is None:
+        return None
+
+    tot_ref = float(expected_total) if isinstance(expected_total, (int, float)) else (float(ou_line) if isinstance(ou_line, (int, float)) else None)
+    deep_ah = ah_line is not None and abs(ah_line) >= 1.0
+    shallow_ah = ah_line is not None and abs(ah_line) <= 0.25
+    low_ou = tot_ref is not None and tot_ref <= 2.35
+    high_ou = tot_ref is not None and tot_ref >= 2.80
+
+    if deep_ah and low_ou:
+        quadrant = "强队深让×低总进球"
+        hint = "强队占优但可能以1-0/2-0有限比分赢球，深盘穿盘难度高，严防赢球输盘"
+    elif deep_ah and high_ou:
+        quadrant = "强队深让×高总进球"
+        hint = "强队占优且总进球空间大，需区分单边大胜与双方对攻，勿把大球直接等同强队穿盘"
+    elif shallow_ah and high_ou:
+        quadrant = "平手浅让×高总进球"
+        hint = "双方实力接近且比赛开放，高比分平局与双方进球(BTTS)占比偏高"
+    elif shallow_ah and low_ou:
+        quadrant = "平手浅让×低总进球"
+        hint = "均势低比分环境，0-0/1-0/1-1占比偏高，小球与平局权重上调"
+    else:
+        quadrant = "常规盘口结构"
+        hint = "AH强弱差与总进球期望处于常规匹配区间"
+
+    divergence = []
+    lean_text = str(jc.get("asian_lean") or "")
+    if deep_ah and low_ou:
+        divergence.append("深让低总进球背离（更像净胜球差定价，非大球信号）")
+    elif ("升盘" in lean_text or "加深" in lean_text) and low_ou:
+        divergence.append("AH加深但总进球偏低（仅调净胜球差，勿外推大球）")
+    if shallow_ah and high_ou:
+        divergence.append("高总进球但AH浅让（开放对攻格局，非单边大胜）")
+
+    out = {"quadrant": quadrant, "hint": hint}
+    if ah_line is not None:
+        out["ah_line"] = round(ah_line, 2)
+    if ou_line is not None:
+        out["ou_line"] = round(float(ou_line), 2)
+    if isinstance(expected_total, (int, float)):
+        out["expected_total"] = round(float(expected_total), 2)
+    if isinstance(goals, dict) and goals.get("lambda_home") is not None and goals.get("lambda_away") is not None:
+        out["lambda_home"] = round(float(goals["lambda_home"]), 2)
+        out["lambda_away"] = round(float(goals["lambda_away"]), 2)
+    if isinstance(goals, dict) and goals.get("btts_prob") is not None:
+        out["btts_pct"] = round(float(goals["btts_prob"]) * 100, 1)
+    if divergence:
+        out["divergence"] = divergence
+    return out
+
+
 def _build_match_brief(it: dict) -> dict:
     jc, pm = it["jc"], it["pm"]
     pm_1x2 = (
@@ -2848,6 +2971,7 @@ def _build_match_brief(it: dict) -> dict:
         "prev_ai_verdict": it["prev"].get("ai_verdict") or None,
         "ai_history": hist_brief,
         "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_1x2": pm_1x2, "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
+        "ah_ou_cross": build_ah_ou_cross_signal(jc, it.get("quant"), pm),
         "quant_prematch_model": build_quant_ai_brief(it.get("quant")),
     }
 
@@ -3049,6 +3173,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 "pm_1x2": b.get("pm_1x2"),
                 "signal_tags": b.get("signal_tags"),
                 "web_injury_note": b.get("web_injury_note"),
+                "ah_ou_cross": b.get("ah_ou_cross"),
                 "quant_prematch_model": b.get("quant_prematch_model"),
                 "prior_decision": b.get("prior_decision"),
                 "evidence_grade": b.get("evidence_grade"),
@@ -3066,7 +3191,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             "1. 检查方向与来源，分清主平客。禁止将盈亏模拟、成交额或单一挂单当成反向证据。\n"
             "2. 同源反演、交易所多项因子不能重复加权，不按标签数量强制改判。\n"
             "3. 【方向自洽审计】分开核对胜平负、竞彩让球、亚盘及盘口符号。赢球未赢盘可以共存。\n"
-            "4. 【中盘、伤停与领头庄审计】1.60~2.10中盘热门过热、核心伤停/轮换、尖庄领动/散户庄偏热、或上盘低位换手(防小胜难穿盘)是否遗漏？\n"
+            "4. 【中盘、伤停与AH×大小球审计】1.60~2.10中盘热门过热、核心伤停/轮换、尖庄领动/散户庄偏热、ah_ou_cross强队深让×低总进球(防赢球输盘)及无实证编造诱盘/内幕是否遗漏？\n"
             "5. 【策略组合审计】若 draft_strategies 存在，检查稳胆/二串是否混入证据C/D级、冷门分>=30或被你改判降星的场次，若有则修正。\n"
             "严格返回纯 JSON 对象（不要 markdown 代码块）：\n"
             '{"revised_verdicts": {}, "revised_strategies": {}}\n'
@@ -3395,7 +3520,9 @@ _TRADE_WORD = re.compile(r"大[买卖買賣]单|大单|大额交易|大额[买�
 _CASH = re.compile(r"(?:[$＄]|USD\s*)\s*(\d[\d,]*(?:\.\d+)?)([kK万]?)|(\d[\d,]*(?:\.\d+)?)([kK万]?)\s*(?:美元|美金)",re.I)
 _MATCH_NO = re.compile(r"周[一二三四五六日天]\d{3}")
 TRADE_RULE = ("不同市场、选项和让球档位必须分开。大单单独成句，附竞彩编号、原始选项、"
-              "金额、属性及时间。禁止用其他盘口成交占比解释该笔交易，禁止凭单笔推断反转。")
+              "金额、属性及时间。禁止用其他盘口成交占比解释该笔交易，禁止凭单笔推断反转。"
+              "盘口线位或水位变化仅表述为价格重定价；无独立伤停、首发或真实成交量证据时，禁止归因于庄家内幕或诱盘。"
+              "AH与大小球需结合ah_ou_cross交叉核对，深让低总进球严防赢球输盘。")
 
 
 def checked_trade_text(text, games, now):
@@ -4128,6 +4255,10 @@ def main():
     now_bj = datetime.now(BJ_TZ)
     now_str, now_hm = now_bj.strftime("%Y-%m-%d %H:%M"), now_bj.strftime("%H:%M")
     prev_snap = load_snapshot()
+    skip_auto, skip_reason = _auto_run_cooldown_skip(prev_snap)
+    if skip_auto:
+        print(f"[自动冷却跳过] {skip_reason}")
+        return
     prev_time, prev_matches, prev_odds_cache = prev_snap.get("_updated_at", "首次运行"), prev_snap.get("matches", {}), prev_snap.get("_odds_cache", {})
 
     jc_matches, target_wk, biz_date, jc_err, session_500 = fetch_jc_today()
@@ -4812,6 +4943,7 @@ def main():
         "_ai_cost_v67": cost_state,
         "_500_breaker": bf500_cb if bf500_cb["tripped"] or bf500_cb.get("probe") else {},
         "_updated_at": now_str,
+        "_last_auto_run_ts": time.time() if (automatic_monitor() or send_report) else prev_snap.get("_last_auto_run_ts"),
         "_bf_window": trade_state,
         "_odds_cache": new_odds_cache,
         "_daily_cards": daily_cards,
