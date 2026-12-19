@@ -3601,14 +3601,17 @@ def build_source_summary_html(items, odds_note, ai_mode, bf_status, jc_off_cnt, 
 
     alerts = []
     odds_head = odds_s.split("API-Football")[0]
-    m_pts = re.search(r"今日已计(\d+/\d+点)", odds_head)
+    m_pts = re.search(r"今日已计(\d+)/(\d+)点", odds_head)
+    pts_txt = f"{m_pts.group(1)}/{m_pts.group(2)}点" if m_pts else ""
     m_odds_prob = re.search(r"The Odds API 额度状态\s*[^·（]*（([^）]+)）", odds_head)
     if "额度已用尽" in odds_head:
-        alerts.append("Odds API 额度用尽" + (f"（{m_pts.group(1)}）" if m_pts else ""))
+        alerts.append("Odds API 额度用尽" + (f"（{pts_txt}）" if pts_txt else ""))
     elif m_odds_prob:
-        alerts.append(f"Odds API {m_odds_prob.group(1)}" + (f"（{m_pts.group(1)}）" if m_pts else ""))
+        alerts.append(f"Odds API {m_odds_prob.group(1)}" + (f"（{pts_txt}）" if pts_txt else ""))
     elif "暂停探测" in odds_head:
         alerts.append("Odds API 暂停探测")
+    elif m_pts and int(m_pts.group(2)) > 0 and int(m_pts.group(1)) >= int(m_pts.group(2)):
+        alerts.append(f"Odds API 今日预算已满（{pts_txt}）")
     if "补采异常" in odds_s or "暂停补采" in odds_s:
         alerts.append("API-Football 补采受限")
     if "500暂停（" in bf_s:
@@ -4475,23 +4478,6 @@ def main():
     if send_report and validated_strategies:
         upsert_strategies_to_sheet(biz_date, validated_strategies)
 
-    combos_html = ""
-    if not eligible_items and items:
-        risk_note = (ai_map.get("_strategies") or {}).get("风险避坑") if isinstance(ai_map.get("_strategies"), dict) else ""
-        risk_line = f"<div style='margin-top:4px;'><strong style='color:#dc2626;'>【早盘风险初筛】</strong>{risk_note}</div>" if risk_note else ""
-        combos_html = f"""
-        <div style="background:#fffbeb;border:1px solid #fcd34d;border-left:4px solid #f59e0b;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#78350f;line-height:1.7;">
-          <div style="font-weight:700;color:#b45309;font-size:14px;margin-bottom:4px;">⏳ 早盘观察期（暂不出实盘稳胆与串关）</div>
-          <div>当前 {len(items)} 场比赛距开赛均超过 <strong>{STRATEGY_WINDOW_HOURS:g} 小时</strong>，临场资金尚未充分博弈。本封邮件仅用于初盘建档与走势追踪，<strong>不会写入谷歌实盘库</strong>；待进入赛前 {STRATEGY_WINDOW_HOURS:g} 小时临场窗后自动生成正式四档策略。</div>
-          {risk_line}
-        </div>"""
-    elif st_html:
-        combos_html = f"""
-        <div style="background:#ffffff;border:1px solid #93c5fd;border-left:4px solid #2563eb;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#1e293b;line-height:1.75;">
-          <div style="font-weight:700;color:#1d4ed8;font-size:14px;margin-bottom:6px;">🎯 今日四档量化策略（临场成熟场次 {len(eligible_items)}/{len(items)}）</div>
-          <div style="font-size:12px;color:#64748b;">仅保留模型估算EV为正且各场证据等级均为A或B的组合。串关按比赛独立估算，未经收益验证。</div>
-          {st_html}
-        </div>"""
     if generate_dashboard_html is not None:
         try:
             dash_path = generate_dashboard_html(
@@ -4538,7 +4524,6 @@ def main():
           </table>
         </div>
         {_mail_panel(err_banner)}
-        {_mail_panel(combos_html)}
         {build_source_summary_html(items, odds_note, ai_mode, bf_status, jc_off_cnt, hhad_count, ns_matched_cnt, bf_any_cnt, bfindex_cnt, matched_cnt, pm_full)}
         {''.join(cards) if cards else _mail_panel(empty_msg)}
         {market_audit.appendix_html(items, eligible_items) if cards else ""}

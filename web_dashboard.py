@@ -523,7 +523,6 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     <section id="view-live">
       <div class="kpi-grid" id="kpi-grid"></div>
-      <div id="strategy-box"></div>
       <div id="matches-container"></div>
     </section>
 
@@ -566,16 +565,6 @@ function renderMetaAndKPI() {
     <div class="kpi-card"><div class="kpi-label">正 EV 价值机会</div><div class="kpi-val" style="color:var(--accent-green)">${evCnt}</div></div>
     <div class="kpi-card"><div class="kpi-label">Polymarket 覆盖</div><div class="kpi-val" style="color:var(--accent-cyan)">${pmCnt}/${ms.length}</div></div>
   `;
-
-  const st = m.strategies;
-  const stBox = document.getElementById('strategy-box');
-  if (st && Object.keys(st).length) {
-    const lines = Object.entries(st).map(([k, v]) => {
-      const txt = typeof v === 'string' ? v : (v?.legs ? v.legs.map(l => `${l.match_num}[${l.pick}]`).join(' × ') + ' — ' + (v.reason || '') : JSON.stringify(v));
-      return `<div style="margin-top:4px;"><strong style="color:var(--accent-amber);">【${esc(k)}】</strong> ${esc(txt)}</div>`;
-    }).join('');
-    stBox.innerHTML = `<div class="strategy-banner"><div style="font-weight:800;color:#fcd34d;margin-bottom:4px;">策略组合与风险提示</div>${lines}</div>`;
-  }
 }
 
 function getFilteredMatches() {

@@ -76,6 +76,10 @@ class EmailLayoutTests(unittest.TestCase):
             items, "使用缓存 · The Odds API 额度状态 未知（请求受限） · 今日已计34/36点", "V6.7", "", 2, 2, 2, 2, 0, 1, 1
         )
         self.assertIn("Odds API 请求受限（34/36点）", html_err)
+        html_cap = m.build_source_summary_html(
+            items, "使用缓存 · The Odds API 额度状态 423 · 今日已计36/36点", "V6.7", "", 2, 2, 2, 2, 0, 1, 1
+        )
+        self.assertIn("Odds API 今日预算已满（36/36点）", html_cap)
 
     def test_anchor_stance_consensus_divergence_and_styling(self):
         s1 = at._stance(
@@ -147,7 +151,7 @@ class EmailLayoutTests(unittest.TestCase):
         denied.json.return_value = {"errors": {"access": "account suspended"}}
         get.side_effect = [denied, denied]
         note = b.supplement([game(1, 8000)], lambda j: {}, lambda j: (j["home"], j["away"]), str.lower, {})
-        self.assertEqual(note.count("服务端已限制访问，请在官方后台核对账户"), 1)
+        self.assertEqual(note.count("服务端已限制访问（账号被暂停 suspended），请在官方后台核对账户"), 1)
         self.assertEqual(get.call_count, 2)
 
 

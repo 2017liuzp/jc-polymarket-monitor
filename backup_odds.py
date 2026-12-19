@@ -24,8 +24,12 @@ def diagnose(errors, status):
         return "出口IP受限"
     if "not subscribed" in msg or "subscription" in msg or "plan" in msg:
         return "套餐限制" + ("（日期或赛季）" if "date" in msg or "season" in msg else "")
-    if "suspended" in msg or "disabled" in msg or "blocked" in msg:
-        return "服务端已限制访问，请在官方后台核对账户"
+    if "suspended" in msg:
+        return "服务端已限制访问（账号被暂停 suspended），请在官方后台核对账户"
+    if "disabled" in msg:
+        return "服务端已限制访问（密钥或账号已禁用 disabled），请在官方后台核对账户"
+    if "blocked" in msg:
+        return "服务端已限制访问（访问被拦截 blocked），请在官方后台核对账户"
     if status==401 or any(k in msg for k in ("api key","apikey","api-key","token","invalid key")):
         return "请检查密钥及直连接口"
     if status==403 or "access" in msg:
@@ -223,7 +227,7 @@ def supplement(matches, primary, names, normalize, history=None):
                 history["_access"] = {"attempt":now, "restricted":True}
                 if reason.startswith("服务端已限制"):
                     history["_access"]["hard"] = True
-            if calls < budget and reason in ("访问被拒绝","请检查密钥及直连接口","服务端已限制访问，请在官方后台核对账户"):
+            if calls < budget and (reason in ("访问被拒绝","请检查密钥及直连接口") or reason.startswith("服务端已限制")):
                 acct = account_status()
                 if acct == "账户检查：访问被拒绝":
                     failure += "，" + acct + "，请核对直连 API_FOOTBALL_KEY 与出口IP限制"
