@@ -3117,11 +3117,24 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 return False
             # A revision cannot silently drop a direction already present in the draft.
             normalized = _normalize_ai_match_keys(verdicts)
-            if len(normalized) != len(verdicts) or any(
-                    k not in allowed_keys or "【评级与倾向】" not in audit.unpack(v)[0]
-                    for k, v in normalized.items()):
-                print(f"[复核校验拒绝] 比赛键越界或缺【评级与倾向】: raw={list(verdicts.keys())} allowed={sorted(allowed_keys)}")
+            if len(normalized) != len(verdicts):
+                print(f"[复核校验拒绝] 比赛键无法归一化或文本为空: raw={list(verdicts.keys())} allowed={sorted(allowed_keys)}")
                 return False
+            bad_keys = [k for k in normalized if k not in allowed_keys]
+            if bad_keys:
+                print(f"[复核校验拒绝] 比赛键越界: bad={bad_keys} allowed={sorted(allowed_keys)}")
+                return False
+            fixed_normalized = {}
+            for k, v in normalized.items():
+                text = audit.unpack(v)[0]
+                if not text:
+                    print(f"[复核校验拒绝] {k} 改判文本为空")
+                    return False
+                if "【评级与倾向】" not in text:
+                    fixed = "【评级与倾向】" + text
+                    v = dict(v, text=fixed) if isinstance(v, dict) else fixed
+                fixed_normalized[k] = v
+            normalized = fixed_normalized
             for key,value in normalized.items():
                 old_side = audit.unpack(draft_map.get(key))[1].get("primary_1x2")
                 new_side = audit.unpack(value)[1].get("primary_1x2")

@@ -252,6 +252,24 @@ class EmailLayoutTests(unittest.TestCase):
         self.assertNotIn("qwen4-max", models_called)
         self.assertEqual(models_called, ["deepseek-v4-pro", "qwen3.8-max", "deepseek-v4-pro"])
 
+    @patch.dict(os.environ, {"DEEPSEEK_API_KEY": "d", "DASHSCOPE_API_KEY": "q", "QWEN_REVIEW_MODEL": "qwen3.8-max"}, clear=True)
+    @patch("requests.post")
+    def test_review_auto_prepends_missing_header(self, post):
+        import json
+        from test_v42 import reply
+        draft = {"a": {"text": "【评级与倾向】主胜", "primary_1x2": "HOME"}}
+        review_resp = {
+            "revised_verdicts": {"a": {"text": "★★防冷；主不败", "primary_1x2": "HOME_DRAW"}},
+            "revised_strategies": {},
+        }
+        post.side_effect = [reply(json.dumps(draft)), reply(json.dumps(review_resp))]
+        game_item = {"jc": {"key": "a", "match_num": "001", "web_injury_status": "known"}}
+        with patch.object(m, "_build_match_brief", return_value={"key": "a", "signal_tags": ["x"]}):
+            data, status = m.fetch_batch_analysis([game_item])
+        self.assertIn("红队风控复核通过", status)
+        self.assertTrue(data["a"]["text"].startswith("【评级与倾向】"))
+        self.assertIn("★★防冷；主不败", data["a"]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()
