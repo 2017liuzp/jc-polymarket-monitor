@@ -32,7 +32,8 @@ class Channels:
         self.search_left = limit("AI_SEARCH_CALLS", 2, 4)
         for name, base, model in [
             ("OPENAI", "https://api.openai.com/v1", "gpt-4.1-mini"),
-            ("DEEPSEEK", "https://api.deepseek.com", "deepseek-v4-pro")
+            ("DEEPSEEK", "https://api.deepseek.com", "deepseek-v4-pro"),
+            ("GEMINI", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.1-pro-preview"),
         ]:
             relay = env(name + "_USE_RELAY").lower() == "true"
             key = env(name + ("_RELAY_KEY" if relay else "_API_KEY"))
@@ -69,8 +70,9 @@ class Channels:
                     self.errors.append("MINIMAX模型名无效")
         elif key:
             self.errors.append("百炼空间 ID 格式有误")
-        primary = env("AI_PRIMARY", "DEEPSEEK").upper()
-        self.order = [k for k in dict.fromkeys([primary, "DEEPSEEK", "MINIMAX", "QWEN", "OPENAI"]) if k in self.routes]
+        default_primary = "GEMINI" if "GEMINI" in self.routes else "DEEPSEEK"
+        primary = env("AI_PRIMARY", default_primary).upper()
+        self.order = [k for k in dict.fromkeys([primary, "GEMINI", "DEEPSEEK", "MINIMAX", "QWEN", "OPENAI"]) if k in self.routes]
 
     def check_direct_balance(self):
         """Read only the boolean; never include balances, credentials or raw replies."""
@@ -89,8 +91,8 @@ class Channels:
             pass  # A failed balance check must not disable an available model.
 
     def review_order(self, models):
-        pref = {"MINIMAX": 0, "QWEN": 1, "OPENAI": 2}
-        return sorted(models, key=lambda k: (k == models[0], pref.get(k, 3)))
+        pref = {"GEMINI": 0, "MINIMAX": 1, "QWEN": 2, "OPENAI": 3, "DEEPSEEK": 4}
+        return sorted(models, key=lambda k: (k == models[0], pref.get(k, 5)))
 
     def qwen_search(self, group, prompt, model="qwen3.7-plus"):
         body = dict(model=model, input={"messages":[{"role":"user","content":[{"text":prompt}]}]},
@@ -150,6 +152,9 @@ class Channels:
                     if code and any(k in str(code) for k in ("Unpurchased", "Model.AccessDenied", "ModelNotAllowed")):
                         self.cooldown[model] = time.time() + 86400
                         return None, f"模型未开通或无权访问（{code}），暂跳过"
+                if name == "GEMINI" and response.status_code == 429:
+                    self.cooldown[model] = time.time() + 300
+                    return None, f"GEMINI 限流({model})，尝试备选模型"
                 if response.status_code in (401, 402, 403, 429):
                     self.disabled.add(name)
                 if name in ("QWEN", "MINIMAX") and response.status_code == 403 and code:
@@ -186,6 +191,9 @@ class Channels:
                 body["max_tokens"] = self.tokens
                 if system:
                     model = body["model"] = env("QWEN_REVIEW_MODEL", self.routes[name][2])
+            elif name == "GEMINI":
+                body["max_completion_tokens"] = self.tokens
+                body["reasoning_effort"] = "low" if system else "medium"
             elif name == "MINIMAX":
                 body["max_tokens"] = self.tokens
             elif name == "DEEPSEEK":
@@ -196,6 +204,10 @@ class Channels:
                 body["max_completion_tokens"] = self.tokens
             path = "/compatible-mode/v1/chat/completions" if name in ("QWEN", "MINIMAX") else "/chat/completions"
             candidates = [model]
+            if name == "GEMINI":
+                fb = env("GEMINI_FALLBACK_MODEL", "gemini-3-flash-preview")
+                if fb and fb != model and re.fullmatch(r"[A-Za-z0-9_./:-]{1,100}", fb):
+                    candidates.append(fb)
             if name == "QWEN" and system and self.routes[name][2] != model:
                 candidates.append(self.routes[name][2])
                 if getattr(self, "prefer_review_backup", False):

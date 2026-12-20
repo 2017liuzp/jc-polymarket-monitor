@@ -71,13 +71,18 @@ jobs:
           DASHSCOPE_WORKSPACE: ${{ vars.DASHSCOPE_WORKSPACE }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_RELAY_KEY: ${{ secrets.OPENAI_RELAY_KEY }}
           DEEPSEEK_RELAY_KEY: ${{ secrets.DEEPSEEK_RELAY_KEY }}
+          GEMINI_RELAY_KEY: ${{ secrets.GEMINI_RELAY_KEY }}
           ALIYUN_AI_BASE_URL: ${{ secrets.ALIYUN_AI_BASE_URL }}
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           AI_PRIMARY: ${{ vars.AI_PRIMARY }}
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GEMINI_FALLBACK_MODEL: ${{ vars.GEMINI_FALLBACK_MODEL }}
+          GEMINI_USE_RELAY: ${{ vars.GEMINI_USE_RELAY }}
           QWEN_MODEL: ${{ vars.QWEN_MODEL }}
           QWEN_REVIEW_MODEL: ${{ vars.QWEN_REVIEW_MODEL || 'qwen3.7-plus' }}
           QWEN_SEARCH_MODEL: ${{ vars.QWEN_SEARCH_MODEL || 'qwen3.7-plus' }}
