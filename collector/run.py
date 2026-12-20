@@ -82,9 +82,15 @@ def validate(folder, now, issue=None):
             continue
         data = bf.parse_bfindex_csv(str(folder/"足球.csv"))
         blocks = sum(len(r)>5 and "买家挂牌" in r[1] and "成交量" in r[5] for r in rows)
-        if not data or "买家挂牌" not in rows[0][1] or len(data)!=blocks or any(not re.fullmatch(r"周[一二三四五六日]\d{3}",k)
+        bad_items = [
+            (k, round(((v.get("kickoff_ts") or 0) - now) / 3600, 1))
+            for k, v in data.items()
+            if (not re.fullmatch(r"周[一二三四五六日]\d{3}", k)
                 or not v["home"] or not v["away"] or not v["kickoff_ts"]
-                or not now-300 < v["kickoff_ts"] <= now+48*3600 for k,v in data.items()):
+                or not now - 3*3600 <= v["kickoff_ts"] <= now + 96*3600)
+        ]
+        if not data or "买家挂牌" not in rows[0][1] or len(data)!=blocks or bad_items:
+            print(f"足球 CSV 校验明细: parsed={len(data)} blocks={blocks} bad={bad_items[:5]}")
             raise InvalidCSV("未开赛竞彩编号、球队或时间异常")
         print("足球 CSV 解析",len(data),"场")
         future = [v["kickoff_ts"] for k,v in data.items()
