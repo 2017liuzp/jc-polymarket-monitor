@@ -29,8 +29,8 @@ PROXY_500_URL = os.getenv("PROXY_500_URL", "").strip()
 
 BJ_TZ = timezone(timedelta(hours=8))
 RECORDS_FILE = "records.csv"
-# V2 精算+红队+P0-P3 新版战绩分界线（不删 V1 历史数据，但主看板/ROI/CLV/AI复盘从该日期起独立记分）
-V2_START_DATE = os.getenv("V2_START_DATE", "2026-12-14").strip()
+# V2 精算+红队+P0-P3 新版战绩分界线（自 2026-12-20 周日001 起独立记分，对比 AI vs 量化底模 ROI）
+V2_START_DATE = os.getenv("V2_START_DATE", "2026-12-20").strip()
 
 CSV_FIELDS = [
     "biz_date", "match_num", "league", "home", "away", "kickoff",

@@ -155,7 +155,7 @@ class TestAudit(unittest.TestCase):
             obj(web_dashboard, "PROJECT_DIR", self.path)
             obj(monitor, "PROXY_500_URL", "")
             from ai_channels import Channels
-            stack.enter_context(patch.dict("os.environ", {"DEEPSEEK_API_KEY":"fake","DEEPSEEK_USE_RELAY":"false"}))
+            stack.enter_context(patch.dict("os.environ", {"DEEPSEEK_API_KEY":"fake","DEEPSEEK_USE_RELAY":"false","V2_START_DATE":"2026-12-14"}))
             stack.enter_context(patch.object(Channels, "injuries", return_value="未联网"))
             stack.enter_context(patch.object(Channels, "ask", return_value=(answer,"fake","")))
             stack.enter_context(patch.object(review, "Channels", return_value=type("Empty", (), {"order": [], "status":lambda self:""})()))

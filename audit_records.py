@@ -101,7 +101,7 @@ def unique_rows(rows):
 
 
 def cohort(rows):
-    start = os.getenv("V2_START_DATE", "2026-12-14").strip()
+    start = os.getenv("V2_START_DATE", "2026-12-20").strip()
     return [r for r in unique_rows(rows) if r.get("status") == "settled" and r["biz_date"] >= start]
 
 
