@@ -342,35 +342,65 @@ def _build_quant_plain_guide(
     true_hots = parity.get("true_hot_sides") or []
     turnovers = micro.get("turnover_signals") or []
 
-    # 1. Plain-language explanation of what the numbers mean
+    # 1. Plain-language explanation of what the numbers mean (consistent with No-Bet, VB, Upset & LOB)
     explain_parts: list[str] = []
     dir_suggestion = ""
+    nb_gate = quant.get("no_bet_gate") or {}
+    h_lob = float(lob_comp.get("home") or 0.0)
+    a_lob = float(lob_comp.get("away") or 0.0)
+    vb_side = _extract_vb_side(vb)
+    opp_lob_conflict = ""
+    if not is_thin and vb_side == "away" and ("home" in true_hots or h_lob >= 0.50):
+        opp_lob_conflict = f"必发主胜存在买墙({h_lob:+.2f})"
+    elif not is_thin and vb_side == "home" and ("away" in true_hots or a_lob >= 0.50):
+        opp_lob_conflict = f"必发客胜存在买墙({a_lob:+.2f})"
 
-    if vb and vb_conflict:
-        vb_side = _extract_vb_side(vb)
-        vb_cn = "主队" if vb_side == "home" else "客队"
-        opp_no_lose = "客不败（平/负）" if vb_side == "home" else "主不败（胜/平）"
-        opp_ah = "客(0)/受让" if vb_side == "home" else "主(0)/受让"
-        explain_parts.append(f"模型虽偏看好{vb_cn}，但必发指标存在分歧（{'、'.join(vb_conflict)}），需核对成交与价格")
-        dir_suggestion = f"避开{vb_cn}单胜，倾向<strong>{opp_no_lose}</strong>（亚盘走{opp_ah}）"
+    if nb_gate.get("triggered"):
+        nb_reasons = "；".join(nb_gate.get("reasons") or [])
+        explain_parts.append(f"触发 No-Bet 放弃门控（{nb_reasons or '数据或结构不确定性偏高'}）")
+        dir_suggestion = "<strong>建议放弃 / 仅观察</strong>（不建议执行）"
+    elif vb and (vb_conflict or opp_lob_conflict):
+        vb_cn = _format_value_bet_cn(vb)
+        side_txt = "主队" if vb_side == "home" else ("客队" if vb_side == "away" else "平局")
+        conflict_list = list(vb_conflict) + ([opp_lob_conflict] if opp_lob_conflict else [])
+        explain_parts.append(
+            f"量化底模与价值信号偏{side_txt}（{vb_cn} EV {vb['ev']*100:+.1f}%），但必发盘口存在反向挂单/分歧（{'、'.join(conflict_list)}），挂单不等于最终成交"
+        )
+        if u_score >= 30 and vb_side != fav_side:
+            dir_suggestion = f"底模与盘口分歧且热门防冷（{u_score}分），慎博热门，可观望或轻仓顺应模型方向（<strong>{dog_no_lose}</strong>）"
+        else:
+            dir_suggestion = f"模型与盘口分歧，<strong>建议观望或轻仓防冷</strong>，避免重注单边"
+    elif vb and not vb.get("suppressed_by_no_bet"):
+        vb_cn = _format_value_bet_cn(vb)
+        explain_parts.append(f"量化底模与市场定价存在正向错价（{vb_cn} EV {vb['ev']*100:+.1f}%）")
+        if vb_side == "home":
+            dir_suggestion = f"顺应模型价值方向，倾向<strong>主不败 / {vb_cn}</strong>"
+        elif vb_side == "away":
+            dir_suggestion = f"顺应模型价值方向，倾向<strong>客不败 / {vb_cn}</strong>"
+        else:
+            dir_suggestion = f"顺应模型价值方向，关注<strong>{vb_cn}</strong>"
     elif not is_thin and (
         any(float(v) >= 0.50 for v in lob_comp.values())
         or any(float(v) <= -0.50 for v in lob_comp.values())
         or true_hots
     ):
-        h_lob = float(lob_comp.get("home") or 0.0)
-        a_lob = float(lob_comp.get("away") or 0.0)
         if ("home" in true_hots or h_lob >= 0.50) and a_lob < 0.35:
-            explain_parts.append("必发盘口资金明显给主胜托底")
-            dir_suggestion = "倾向<strong>主胜</strong>" if h_p >= 0.50 and u_score < 30 else "倾向<strong>主不败（胜/平）</strong>"
+            explain_parts.append("必发主胜一侧存在较强挂单买墙（注意挂单不等于真实成交）")
+            if u_score >= 30 and fav_side == "home":
+                dir_suggestion = f"主胜虽有挂单托底但防冷分偏高（{u_score}分），<strong>建议观望或防平</strong>"
+            else:
+                dir_suggestion = "倾向<strong>主胜</strong>" if h_p >= 0.50 and u_score < 30 else "倾向<strong>主不败（胜/平）</strong>"
         elif ("away" in true_hots or a_lob >= 0.50) and h_lob < 0.35:
-            explain_parts.append("必发盘口资金明显给客胜托底")
-            dir_suggestion = "倾向<strong>客胜</strong>" if a_p >= 0.50 and u_score < 30 else "倾向<strong>客不败（平/负）</strong>"
+            explain_parts.append("必发客胜一侧存在较强挂单买墙（注意挂单不等于真实成交）")
+            if u_score >= 30 and fav_side == "away":
+                dir_suggestion = f"客胜虽有挂单托底但防冷分偏高（{u_score}分），<strong>建议观望或防平</strong>"
+            else:
+                dir_suggestion = "倾向<strong>客胜</strong>" if a_p >= 0.50 and u_score < 30 else "倾向<strong>客不败（平/负）</strong>"
         elif h_lob <= -0.50:
-            explain_parts.append("必发主胜方向卖压很重，主队难稳胜")
+            explain_parts.append("必发主胜方向卖压较重，主队难稳胜")
             dir_suggestion = "倾向<strong>客不败（平/负）</strong>"
         elif a_lob <= -0.50:
-            explain_parts.append("必发客胜方向卖压很重，客队难稳胜")
+            explain_parts.append("必发客胜方向卖压较重，客队难稳胜")
             dir_suggestion = "倾向<strong>主不败（胜/平）</strong>"
 
     if not dir_suggestion:

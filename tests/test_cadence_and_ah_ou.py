@@ -152,3 +152,26 @@ class FiveStateAndNoBetGateTests(unittest.TestCase):
         self.assertIn("大小球 大2.25球", html)
         self.assertIn("深让×低总球·防赢球输盘", html)
         self.assertIn("全赢<b>34.0%</b>", html)
+
+    def test_plain_guide_consistent_with_away_value_bet_and_home_lob_wall(self):
+        from modeling.monitor_adapter import build_quant_html
+        quant = {
+            "source_label": "基本面融合 · Pinnacle",
+            "probs": {
+                "blended_1x2": {"home": 0.399, "draw": 0.274, "away": 0.327},
+                "fundamental_1x2": {"home": 0.305, "draw": 0.256, "away": 0.439},
+            },
+            "goals": {
+                "lambda_home": 1.32, "lambda_away": 1.62, "expected_total": 2.94,
+                "over_under": {"total_line": 2.5, "over_prob": 0.565},
+            },
+            "evidence": {"grade": "A", "label": "高"},
+            "no_bet_gate": {"triggered": False, "action": "可进入研判", "reasons": []},
+            "best_value_bet": {"market": "asian_handicap", "selection": "away(-0.25)", "ev": 0.289, "kelly": 0.03},
+            "microstructure": {"betfair_lob": {"composite": {"home": 0.87, "away": -0.10}}, "liquidity_guard": {"is_thin_market": False}},
+            "upset_alert": {"score": 36, "level": "MEDIUM", "favorite": "home", "reasons": ["基本面看淡强队"]},
+        }
+        html = build_quant_html(quant)
+        self.assertNotIn("倾向<strong>主不败", html)
+        self.assertIn("必发主胜存在买墙", html)
+        self.assertIn("客不败（平/负）", html)
