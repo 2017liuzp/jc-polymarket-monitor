@@ -1544,7 +1544,7 @@ def refresh_plan(games, league_cache, now, meter):
     total = good = 0
     for game in games:
         left = (game.get("kickoff_ts") or 0)-now
-        if not 1800 < left <= 23400:
+        if not 600 < left <= 23400:
             continue
         total += 1
         league = game.get("league")
@@ -1572,7 +1572,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
     if not ODDS_API_KEY:
         return [], prev_cache, "未配置 ODDS_API_KEY"
     now_ts, window_hours = time.time(), 7.5
-    due_sports = {LEAGUE_TO_ODDS_API[m["league"]] for m in jc_matches if m["league"] in LEAGUE_TO_ODDS_API and m.get("kickoff_ts") and 1800 < (m["kickoff_ts"] - now_ts) <= window_hours * 3600}
+    due_sports = {LEAGUE_TO_ODDS_API[m["league"]] for m in jc_matches if m["league"] in LEAGUE_TO_ODDS_API and m.get("kickoff_ts") and 600 < (m["kickoff_ts"] - now_ts) <= window_hours * 3600}
     league_cache = {sk: v for sk, v in dict(prev_cache.get("leagues", {})).items() if (now_ts - v.get("ts", 0)) < 18 * 3600}
     remaining = prev_cache.get("remaining", "未知")
     if not str(remaining).isascii() or not str(remaining).isdigit():
@@ -1618,7 +1618,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
     for game in jc_matches:
         sport = LEAGUE_TO_ODDS_API.get(game.get("league"))
         kickoff = game.get("kickoff_ts") or 0
-        if kickoff>now_ts+1800:
+        if kickoff>now_ts+600:
             earliest[sport] = min(earliest.get(sport,kickoff),kickoff)
     def priority(key):
         left = earliest.get(key,float("inf"))-now_ts
@@ -1633,7 +1633,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             # Only schedule proactive probes for a listed fixture, respecting the reserve.
             kickoffs = [j["kickoff_ts"] for j in jc_matches
                         if LEAGUE_TO_ODDS_API.get(j.get("league"))==sk and j.get("kickoff_ts")
-                        and 1800<j["kickoff_ts"]-now_ts<=23400]
+                        and 600<j["kickoff_ts"]-now_ts<=23400]
             for ev in league_cache.get(sk, {}).get("events", []):
                 if ev.get("commence_ts") and not any(abs(ev["commence_ts"]-t)<=900 for t in kickoffs):
                     continue

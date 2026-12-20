@@ -53,14 +53,14 @@ class TestAudit(unittest.TestCase):
             self.assertEqual(rows[0]["primary_1x2"], "AWAY")
             log = (self.path / "predictions/2026-12-14.jsonl").read_text().splitlines()
             self.assertEqual([json.loads(x)["prediction"]["primary_1x2"] for x in log], ["HOME", "AWAY"])
-            self.jc["kickoff_ts"] = time.time() + 1700
+            self.jc["kickoff_ts"] = time.time() + 500
             monitor.upsert_records_csv([self.item], "2026-12-15")
             self.assertEqual(rows, ledger.read_rows(self.csv))
 
     def test_cutoff(self):
         self.assertFalse(ledger.open_for_prediction({}, 100))
-        self.assertFalse(ledger.open_for_prediction({"kickoff_ts":1900}, 100))
-        self.assertTrue(ledger.open_for_prediction({"kickoff_ts":1901}, 100))
+        self.assertFalse(ledger.open_for_prediction({"kickoff_ts":700}, 100))
+        self.assertTrue(ledger.open_for_prediction({"kickoff_ts":701}, 100))
 
     def test_invalid_csv(self):
         self.csv.write_text("broken")

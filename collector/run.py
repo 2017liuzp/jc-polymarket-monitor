@@ -96,7 +96,7 @@ def validate(folder, now, issue=None):
             print(f"足球 CSV 提示: 解析 {len(data)}/{blocks} 场（已忽略重复或截断块）")
         print("足球 CSV 解析",len(data),"场")
         future = [v["kickoff_ts"] for k,v in data.items()
-                  if (not issue or k.startswith(issue)) and v["kickoff_ts"] > now+1800]
+                  if (not issue or k.startswith(issue)) and v["kickoff_ts"] > now+600]
         if not future:
             return []
         return sorted(future)
@@ -801,7 +801,7 @@ def run_job(mode,pause,status,request=None):
                 message="校验通过，未推送" if mode=="test" else publish(folder)
             delay=interval((future[0]-time.time())/60)
             due = now + delay*60 - 30
-            if due >= future[-1]-1800:
+            if due >= future[-1]-600:
                 # Rest until the next 11:00 Beijing collection window.
                 start = bj.replace(hour=11,minute=0,second=0,microsecond=0).timestamp()
                 due = start if bj.hour < 11 else start+86400

@@ -68,7 +68,7 @@ def legacy_pick(text, home="", away=""):
 
 
 def open_for_prediction(jc, now=None):
-    return float(jc.get("kickoff_ts") or 0) > (time.time() if now is None else now) + 1800
+    return float(jc.get("kickoff_ts") or 0) > (time.time() if now is None else now) + 600
 
 
 def event_key(row):
