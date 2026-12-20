@@ -153,7 +153,7 @@ class FiveStateAndNoBetGateTests(unittest.TestCase):
         self.assertIn("深让×低总球·防赢球输盘", html)
         self.assertIn("全赢<b>34.0%</b>", html)
 
-    def test_plain_guide_consistent_with_away_value_bet_and_home_lob_wall(self):
+    def test_plain_guide_removed_from_quant_email_html(self):
         from modeling.monitor_adapter import build_quant_html
         quant = {
             "source_label": "基本面融合 · Pinnacle",
@@ -172,6 +172,4 @@ class FiveStateAndNoBetGateTests(unittest.TestCase):
             "upset_alert": {"score": 36, "level": "MEDIUM", "favorite": "home", "reasons": ["基本面看淡强队"]},
         }
         html = build_quant_html(quant)
-        self.assertNotIn("倾向<strong>主不败", html)
-        self.assertIn("必发主胜存在买墙", html)
-        self.assertIn("客不败（平/负）", html)
+        self.assertNotIn("白话解读与建议方向", html)

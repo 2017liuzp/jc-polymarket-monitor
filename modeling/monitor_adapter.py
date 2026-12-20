@@ -671,7 +671,6 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
         )
 
     badge_html = f"<div style='margin-top:5px;'>{''.join(badges)}</div>" if badges else ""
-    guide_html = _build_quant_plain_guide(quant, vb_conflict)
     legend_html = (
         "<div style='margin-top:6px;padding-top:5px;border-top:1px dashed #bae6fd;font-size:11.5px;color:#64748b;line-height:1.5;'>"
         "注：市场反演与原始赔率同源，风险分不是概率；亚盘=亚洲让球盘（主-0.25即主让平半，对应客+0.25受让）；Kaunitz=跨市错价EV，Franck=必发vs欧赔领先差，LOB=必发挂牌与大单失衡度。"
@@ -684,7 +683,7 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
         f"<div style='font-weight:700;color:#0369a1;font-size:13px;margin-bottom:4px;'>📐 赛前量化模型 "
         f"<span style='font-weight:400;color:#64748b;font-size:11.5px;'>[{mode_str}]</span>{u_pill}{ev_pill}{quad_pill}{nb_pill}</div>"
         f"<div>{row1}</div>"
-        f"{row2_html}{score_html}{coh_html}{micro_html}{lu_html}{badge_html}{guide_html}{legend_html}</div>"
+        f"{row2_html}{score_html}{coh_html}{micro_html}{lu_html}{badge_html}{legend_html}</div>"
     )
 
 
