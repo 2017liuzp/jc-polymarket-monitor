@@ -2346,7 +2346,7 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
     if not matched:
         return None
 
-    result = {"total_vol": 0.0, "1x2": {}, "totals": {}, "spreads": {}, "scores": {}}
+    result = {"total_vol": 0.0, "1x2": {}, "totals": {}, "spreads": {}, "scores": {}, "btts": None}
     for ev in matched:
         ev_title_l = (ev.get("title") or "").lower()
         markets = [m for m in (ev.get("markets") or []) if isinstance(m, dict)]
@@ -2408,6 +2408,15 @@ def match_all_pm_events(jc: dict, pm_events: list) -> dict | None:
                     tot_key = f"{is_half}{team_prefix + ' ' if team_prefix and len(team_prefix) <= 20 else ''}{line_val}球"
                     if tot_key not in result["totals"] or vol > result["totals"][tot_key]["vol"]:
                         result["totals"][tot_key] = {"over_prob": over_prob, "under_prob": under_prob, "prob": max(over_prob, under_prob), "vol": vol}
+                continue
+            if (smt in ("both_teams_to_score", "btts") or "both teams to score" in combined_l or re.search(r"\bbtts\b", combined_l)) and not any(k in combined_l for k in ["halftime", "half-time", "1st half", "2nd half", "first half", "second half"]):
+                if vol > 0 or (1.0 <= raw_prob <= 99.0):
+                    outcomes = _safe_json_list(m.get("outcomes"))
+                    is_no_first = bool(outcomes and str(outcomes[0]).strip().lower() == "no")
+                    yes_prob = opp_prob if is_no_first else raw_prob
+                    no_prob = raw_prob if is_no_first else opp_prob
+                    if not result["btts"] or vol > result["btts"]["vol"]:
+                        result["btts"] = {"yes_prob": yes_prob, "no_prob": no_prob, "vol": vol}
                 continue
             if any(k in combined_l for k in ["halftime", "half-time", "1st half", "corner", "card", "both teams", "btts", "clean sheet", "more markets"]):
                 continue
@@ -2979,7 +2988,7 @@ def _build_match_brief(it: dict) -> dict:
         "web_injury_note": jc.get("web_injury_note") or None,
         "prev_ai_verdict": it["prev"].get("ai_verdict") or None,
         "ai_history": hist_brief,
-        "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_1x2": pm_1x2, "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_scores": pm_sc,
+        "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_1x2": pm_1x2, "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_btts": (pm.get("btts") if pm else None), "pm_scores": pm_sc,
         "ah_ou_cross": build_ah_ou_cross_signal(jc, it.get("quant"), pm),
         "no_bet_gate": nb_gate if nb_gate.get("triggered") else None,
         "quant_prematch_model": build_quant_ai_brief(it.get("quant")),
@@ -4842,6 +4851,9 @@ def main():
             if pm["totals"]:
                 tot_items = [f"<span style='display:inline-block;margin:2px 6px 2px 0;'><span style='background:#dcfce7;color:#15803d;font-weight:700;padding:1px 6px;border-radius:4px;'>{k}</span> <strong style='color:#166534;'>${v['vol']:,.0f}</strong> <span style='color:#15803d;'>(大<strong>{v.get('over_prob', v.get('prob', 0.0)):.1f}%</strong>/小<strong>{v.get('under_prob', round(100.0-v.get('over_prob', v.get('prob', 0.0)),1)):.1f}%</strong>)</span></span>" for k, v in sorted(pm["totals"].items(), key=parse_total_sort_key)[:6]]
                 pm_inner.append(f"<div style='background:#f0fdf4;border-top:1px solid #bbf7d0;padding:8px 12px;font-size:12.5px;line-height:1.85;color:#14532d;'><strong style='color:#15803d;'>⚽ PM大小球：</strong>{''.join(tot_items)}</div>")
+            if pm.get("btts"):
+                bt = pm["btts"]
+                pm_inner.append(f"<div style='background:#f7f6f3;border-top:1px solid #e9e7e4;padding:7px 12px;font-size:12.5px;line-height:1.7;color:#37352f;'><strong style='color:#2b7a4b;'>🤝 PM双方进球(BTTS)：</strong>是 <strong>{bt['yes_prob']:.1f}%</strong> / 否 <strong>{bt['no_prob']:.1f}%</strong> &nbsp;|&nbsp; 成交 <strong>${bt['vol']:,.0f}</strong></div>")
             if pm["scores"]:
                 prev_sc = prev_pm.get("scores", {})
                 sc_by_prob = sorted([(s, v) for s, v in pm["scores"].items() if s != "其它比分"], key=lambda x: (x[1]["prob"], x[1]["vol"]), reverse=True)[:4]
