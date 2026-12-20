@@ -55,7 +55,7 @@ class Channels:
             self.routes[name] = (base, key, model, relay)
         workspace = env("DASHSCOPE_WORKSPACE", "trial")
         key = env("DASHSCOPE_API_KEY")
-        if key and re.fullmatch(r"trial|llm-[a-z0-9-]+", workspace):
+        if key and re.fullmatch(r"trial|(?:llm|ws)-[a-z0-9-]+", workspace):
             host = f"https://{workspace}.cn-beijing.maas.aliyuncs.com"
             qwen_model = env("QWEN_MODEL", "qwen3.7-plus")
             if re.fullmatch(r"[A-Za-z0-9_./:-]{1,100}", qwen_model):

@@ -92,3 +92,9 @@ class MiniMaxRoutingTests(unittest.TestCase):
         self.assertEqual([call.kwargs["json"]["model"] for call in post.call_args_list],
                          ["gemini-3.1-pro-preview", "gemini-3-flash-preview"])
         self.assertEqual(post.call_args_list[0].kwargs["json"]["reasoning_effort"], "medium")
+
+    def test_dashscope_ws_workspace_id_accepted(self):
+        with patch.dict("os.environ", {"DASHSCOPE_API_KEY": "q", "DASHSCOPE_WORKSPACE": "ws-ti6fn9pneexxu7ah"}, clear=True):
+            c = Channels()
+        self.assertIn("ws-ti6fn9pneexxu7ah.cn-beijing.maas.aliyuncs.com", c.routes["QWEN"][0])
+        self.assertIn("ws-ti6fn9pneexxu7ah.cn-beijing.maas.aliyuncs.com", c.routes["MINIMAX"][0])
