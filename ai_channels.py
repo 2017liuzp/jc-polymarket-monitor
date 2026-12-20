@@ -152,6 +152,10 @@ class Channels:
                         return None, f"模型未开通或无权访问（{code}），暂跳过"
                 if response.status_code in (401, 402, 403, 429):
                     self.disabled.add(name)
+                if name in ("QWEN", "MINIMAX") and response.status_code == 403 and code:
+                    safe_code = re.sub(r"[^A-Za-z0-9_.-]", "", str(code))[:48]
+                    if safe_code:
+                        return None, f"{name} HTTP 403({safe_code})"
                 if name=="DEEPSEEK" and response.status_code==402:
                     hint = "请检查中转账户额度和上游余额" if self.routes[name][3] else "直连账户余额不足"
                     return None, f"DEEPSEEK HTTP 402（{hint}）"

@@ -4088,14 +4088,14 @@ def build_source_panel_html(
     if ai_sub:
         ai_lines.append(f"<span style='color:#94a3b8;'>{html_lib.escape(' · '.join(ai_sub))}</span>")
     if ai_notes:
-        ai_lines.append(f"<span style='color:#fbbf24;'>通道备注：{html_lib.escape(' · '.join(ai_notes))}</span>")
+        ai_lines.append(f"<span style='color:#b4690e;'>通道备注：{html_lib.escape(' · '.join(ai_notes))}</span>")
 
     def _row(label: str, lines: list[str], first: bool = False) -> str:
-        border = "" if first else "border-top:1px solid #1e293b;"
+        border = "" if first else "border-top:1px solid #e9e7e4;"
         return (
             f"<tr>"
-            f"<td style='width:74px;vertical-align:top;padding:6px 8px 6px 0;{border}color:#94a3b8;font-weight:700;font-size:12px;white-space:nowrap;'>{label}</td>"
-            f"<td style='vertical-align:top;padding:6px 0;{border}color:#cbd5e1;font-size:12px;line-height:1.6;overflow-wrap:anywhere;word-break:break-word;'>"
+            f"<td style='width:74px;vertical-align:top;padding:6px 8px 6px 0;{border}color:#6f6b63;font-weight:600;font-size:12px;white-space:nowrap;'>{label}</td>"
+            f"<td style='vertical-align:top;padding:6px 0;{border}color:#37352f;font-size:12px;line-height:1.6;overflow-wrap:anywhere;word-break:break-word;'>"
             + "<br/>".join(lines)
             + "</td></tr>"
         )
@@ -4108,11 +4108,11 @@ def build_source_panel_html(
         _row("AI 引擎", ai_lines),
     ])
 
-    return (
-        '<div style="background:#0f1624;padding:12px;margin-bottom:14px;border-radius:8px;'
-        'font-size:12.5px;color:#cbd5e1;line-height:1.6;overflow-wrap:anywhere;">'
-        '<div style="margin-bottom:5px;"><strong style="color:#7dd3fc;font-size:14px;">数据来源与引擎</strong>'
-        '　<span style="color:#64748b;font-size:11.5px;">已归档 records.csv</span></div>'
+    return _mail_panel(
+        '<div style="background:#ffffff;border:1px solid #e9e7e4;padding:14px 16px;margin-bottom:16px;border-radius:4px;'
+        'font-size:12.5px;color:#37352f;line-height:1.6;overflow-wrap:anywhere;">'
+        '<div style="margin-bottom:6px;"><strong style="color:#37352f;font-size:14px;">数据来源与引擎</strong>'
+        '　<span style="color:#6f6b63;font-size:11.5px;">已归档 records.csv</span></div>'
         f'{source_badges(items, odds_s, ai_s, pm_full)}'
         f'{alert_html}'
         f'<table role="presentation" style="width:100%;border-collapse:collapse;margin-top:4px;">{rows_html}</table>'
@@ -4193,27 +4193,38 @@ def build_frozen_cards_section(daily_cards, active_keys: set[str], biz_date: str
 
 
 def _mail_panel(fragment: str) -> str:
+    """Normalize email sub-panels to the Notion light-paper palette (design.md)."""
     if not fragment:
         return ""
     tones = {
-        "#fb7185": "dc2626 b91c1c ef4444 be123c 991b1b 9f1239 e11d48 f87171 7f1d1d",
-        "#34d399": "15803d 16a34a 166534 047857 065f46 14532d 059669 0f766e 22c55e",
-        "#fbbf24": "d97706 b45309 f59e0b 92400e c2410c ea580c 9a3412 78350f",
-        "#7dd3fc": "1d4ed8 2563eb 0369a1 1e40af 0c4a6e 0284c7 075985 3730a3 4338ca 7e22ce",
-        "#aabad0": "64748b 475569 94a3b8 6b7280 9ca3af 999 666",
+        "#c43c3c": "dc2626 b91c1c ef4444 be123c 991b1b 9f1239 e11d48 f87171 7f1d1d fb7185 eb5757",
+        "#2b7a4b": "15803d 16a34a 166534 047857 065f46 14532d 059669 0f766e 22c55e 34d399 4ade80",
+        "#b4690e": "d97706 b45309 f59e0b 92400e c2410c ea580c 9a3412 78350f fbbf24",
+        "#1b7ea8": "1d4ed8 2563eb 0369a1 1e40af 0c4a6e 0284c7 075985 3730a3 4338ca 7e22ce 7dd3fc 38bdf8 2eaadc",
+        "#6f6b63": "64748b 475569 94a3b8 6b7280 9ca3af 999 666 aabad0 cbd5e1",
+        "#37352f": "0f172a 1e293b 334155 e2e8f0 f8fafc fff ffffff",
     }
     ink = {"#" + code: tone for tone, group in tones.items() for code in group.split()}
+    bg_map = {
+        "#ffffff": "#ffffff", "#fff": "#ffffff",
+        "#f7f6f3": "#f7f6f3", "#f8fafc": "#f7f6f3", "#f9fafb": "#f7f6f3", "#f0f9ff": "#f7f6f3",
+        "#efedea": "#efedea", "#f1f5f9": "#efedea", "#fffbeb": "#f7f6f3", "#fef3c7": "#f7f6f3",
+        "#fee2e2": "#fdf2f2", "#fef2f2": "#fdf2f2", "#dcfce7": "#f2f8f4", "#e0f2fe": "#f2f8fb",
+        "#0f1624": "#ffffff", "#131c2e": "#ffffff", "#1a263d": "#f7f6f3", "#111827": "#f7f6f3",
+        "#070b14": "#f7f6f3", "#231420": "#fdf2f2", "#1e293b": "#efedea",
+    }
 
     def recolor(match):
         prop, value = match.group(1).lower(), match.group(2).lower()
         if prop == "color":
-            return "color:" + ink.get(value, "#e2e8f0")
+            return "color:" + ink.get(value, "#37352f")
         if prop.startswith("border"):
-            return prop + (ink.get(value, "#334663") if "left" in prop else "#334663")
-        if value in ink:  # preserve colored bars and markers
+            return prop + (ink.get(value, "#e9e7e4") if "left" in prop else "#e9e7e4")
+        if value in bg_map:
+            return prop + ":" + bg_map[value]
+        if value in ink:
             return prop + ":" + ink[value]
-        surface = "#0f1624" if value in ("#fff", "#ffffff", "#f8fafc", "#f9fafb") else "#1a263d"
-        return prop + ":" + surface
+        return prop + ":#f7f6f3"
 
     def style(match):
         tag, quote, css = match.groups()
@@ -4222,7 +4233,6 @@ def _mail_panel(fragment: str) -> str:
         css = re.sub(r"font-size:(?:9|10|11)(?:\.5)?px", "font-size:12px", css)
         if tag.lower().startswith(("<td ", "<th ")):
             css = re.sub(r"padding:([\d.]+px) [\d.]+px", r"padding:\1 3px", css)
-            # Include padding in percentage widths so the last column stays inside the card.
             css = css.replace("text-align:right", "text-align:center")
             css = css.replace("white-space:nowrap", "white-space:normal")
             css = css.rstrip(";") + ";box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;"
@@ -4241,16 +4251,16 @@ def _mail_panel(fragment: str) -> str:
 
 def _mail_metric(label: str, value: str, detail: str) -> str:
     return (
-        '<tr><td style="width:100px;line-height:1.45;box-sizing:border-box;padding:6px 4px;vertical-align:top;border-bottom:1px solid #23324d;color:#aabad0;font-size:12px;">'
-        f'{label}</td><td style="padding:4px 10px 4px 6px;line-height:1.45;font-size:12px;vertical-align:top;border-bottom:1px solid #23324d;text-align:left;overflow-wrap:anywhere;">'
-        f'<strong style="font-size:14px;margin-right:8px;">{value}</strong>'
-        f'<span style="display:inline-block;max-width:100%;vertical-align:top;line-height:1.6;font-size:12px;color:#aabad0;">{detail}</span></td></tr>'
+        '<tr><td style="width:100px;line-height:1.45;box-sizing:border-box;padding:6px 4px;vertical-align:top;border-bottom:1px solid #e9e7e4;color:#6f6b63;font-size:12px;">'
+        f'{label}</td><td style="padding:4px 10px 4px 6px;line-height:1.45;font-size:12px;vertical-align:top;border-bottom:1px solid #e9e7e4;text-align:left;overflow-wrap:anywhere;color:#37352f;">'
+        f'<strong style="font-size:14px;margin-right:8px;color:#37352f;">{value}</strong>'
+        f'<span style="display:inline-block;max-width:100%;vertical-align:top;line-height:1.6;font-size:12px;color:#6f6b63;">{detail}</span></td></tr>'
     )
 
 
-def _mail_badge(text: str, tone: str = "#7dd3fc") -> str:
-    return (f'<span style="display:inline-block;color:{tone};background:#0f1624;'
-            f'font-size:12px;line-height:1.4;padding:1px 5px;margin:1px 4px 1px 0;border-radius:4px;">{text}</span>')
+def _mail_badge(text: str, tone: str = "#1b7ea8") -> str:
+    return (f'<span style="display:inline-block;color:{tone};background:#efedea;border:1px solid #e9e7e4;'
+            f'font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;">{text}</span>')
 
 
 def main():
@@ -4860,7 +4870,7 @@ def main():
         for ln in ai_lines:
             styled = re.sub(
                 r"(【[^】]+】)",
-                r"<strong style='color:#7dd3fc;'>\1</strong>",
+                r"<strong style='color:#1b7ea8;'>\1</strong>",
                 html_lib.escape(ln),
             )
             ai_paras.append(f"<div style='margin-bottom:6px;'>{styled}</div>")
@@ -4871,9 +4881,9 @@ def main():
         if it["transition"]:
             level = it["transition"]+" · "+level if level else it["transition"]
         is_hot = it.get("alert_level") in ("值得关注","重大异动")
-        tone = {"值得关注":"#fbbf24","重大异动":"#fb7185"}.get(it.get("alert_level"),"#7dd3fc")
-        border_color = "#fb7185" if is_hot else "#38bdf8"
-        phase_pill = _mail_badge("临场", "#34d399") if jc.get("phase") == "临场" else _mail_badge("早盘", "#fbbf24")
+        tone = {"值得关注":"#b4690e","重大异动":"#c43c3c"}.get(it.get("alert_level"),"#1b7ea8")
+        border_color = "#eb5757" if is_hot else "#2eaadc"
+        phase_pill = _mail_badge("临场", "#2b7a4b") if jc.get("phase") == "临场" else _mail_badge("早盘", "#b4690e")
         lg_logo = jc.get("league_logo") or ""
         league_icon = f"<img src='{lg_logo}' alt='' width='18' height='18' style='vertical-align:middle;margin-right:4px;'/>" if lg_logo else ""
         league_pill = league_icon + html_lib.escape(jc["league"] or "")
@@ -4892,23 +4902,23 @@ def main():
             it.get("quant_html") or "", pm_html,
         ])
         cards.append(f"""
-        <div style="background:#131c2e;color:#e2e8f0;border-top:3px solid {border_color};border-radius:8px;margin:0 0 24px;">
-          <div style="padding:7px 12px;background:#1a263d;line-height:1.4;">
-            <div style="color:#aabad0;font-size:12px;line-height:1.4;">
-              <b style="color:#7dd3fc;">{jc['match_num']}</b>　{league_pill}　{jc['kickoff_str']}　{phase_pill}
+        <div style="background:#ffffff;color:#37352f;border:1px solid #e9e7e4;border-top:3px solid {border_color};border-radius:4px;margin:0 0 20px;">
+          <div style="padding:10px 14px;background:#f7f6f3;border-bottom:1px solid #e9e7e4;line-height:1.45;">
+            <div style="color:#6f6b63;font-size:12px;line-height:1.4;">
+              <b style="color:#1b7ea8;">{jc['match_num']}</b>　{league_pill}　{jc['kickoff_str']}　{phase_pill}
             </div>
-            <div style="font-size:17px;font-weight:600;margin:2px 0;">
-              {h_logo_img}{jc['home']} <span style="color:#aabad0;font-size:13px;">vs</span> {jc['away']}{a_logo_img}
+            <div style="font-size:17px;font-weight:600;color:#37352f;margin:3px 0;">
+              {h_logo_img}{jc['home']} <span style="color:#6f6b63;font-size:13px;font-weight:400;">vs</span> {jc['away']}{a_logo_img}
             </div>
             <div>{_mail_badge(level, tone) if level else ""}{''.join(badges)}{quick_links}</div>
           </div>
-          <div style="padding:0 12px 12px;">
+          <div style="padding:4px 14px 14px;">
             {kpi_strip_html}
-            <div style="max-width:708px;padding:10px 12px;background:#0f1624;border-left:3px solid #38bdf8;margin-bottom:16px;font-size:15px;line-height:1.7;">
-              <div style="font-size:13px;font-weight:700;color:#38bdf8;margin-bottom:6px;">AI 智能体深度研判</div>
+            <div style="max-width:708px;padding:10px 14px;background:#f7f6f3;border:1px solid #e9e7e4;border-left:3px solid #2eaadc;border-radius:4px;margin:10px 0 14px;font-size:14px;line-height:1.65;color:#37352f;">
+              <div style="font-size:13px;font-weight:600;color:#1b7ea8;margin-bottom:6px;">AI 智能体深度研判</div>
               {_mail_panel(evo_html)}{ai_html}
             </div>
-            <div style="font-size:14px;font-weight:700;color:#7dd3fc;margin:12px 0 6px;">竞彩与欧亚盘口明细</div>
+            <div style="font-size:13.5px;font-weight:600;color:#37352f;margin:12px 0 6px;">竞彩与欧亚盘口明细</div>
             <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;">
               {_mail_panel(''.join(odds_rows))}
             </table>
@@ -5002,27 +5012,27 @@ def main():
 
     html = f"""
     <html><head><meta name="viewport" content="width=device-width,initial-scale=1.0">
-    <meta name="color-scheme" content="dark"></head>
-    <body style="margin:0;background:#070b14;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;">
-    <div style="background:#070b14;color:#e2e8f0;padding:12px 12px 48px;overflow-wrap:anywhere;word-wrap:break-word;font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums;">
-      <div style="max-width:840px;margin:0 auto;">
-        <div style="padding:12px;margin-bottom:14px;background:#0f1624;border-radius:8px;">
-          <div style="color:#7dd3fc;font-size:12px;font-weight:600;">绿茵风向标　/　{target_wk}赛前快照</div>
-          <div style="font-size:22px;font-weight:600;margin:6px 0;">未开赛 {len(items)} 场　<span style="color:#fb7185;">当前异动 {anomaly_cnt} 场</span>{frozen_badge}<div style="font-size:13px;color:#cbd5e1">{change_summary}</div></div>
-          <div style="color:#aabad0;font-size:12px;">{now_str} 北京时间 · 上次推送 {prev_time}</div>
-          <table role="presentation" style="width:100%;border-collapse:collapse;table-layout:fixed;margin-top:12px;text-align:center;background:#1a263d;font-size:12px;color:#aabad0;">
+    <meta name="color-scheme" content="light"></head>
+    <body style="margin:0;background:#f7f6f3;color:#37352f;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;">
+    <div style="background:#f7f6f3;color:#37352f;padding:16px 12px 48px;overflow-wrap:anywhere;word-wrap:break-word;font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums;">
+      <div style="max-width:780px;margin:0 auto;">
+        <div style="padding:16px;margin-bottom:16px;background:#ffffff;border:1px solid #e9e7e4;border-radius:4px;">
+          <div style="color:#1b7ea8;font-size:12px;font-weight:600;">绿茵风向标　/　{target_wk}赛前快照</div>
+          <div style="font-size:22px;font-weight:600;color:#37352f;margin:6px 0;">未开赛 {len(items)} 场　<span style="color:#eb5757;">当前异动 {anomaly_cnt} 场</span>{frozen_badge}<div style="font-size:13px;color:#6f6b63;font-weight:400;">{change_summary}</div></div>
+          <div style="color:#6f6b63;font-size:12px;">{now_str} 北京时间 · 上次推送 {prev_time}</div>
+          <table role="presentation" style="width:100%;border-collapse:collapse;table-layout:fixed;margin-top:12px;text-align:center;background:#f7f6f3;border:1px solid #e9e7e4;border-radius:4px;font-size:12px;color:#6f6b63;">
             <tr>
-              <td style="padding:8px 0;">欧亚指数<br><b style="color:#e2e8f0;font-size:16px;">{euro_cnt} 场</b></td>
-              <td style="padding:8px 0;">选号 / 必发<br><b style="color:#e2e8f0;font-size:16px;">{jc_off_cnt} / {bf_any_cnt} 场</b></td>
-              <td style="padding:8px 0;">Polymarket<br><b style="color:#e2e8f0;font-size:16px;">{matched_cnt} 场</b></td>
+              <td style="padding:8px 0;border-right:1px solid #e9e7e4;">欧亚指数<br><b style="color:#37352f;font-size:16px;">{euro_cnt} 场</b></td>
+              <td style="padding:8px 0;border-right:1px solid #e9e7e4;">选号 / 必发<br><b style="color:#37352f;font-size:16px;">{jc_off_cnt} / {bf_any_cnt} 场</b></td>
+              <td style="padding:8px 0;">Polymarket<br><b style="color:#37352f;font-size:16px;">{matched_cnt} 场</b></td>
             </tr>
           </table>
         </div>
         {_mail_panel(err_banner)}
         {build_source_panel_html(items, odds_note, ns_note, ns_matched_cnt, jc_rate_note, jc_off_cnt, had_count, hhad_count, bf_status, bf_any_cnt, bfindex_cnt, arb_matched_cnt, bf500_cnt, matched_cnt, pm_full, ai_mode)}
         {''.join(cards) if cards else _mail_panel(empty_msg)}
-        {frozen_section_html}
-        {market_audit.appendix_html(items, eligible_items) if cards else ""}
+        {_mail_panel(frozen_section_html)}
+        {_mail_panel(market_audit.appendix_html(items, eligible_items)) if cards else ""}
       </div>
     </div></body></html>"""
 
