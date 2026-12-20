@@ -206,42 +206,93 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
 
 
 def build_evaluation_html(summary: dict[str, Any]) -> str:
-    """Render a compact HTML block for daily_review.py email reports."""
+    """Render a compact, structured HTML card for daily_review.py email reports."""
     if not summary or (not summary.get("sharp_n") and not summary.get("model_n")):
         return ""
 
-    parts = [f"覆盖量 · 模型 {summary['model_n']} 场，欧赔 {summary['sharp_n']} 场"]
+    clv_pill = (
+        "<span style='display:inline-block;background:#f1f5f9;color:#64748b;border:1px solid #cbd5e1;"
+        "padding:1px 7px;border-radius:10px;font-size:11px;margin-left:6px;'>CLV 暂无已核验收盘数据</span>"
+    )
+    if summary.get("clv_n"):
+        clv_pct = summary["avg_clv"] * 100.0
+        bg, fg, bd = ("#dcfce7", "#15803d", "#86efac") if clv_pct >= 0 else ("#fee2e2", "#b91c1c", "#fca5a5")
+        clv_pill = (
+            f"<span style='display:inline-block;background:{bg};color:{fg};border:1px solid {bd};"
+            f"padding:1px 8px;border-radius:10px;font-size:11.5px;font-weight:700;margin-left:6px;'>"
+            f"平均收盘线价值 CLV(n={summary['clv_n']}): {clv_pct:+.2f}%</span>"
+        )
+
+    upset_pill = ""
+    if summary.get("upset_high_total"):
+        rate = (summary["upset_high_rate"] or 0.0) * 100.0
+        upset_pill = (
+            f"<span style='display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;"
+            f"padding:1px 7px;border-radius:10px;font-size:11px;font-weight:700;margin-left:6px;'>"
+            f"高危冷门预警命中: {summary['upset_high_hits']}/{summary['upset_high_total']} ({rate:.1f}%)</span>"
+        )
+
+    pair_rows: list[str] = []
     for key, name in (("euro", "欧赔"), ("had", "竞彩")):
         pair = summary["paired"][key]
         if not pair["n"]:
-            parts.append(f"模型与{name}无共同样本")
+            pair_rows.append(
+                f"<tr><td style='padding:5px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;'>模型 vs {name}</td>"
+                f"<td colspan='3' style='padding:5px 8px;border-bottom:1px solid #e2e8f0;color:#94a3b8;text-align:center;'>无共同样本</td></tr>"
+            )
             continue
-        parts.append(f"模型 / {name} 同场 n={pair['n']} · Brier {pair['model_brier']:.4f} / "
-                     f"{pair['market_brier']:.4f} · LogLoss {pair['model_log_loss']:.4f} / "
-                     f"{pair['market_log_loss']:.4f}")
-    if not summary.get("clv_n"):
-        parts.append("CLV 暂无已核验收盘数据")
-    if summary.get("clv_n"):
-        clv_pct = summary["avg_clv"] * 100.0
-        color = "#16a34a" if clv_pct >= 0 else "#dc2626"
-        parts.append(f"平均收盘线价值 CLV(n={summary['clv_n']}): <b style='color:{color};'>{clv_pct:+.2f}%</b>")
-    if summary.get("upset_high_total"):
-        rate = (summary["upset_high_rate"] or 0.0) * 100.0
-        parts.append(
-            f"高危冷门预警命中: <b>{summary['upset_high_hits']}/{summary['upset_high_total']} ({rate:.1f}%)</b>"
+        mb, kb = pair["model_brier"], pair["market_brier"]
+        ml, kl = pair["model_log_loss"], pair["market_log_loss"]
+        b_col = "#15803d" if mb <= kb else "#475569"
+        l_col = "#15803d" if ml <= kl else "#475569"
+        pair_rows.append(
+            f"<tr>"
+            f"<td style='padding:5px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;color:#0f172a;'>模型 / {name} 同场</td>"
+            f"<td style='padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;color:#475569;'>n={pair['n']}</td>"
+            f"<td style='padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;'>"
+            f"<b style='color:{b_col};'>{mb:.4f}</b> <span style='color:#94a3b8;'>/</span> {kb:.4f}</td>"
+            f"<td style='padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:center;'>"
+            f"<b style='color:{l_col};'>{ml:.4f}</b> <span style='color:#94a3b8;'>/</span> {kl:.4f}</td>"
+            f"</tr>"
         )
+    pair_table = (
+        "<table style='width:100%;border-collapse:collapse;font-size:12px;margin-top:8px;background:#fff;border:1px solid #e2e8f0;'>"
+        "<tr style='background:#f1f5f9;color:#475569;font-size:11px;'>"
+        "<th style='padding:5px 8px;text-align:left;'>同场基准对比</th>"
+        "<th style='padding:5px 8px;text-align:center;'>样本</th>"
+        "<th style='padding:5px 8px;text-align:center;'>Brier（模型 / 市场，越低越准）</th>"
+        "<th style='padding:5px 8px;text-align:center;'>LogLoss（模型 / 市场，越低越准）</th>"
+        f"</tr>{''.join(pair_rows)}</table>"
+    )
+
+    cal_html = ""
     cal_bins = summary.get("calibration_bins") or []
     if cal_bins:
-        bin_txt = " | ".join(
-            f"{b['range']}: 预{b['pred_avg']*100:.0f}%/实{b['actual_rate']*100:.0f}%(n={b['n']})"
-            for b in cal_bins
+        cells = []
+        for b in cal_bins:
+            pred_p = b["pred_avg"] * 100.0
+            act_p = b["actual_rate"] * 100.0
+            diff = act_p - pred_p
+            d_col = "#15803d" if abs(diff) <= 8 else "#b45309"
+            cells.append(
+                "<td style='background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:6px 4px;text-align:center;'>"
+                f"<div style='font-size:11px;color:#64748b;font-weight:600;'>{b['range']}</div>"
+                f"<div style='font-size:12px;font-weight:700;color:{d_col};margin-top:2px;'>预{pred_p:.0f}% / 实{act_p:.0f}%</div>"
+                f"<div style='font-size:10.5px;color:#94a3b8;'>n={b['n']}</div>"
+                "</td>"
+            )
+        cal_html = (
+            "<div style='margin-top:8px;font-size:11.5px;color:#475569;font-weight:600;'>概率校准分箱（预测概率 vs 实际打出率）</div>"
+            "<table style='width:100%;border-collapse:separate;border-spacing:6px 0;margin:4px -6px 0;'>"
+            f"<tr>{''.join(cells)}</tr></table>"
         )
-        parts.append(f"概率校准分箱: {bin_txt}")
 
-    body = "<br/>".join(parts)
     return (
         "<div style='background:#f8fafc;border:1px solid #cbd5e1;border-left:4px solid #0284c7;"
-        "border-radius:8px;padding:10px 14px;margin:12px 0;font-size:12.5px;color:#1e293b;line-height:1.75;'>"
-        "<div style='font-weight:700;color:#0369a1;margin-bottom:4px;'>📐 量化模型校准与 CLV 验收</div>"
-        f"{body}</div>"
+        "border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:12px;color:#334155;line-height:1.6;'>"
+        "<div style='margin-bottom:4px;'>"
+        "<strong style='color:#0369a1;font-size:13px;'>📐 量化模型校准与 CLV 验收</strong>"
+        f"<span style='color:#64748b;font-size:11.5px;margin-left:8px;'>覆盖量 · 模型 {summary['model_n']} 场 / 欧赔 {summary['sharp_n']} 场</span>"
+        f"{clv_pill}{upset_pill}</div>"
+        f"{pair_table}{cal_html}</div>"
     )

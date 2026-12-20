@@ -602,6 +602,51 @@ def fetch_ai_review(newly_settled: list[dict], all_settled: list[dict], overall:
     return text, model + " 深度复盘 " + client.status()
 
 
+def _build_strategy_summary_html(metrics: dict) -> str:
+    """Render AI vs Quant strategy performance as clean KPI cards + scenario pills."""
+    if not metrics:
+        return ""
+    primary_cards = []
+    pills = []
+    for k, v in metrics.items():
+        val_str = str(v)
+        if k in ("AI", "量化"):
+            roi_m = re.search(r"模拟ROI\s*([+-]?\d+(?:\.\d+)?)%", val_str)
+            roi_val = float(roi_m.group(1)) if roi_m else None
+            roi_col = "#15803d" if (roi_val is not None and roi_val > 0) else ("#dc2626" if (roi_val is not None and roi_val < 0) else "#334155")
+            border_c = "#86efac" if (roi_val is not None and roi_val > 0) else ("#fca5a5" if (roi_val is not None and roi_val < 0) else "#cbd5e1")
+            title = "🤖 AI 研判实战战绩" if k == "AI" else "📐 量化底模实战战绩"
+            val_fmt = re.sub(
+                r"(模拟ROI\s*[+-]?\d+(?:\.\d+)?%)",
+                rf"<b style='color:{roi_col};'>\1</b>",
+                html.escape(val_str),
+            )
+            primary_cards.append(
+                f"<td style='width:50%;background:#fff;border:1px solid {border_c};border-radius:6px;padding:8px 10px;vertical-align:top;'>"
+                f"<div style='font-size:11.5px;font-weight:700;color:#475569;margin-bottom:3px;'>{title}</div>"
+                f"<div style='font-size:12.5px;color:#0f172a;line-height:1.5;'>{val_fmt}</div>"
+                "</td>"
+            )
+        else:
+            pills.append(
+                "<span style='display:inline-block;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;"
+                f"border-radius:12px;padding:2px 9px;font-size:11.5px;margin:4px 6px 0 0;'>"
+                f"<strong>{html.escape(str(k))}</strong>：{html.escape(val_str)}</span>"
+            )
+    cards_html = (
+        "<table style='width:100%;border-collapse:separate;border-spacing:8px 0;margin:0 -8px;'>"
+        f"<tr>{''.join(primary_cards)}</tr></table>"
+        if primary_cards else ""
+    )
+    pills_html = f"<div style='margin-top:6px;'>{''.join(pills)}</div>" if pills else ""
+    return (
+        "<div style='background:#f8fafc;border:1px solid #cbd5e1;border-left:4px solid #6366f1;"
+        "border-radius:8px;padding:11px 14px;margin-bottom:14px;'>"
+        "<div style='font-weight:700;color:#4338ca;font-size:13px;margin-bottom:6px;'>🎯 策略与模型战绩对照</div>"
+        f"{cards_html}{pills_html}</div>"
+    )
+
+
 # ================= 6. 生成 HTML 邮件 =================
 def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     now_str = datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M")
@@ -612,7 +657,7 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
     all_settled = eval_settled
 
     metrics = audit.strategy_report(eval_settled)
-    strategy_html = "<br>".join(f"{k} · {v}" for k, v in metrics.items())
+    strategy_html = _build_strategy_summary_html(metrics)
     overall, tag_stats, odds_stats, league_stats = calc_analytics(eval_settled)
     ai_html, ai_mode = fetch_ai_review(newly_settled, eval_settled, overall, tag_stats, odds_stats)
 
@@ -625,61 +670,82 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
         last_date = max((r.get("biz_date") or "") for r in all_settled)
         display_rows = [r for r in all_settled if (r.get("biz_date") or "") == last_date]
 
-    if newly_settled:
-        sec1_title = "1. 最新结算场次明细（预测方向 × 让球方向 × 红黑对照）"
-    elif display_rows:
-        sec1_title = f"1. 最近一期复盘明细（{display_rows[0].get('biz_date', '')} · 预测方向 × 让球方向 × 红黑对照）"
-    else:
-        sec1_title = "1. 最新结算场次明细（预测方向 × 让球方向 × 红黑对照）"
+    evaluated_rows = [(r, extract_pred_and_eval(r)) for r in display_rows]
+    has_hc_col = any(ev.get("pred_hc") not in ("", "-", None) for _, ev in evaluated_rows)
+    col_count = 7 if has_hc_col else 5
+    sec1_suffix = "预测方向 × 让球方向 × 红黑对照" if has_hc_col else "预测方向 × 红黑对照"
 
-    if display_rows:
+    if newly_settled:
+        sec1_title = f"1. 最新结算场次明细（{sec1_suffix}）"
+    elif display_rows:
+        sec1_title = f"1. 最近一期复盘明细（{display_rows[0].get('biz_date', '')} · {sec1_suffix}）"
+    else:
+        sec1_title = f"1. 最新结算场次明细（{sec1_suffix}）"
+
+    if evaluated_rows:
         detail_rows = []
-        for r in display_rows:
-            ev = extract_pred_and_eval(r)
+        for idx, (r, ev) in enumerate(evaluated_rows):
             had_txt = f"{r.get('had_h')}/{r.get('had_d')}/{r.get('had_a')}" if r.get("had_h") else "-"
             pm_txt = f"PM:{r.get('pm_top_dir')} {r.get('pm_top_prob')}% (OBI {r.get('pm_top_obi')})" if r.get("pm_top_dir") else ""
-            other_parts = [f"赔:{had_txt}"]
+            other_parts = [f"<span style='color:#334155;'>赔:{had_txt}</span>"]
             if r.get("asian"):
                 other_parts.append(r["asian"])
             if pm_txt:
                 other_parts.append(pm_txt)
             if r.get("tags"):
-                other_parts.append(f"<span style='color:#b45309;'>{r['tags']}</span>")
+                other_parts.append(f"<span style='color:#b45309;font-weight:600;'>{r['tags']}</span>")
             other_html = "<br/>".join(other_parts)
 
             ai_v = (r.get("ai_verdict") or "").strip()
-            border_b = "none" if ai_v else "1px solid #e2e8f0"
+            row_bg = "#ffffff" if idx % 2 == 0 else "#fcfdff"
+            border_b = "none" if ai_v else "2px solid #e2e8f0"
+            hc_pred_td = (
+                f'<td style="padding:8px 6px;border-bottom:{border_b};text-align:center;font-weight:600;color:#7e22ce;white-space:nowrap;">{ev["pred_hc"]}</td>'
+                if has_hc_col else ""
+            )
+            hc_hit_td = (
+                f'<td style="padding:8px 6px;border-bottom:{border_b};text-align:center;">{ev["hit_hc_html"]}</td>'
+                if has_hc_col else ""
+            )
             detail_rows.append(f"""
-            <tr>
-              <td style="padding:6px;border-bottom:{border_b};">
-                <div style="font-weight:700;color:#0f172a;">{r.get('home') or ''} vs {r.get('away') or ''}</div>
-                <div style="font-size:11px;color:#64748b;">{r.get('match_num') or ''} · {r.get('league') or ''}</div>
+            <tr style="background:{row_bg};">
+              <td style="padding:8px 8px;border-bottom:{border_b};min-width:150px;">
+                <div style="font-weight:700;color:#0f172a;font-size:12.5px;line-height:1.4;">{r.get('home') or ''} <span style="color:#94a3b8;font-weight:400;">vs</span> {r.get('away') or ''}</div>
+                <div style="font-size:11px;color:#64748b;margin-top:2px;">{r.get('match_num') or ''} · {r.get('league') or ''}</div>
               </td>
-              <td style="padding:6px;border-bottom:{border_b};text-align:center;font-weight:700;color:#1e3a8a;white-space:nowrap;">{ev['pred_1x2']}</td>
-              <td style="padding:6px;border-bottom:{border_b};text-align:center;font-weight:600;color:#7e22ce;white-space:nowrap;">{ev['pred_hc']}</td>
-              <td style="padding:6px;border-bottom:{border_b};text-align:center;font-weight:700;color:#0f172a;white-space:nowrap;">{r.get('score') or ''}<br/><span style="font-size:11px;font-weight:400;color:#475569;">{r.get('result') or ''}</span></td>
-              <td style="padding:6px;border-bottom:{border_b};text-align:center;">{ev['hit_1x2_html']}</td>
-              <td style="padding:6px;border-bottom:{border_b};text-align:center;">{ev['hit_hc_html']}</td>
-              <td style="padding:6px;border-bottom:{border_b};font-size:11px;color:#475569;line-height:1.45;">{other_html}</td>
+              <td style="padding:8px 6px;border-bottom:{border_b};text-align:center;font-weight:700;color:#1e3a8a;white-space:nowrap;">{ev['pred_1x2']}</td>
+              {hc_pred_td}
+              <td style="padding:8px 6px;border-bottom:{border_b};text-align:center;font-weight:700;color:#0f172a;white-space:nowrap;">{r.get('score') or ''}<br/><span style="font-size:11px;font-weight:400;color:#64748b;">{r.get('result') or ''}</span></td>
+              <td style="padding:8px 6px;border-bottom:{border_b};text-align:center;">{ev['hit_1x2_html']}</td>
+              {hc_hit_td}
+              <td style="padding:8px 8px;border-bottom:{border_b};font-size:11.5px;color:#475569;line-height:1.5;">{other_html}</td>
             </tr>""")
             if ai_v:
-                ai_v_html = re.sub(r"(【[^】]+】)", r"<strong style='color:#92400e;'>\1</strong>", ai_v.replace("\n", " "))
+                ai_v_html = re.sub(
+                    r"(【[^】]+】)",
+                    r"<span style='display:inline-block;background:#fef3c7;color:#92400e;font-weight:700;padding:0 4px;border-radius:3px;margin-right:2px;'>\1</span>",
+                    ai_v.replace("\n", " "),
+                )
                 detail_rows.append(f"""
-                <tr>
-                  <td colspan="7" style="padding:5px 8px 8px;border-bottom:1px solid #cbd5e1;background:#fffbeb;font-size:11.5px;color:#78350f;line-height:1.55;">
-                    🤖 <strong>赛前终版研判：</strong>{ai_v_html}
+                <tr style="background:{row_bg};">
+                  <td colspan="{col_count}" style="padding:2px 8px 10px;border-bottom:2px solid #e2e8f0;">
+                    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-left:3px solid #94a3b8;border-radius:5px;padding:6px 10px;font-size:11.5px;color:#334155;line-height:1.6;">
+                      <span style="color:#64748b;font-weight:700;">🤖 赛前终版研判：</span>{ai_v_html}
+                    </div>
                   </td>
                 </tr>""")
+        hc_th1 = '<th style="padding:7px 6px;text-align:center;white-space:nowrap;">让球方向</th>' if has_hc_col else ""
+        hc_th2 = '<th style="padding:7px 6px;text-align:center;white-space:nowrap;">让球命中</th>' if has_hc_col else ""
         detail_html = f"""
-        <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px;">
-          <tr style="background:#f8fafc;color:#475569;font-size:11.5px;border-bottom:1px solid #cbd5e1;">
-            <th style="padding:6px;text-align:left;">对阵 / 期次</th>
-            <th style="padding:6px;text-align:center;white-space:nowrap;">赛前预测</th>
-            <th style="padding:6px;text-align:center;white-space:nowrap;">让球方向</th>
-            <th style="padding:6px;text-align:center;white-space:nowrap;">实际比分</th>
-            <th style="padding:6px;text-align:center;white-space:nowrap;">方向命中</th>
-            <th style="padding:6px;text-align:center;white-space:nowrap;">让球命中</th>
-            <th style="padding:6px;text-align:left;">其他数据（盘口 / PM / 标签）</th>
+        <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:8px;border:1px solid #e2e8f0;border-radius:6px;overflow:hidden;">
+          <tr style="background:#f1f5f9;color:#475569;font-size:11.5px;border-bottom:1px solid #cbd5e1;">
+            <th style="padding:7px 8px;text-align:left;width:26%;">对阵 / 期次</th>
+            <th style="padding:7px 6px;text-align:center;white-space:nowrap;">赛前预测</th>
+            {hc_th1}
+            <th style="padding:7px 6px;text-align:center;white-space:nowrap;">实际比分</th>
+            <th style="padding:7px 6px;text-align:center;white-space:nowrap;">方向命中</th>
+            {hc_th2}
+            <th style="padding:7px 8px;text-align:left;">盘口 / PM / 标签</th>
           </tr>
           {''.join(detail_rows)}
         </table>"""
@@ -764,20 +830,20 @@ def build_email_html(newly_settled: list[dict], all_settled: list[dict]) -> str:
           </table>
         </div>
 
-        <div style="background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #f59e0b;border-radius:6px;padding:10px 12px;margin-bottom:16px;font-size:12.5px;color:#78350f;line-height:1.7;">
-          <div style="font-weight:700;color:#92400e;margin-bottom:4px;">🤖 量化复盘诊断</div>
+        <div style="background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #f59e0b;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:12.5px;color:#78350f;line-height:1.75;">
+          <div style="font-weight:700;color:#92400e;font-size:13px;margin-bottom:6px;">🤖 量化复盘诊断</div>
           {ai_html}
         </div>
         {build_evaluation_html(evaluate_settled_records(eval_settled))}
-        <div>{strategy_html}</div>
+        {strategy_html}
 
-        <h3 style="margin:14px 0 6px;color:#1e3a8a;font-size:14px;">{sec1_title}</h3>
+        <h3 style="margin:20px 0 8px;color:#1e3a8a;font-size:14px;border-left:4px solid #2563eb;padding-left:8px;">{sec1_title}</h3>
         {detail_html}
 
-        <h3 style="margin:18px 0 6px;color:#1e3a8a;font-size:14px;">2. 规则标签胜率 & 均注模拟盈亏（满 30 场可正式采信）</h3>
+        <h3 style="margin:22px 0 8px;color:#1e3a8a;font-size:14px;border-left:4px solid #2563eb;padding-left:8px;">2. 规则标签胜率 & 均注模拟盈亏（满 30 场可正式采信）</h3>
         {stat_html}
 
-        <h3 style="margin:18px 0 6px;color:#1e3a8a;font-size:14px;">3. 赔率区间 & 主要联赛冷热拆解</h3>
+        <h3 style="margin:22px 0 8px;color:#1e3a8a;font-size:14px;border-left:4px solid #2563eb;padding-left:8px;">3. 赔率区间 & 主要联赛冷热拆解</h3>
         <table style="width:100%;border-collapse:collapse;">
           <tr>
             <td style="width:50%;vertical-align:top;padding-right:8px;">
