@@ -34,6 +34,8 @@ from bfindex_csv_parser import (
     build_bfindex_ai_brief,
     summarize_ou_big_trades,
     analyze_ou_trajectory,
+    extract_bfindex_snapshot,
+    compute_bfindex_changes,
 )
 try:
     from modeling.monitor_adapter import (
@@ -3102,6 +3104,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         "- 大单只描述已观察的方向、金额和时点，若缺少前后报价则不能断言价格冲击。双方大单不能推断大球。\n"
         "- 若存在 `伤停与首发`、`尖庄领动 / 散户庄偏热` 或 `odds_trajectory`（分时变盘轨迹），必须核验“谁先动、谁硬扛”以及核心伤停/轮换是否解释了异常退盘（有核心缺阵优先顺盘口走，全主力齐整却见散户庄单边压低但平博未跟则防诱盘）。\n"
         "- 累计成交是双方撮合量，不是净流入。盘口深度不足、数据不同步或时间未知应明确降级。\n"
+        "- 若提供 `必发指数较上轮变化 / 较初录累计变化`，应结合价位与同源欧赔交叉判断动量，注意成交增量为双边撮合、挂牌墙为未成交委托、盈亏为来源估计。\n"
         "【赛前量化底模与三市场联合判读规则（AH × O/U × 1X2）】\n"
         "- 区分球队历史、统计摘要和市场反演。仅有市场输入时，不能称为独立基本面或用反演比分重复确认原判断。\n"
         "- 盘口联合画像：深让(-1及以上)+低总球预期(<=2.45)警惕强队1-0/2-0小胜难穿让球盘；浅让(0~±0.25)+高总球预期(>=2.75)警惕开放对攻与双方进球/大平；盘口“线位变化”与“水位变化”必须分开读，升盘同时伴随高水不等同于市场更看好，严禁仅凭单边升盘或降水直接推导大球或稳胜。\n"
@@ -4447,6 +4450,15 @@ def main():
             init_d.get("bf_ou") if isinstance(init_d, dict) else None,
             prev_d.get("bf_ou") if isinstance(prev_d, dict) else None,
         )
+        cur_bf_snap = extract_bfindex_snapshot(jc.get("bfindex"))
+        bf_changes = compute_bfindex_changes(
+            jc.get("bfindex"),
+            prev_d.get("bf_snap") if isinstance(prev_d, dict) else None,
+            init_d.get("bf_snap") if isinstance(init_d, dict) else None,
+        )
+        if bf_changes and isinstance(jc.get("bfindex"), dict):
+            jc["bfindex"] = dict(jc["bfindex"], changes=bf_changes)
+            jc["bf_changes"] = bf_changes
 
         rate_info = jc_rate_map.get(jc["match_num"]) if isinstance(jc_rate_map.get(jc["match_num"]), dict) else {}
         if not jc["jqs"] and rate_info.get("ttg"):
@@ -4532,6 +4544,7 @@ def main():
             "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"], "jqs": jc["jqs"], "bf": jc["bf"],
             "bf_big_trades": bt_snap or (prev_d.get("bf_big_trades") if isinstance(prev_d, dict) else None),
             "bf_ou": cur_bf_ou or (prev_d.get("bf_ou") if isinstance(prev_d, dict) else None),
+            "bf_snap": cur_bf_snap or (prev_d.get("bf_snap") if isinstance(prev_d, dict) else None),
             "pm": pm_data, "ai_verdict": prev_d.get("ai_verdict", ""),
         }
         if not init_d:
@@ -4543,6 +4556,8 @@ def main():
                 init_d = dict(init_d, euro_pin=jc["euro_pin"], pin_feed=jc["pin_feed"])
             if not init_d.get("bf_ou") and cur_bf_ou:
                 init_d = dict(init_d, bf_ou=cur_bf_ou)
+            if not init_d.get("bf_snap") and cur_bf_snap:
+                init_d = dict(init_d, bf_snap=cur_bf_snap)
 
         anomalies = detect_anomalies(jc, init_d, prev_d, pm_data, euro_flag)
         if pm_data:

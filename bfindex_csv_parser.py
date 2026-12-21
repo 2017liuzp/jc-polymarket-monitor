@@ -272,12 +272,256 @@ def _fmt_price(p: float | None) -> str:
     return f"{p:.2f}" if (p is not None and p > 0) else "-"
 
 
+def extract_bfindex_snapshot(bfi: dict | None) -> dict[str, Any] | None:
+    """提取 BFindex 紧凑快照（标盘/大小/核心亚盘），用于跨轮追踪指数、盈亏、成交与挂牌变化。"""
+    if not isinstance(bfi, dict) or not bfi.get("sides"):
+        return None
+    sides_snap: dict[str, dict[str, Any]] = {}
+    for s in bfi.get("sides") or []:
+        k = str(s.get("key") or "").strip()
+        if not k:
+            continue
+        sides_snap[k] = {
+            "vol": int(s.get("vol") or 0),
+            "pct": float(s.get("pct") or 0.0),
+            "price": s.get("price"),
+            "index": s.get("index"),
+            "pnl": s.get("pnl"),
+            "kelly": s.get("kelly"),
+            "bid_vol": int(s.get("bid_vol") or 0),
+            "ask_vol": int(s.get("ask_vol") or 0),
+        }
+    ou_snap = None
+    ou = bfi.get("ou")
+    if isinstance(ou, dict) and ou.get("over") and ou.get("under"):
+        def _side_ou(d: dict) -> dict[str, Any]:
+            return {
+                "vol": int(d.get("vol") or 0),
+                "pct": float(d.get("pct") or 0.0),
+                "price": d.get("price"),
+                "index": d.get("index"),
+                "pnl": d.get("pnl"),
+                "bid_vol": int(d.get("bid_vol") or 0),
+                "ask_vol": int(d.get("ask_vol") or 0),
+            }
+        ou_snap = {
+            "line": str(ou.get("line") or ""),
+            "total_vol": int(ou.get("total_vol") or 0),
+            "over": _side_ou(ou["over"]),
+            "under": _side_ou(ou["under"]),
+        }
+    ah_snap: dict[str, dict[str, Any]] = {}
+    for p in bfi.get("ah_top") or []:
+        line = str(p.get("line") or "").strip()
+        if not line:
+            continue
+        h, a = p.get("home") or {}, p.get("away") or {}
+        ah_snap[line] = {
+            "total_vol": int(p.get("total_vol") or 0),
+            "h_vol": int(h.get("vol") or 0),
+            "a_vol": int(a.get("vol") or 0),
+            "h_pct": float(h.get("pct") or 0.0),
+            "a_pct": float(a.get("pct") or 0.0),
+            "h_price": h.get("price"),
+            "a_price": a.get("price"),
+        }
+    return {
+        "total_vol": int(bfi.get("total_vol") or 0),
+        "ah_ratio": str(bfi.get("ah_ratio") or ""),
+        "sides": sides_snap,
+        "ou": ou_snap,
+        "ah": ah_snap,
+    }
+
+
+def _num_delta(cur: Any, old: Any, ndigits: int = 2) -> float | None:
+    if cur is None or old is None:
+        return None
+    try:
+        return round(float(cur) - float(old), ndigits)
+    except (TypeError, ValueError):
+        return None
+
+
+def _fmt_k(amt: int) -> str:
+    sign = "+" if amt > 0 else ("-" if amt < 0 else "")
+    v = abs(amt)
+    return f"{sign}${v/1000:.1f}k" if v >= 1000 else f"{sign}${v:,}"
+
+
+def _diff_bf_pair(cur: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
+    std: dict[str, dict[str, Any]] = {}
+    std_hi: list[str] = []
+    ou_hi: list[str] = []
+    ah_hi: list[str] = []
+    d_total = int(cur.get("total_vol") or 0) - int(base.get("total_vol") or 0)
+    if abs(d_total) >= 3000:
+        std_hi.append(f"标盘总成交{_fmt_k(d_total)}")
+
+    side_names = {"主": "主胜", "平": "平局", "客": "客胜"}
+    for k in ("主", "平", "客"):
+        cs = (cur.get("sides") or {}).get(k)
+        bs = (base.get("sides") or {}).get(k)
+        if not cs or not bs:
+            continue
+        d_idx = _num_delta(cs.get("index"), bs.get("index"), 0)
+        d_pnl = _num_delta(cs.get("pnl"), bs.get("pnl"), 1)
+        d_vol = int(cs.get("vol") or 0) - int(bs.get("vol") or 0)
+        d_pct = _num_delta(cs.get("pct"), bs.get("pct"), 1)
+        d_price = _num_delta(cs.get("price"), bs.get("price"), 2)
+        d_bid = int(cs.get("bid_vol") or 0) - int(bs.get("bid_vol") or 0)
+        d_ask = int(cs.get("ask_vol") or 0) - int(bs.get("ask_vol") or 0)
+        std[k] = {
+            "d_index": int(d_idx) if d_idx is not None else None,
+            "d_pnl": d_pnl,
+            "d_vol": d_vol,
+            "d_pct": d_pct,
+            "d_price": d_price,
+            "d_bid": d_bid,
+            "d_ask": d_ask,
+        }
+        cn = side_names[k]
+        if d_idx is not None and abs(d_idx) >= 5:
+            std_hi.append(f"{cn}指数{bs['index']}→{cs['index']}({int(d_idx):+d})")
+        if d_price is not None and abs(d_price) >= 0.05:
+            std_hi.append(f"{cn}价位{bs['price']:.2f}→{cs['price']:.2f}({d_price:+.2f})")
+        if d_pct is not None and abs(d_pct) >= 4.0 and cs["vol"] >= 3000:
+            std_hi.append(f"{cn}成交占比{bs['pct']:.0f}%→{cs['pct']:.0f}%({d_pct:+.0f}%)")
+        if d_pnl is not None and abs(d_pnl) >= 15.0:
+            std_hi.append(f"{cn}来源盈亏{bs['pnl']:+.1f}→{cs['pnl']:+.1f}")
+        if abs(d_bid) >= 5000:
+            std_hi.append(f"{cn}买挂{_fmt_k(d_bid)}")
+        if abs(d_ask) >= 5000:
+            std_hi.append(f"{cn}卖挂{_fmt_k(d_ask)}")
+
+    ou_diff: dict[str, Any] | None = None
+    c_ou, b_ou = cur.get("ou"), base.get("ou")
+    if isinstance(c_ou, dict) and isinstance(b_ou, dict) and c_ou.get("line") == b_ou.get("line"):
+        d_ou_tot = int(c_ou.get("total_vol") or 0) - int(b_ou.get("total_vol") or 0)
+        ou_diff = {"line": c_ou["line"], "d_total_vol": d_ou_tot}
+        for sk, cn in (("over", f"大{c_ou['line']}"), ("under", f"小{c_ou['line']}")):
+            co, bo = c_ou.get(sk) or {}, b_ou.get(sk) or {}
+            d_idx = _num_delta(co.get("index"), bo.get("index"), 0)
+            d_pnl = _num_delta(co.get("pnl"), bo.get("pnl"), 1)
+            d_vol = int(co.get("vol") or 0) - int(bo.get("vol") or 0)
+            d_pct = _num_delta(co.get("pct"), bo.get("pct"), 1)
+            d_price = _num_delta(co.get("price"), bo.get("price"), 2)
+            ou_diff[sk] = {
+                "d_index": int(d_idx) if d_idx is not None else None,
+                "d_pnl": d_pnl,
+                "d_vol": d_vol,
+                "d_pct": d_pct,
+                "d_price": d_price,
+            }
+            if d_idx is not None and abs(d_idx) >= 5:
+                ou_hi.append(f"{cn}指数{bo['index']}→{co['index']}({int(d_idx):+d})")
+            if d_price is not None and abs(d_price) >= 0.05:
+                ou_hi.append(f"{cn}价位{bo['price']:.2f}→{co['price']:.2f}({d_price:+.2f})")
+        if abs(d_ou_tot) >= 2000:
+            ou_hi.append(f"大小({c_ou['line']})成交{_fmt_k(d_ou_tot)}")
+
+    ah_diff: dict[str, dict[str, Any]] = {}
+    c_ah, b_ah = cur.get("ah") or {}, base.get("ah") or {}
+    for line, ca in c_ah.items():
+        ba = b_ah.get(line)
+        if not ba:
+            continue
+        d_tot = int(ca.get("total_vol") or 0) - int(ba.get("total_vol") or 0)
+        d_hpct = _num_delta(ca.get("h_pct"), ba.get("h_pct"), 1)
+        d_hp = _num_delta(ca.get("h_price"), ba.get("h_price"), 2)
+        d_ap = _num_delta(ca.get("a_price"), ba.get("a_price"), 2)
+        ah_diff[line] = {
+            "d_total_vol": d_tot,
+            "d_h_pct": d_hpct,
+            "d_h_price": d_hp,
+            "d_a_price": d_ap,
+        }
+        if d_hpct is not None and abs(d_hpct) >= 6.0 and ca["total_vol"] >= 2000:
+            ah_hi.append(f"亚盘({line})主占比{ba['h_pct']:.0f}%→{ca['h_pct']:.0f}%({d_hpct:+.0f}%)")
+        elif abs(d_tot) >= 4000:
+            ah_hi.append(f"亚盘({line})成交{_fmt_k(d_tot)}")
+
+    highlights = std_hi[:4] + ou_hi[:2] + ah_hi[:2]
+    unchanged = (
+        d_total == 0
+        and all((v.get("d_index") or 0) == 0 and (v.get("d_price") or 0) == 0 and (v.get("d_bid") or 0) == 0 and (v.get("d_ask") or 0) == 0 for v in std.values())
+        and (ou_diff is None or ou_diff.get("d_total_vol", 0) == 0)
+        and all(v.get("d_total_vol", 0) == 0 for v in ah_diff.values())
+    )
+    return {
+        "d_total_vol": d_total,
+        "std": std,
+        "ou": ou_diff,
+        "ah": ah_diff,
+        "highlights": highlights,
+        "unchanged": unchanged,
+    }
+
+
+def compute_bfindex_changes(
+    cur_bfi: dict | None,
+    prev_snap: dict[str, Any] | None = None,
+    init_snap: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """
+    对比上一轮快照（prev）与首次快照（init），计算 BFindex 标盘/大小/核心亚盘的
+    指数、盈亏、成交量、价位、挂牌墙与占比跨轮变化。
+    """
+    cur_snap = extract_bfindex_snapshot(cur_bfi)
+    if not cur_snap:
+        return None
+    vs_prev = _diff_bf_pair(cur_snap, prev_snap) if isinstance(prev_snap, dict) and prev_snap.get("sides") else None
+    vs_init = _diff_bf_pair(cur_snap, init_snap) if isinstance(init_snap, dict) and init_snap.get("sides") else None
+    if vs_prev is None and vs_init is None:
+        return None
+
+    # Deduplicate when init_snap == prev_snap (2nd round)
+    same_base = bool(prev_snap and init_snap and prev_snap == init_snap)
+    prev_txt = "；".join((vs_prev or {}).get("highlights") or [])
+    init_txt = "" if same_base else "；".join((vs_init or {}).get("highlights") or [])
+
+    return {
+        "vs_prev": vs_prev,
+        "vs_init": None if same_base else vs_init,
+        "prev_summary": prev_txt,
+        "init_summary": init_txt,
+        "has_changes": bool(prev_txt or init_txt),
+    }
+
+
 def build_bfindex_html(bfi: dict | None, bf500: dict | None = None) -> str:
     if not bfi or not bfi.get("sides"):
         return ""
+    changes = bfi.get("changes") if isinstance(bfi.get("changes"), dict) else None
+    vs_prev = (changes.get("vs_prev") or {}) if changes else {}
+    std_ch = vs_prev.get("std") or {}
+    ou_ch = vs_prev.get("ou") or {}
+    ah_ch = vs_prev.get("ah") or {}
+
+    def _d_idx_html(d: int | None) -> str:
+        if d is None or abs(d) < 3:
+            return ""
+        c = "#b91c1c" if d > 0 else "#15803d"
+        arr = "↑" if d > 0 else "↓"
+        return f"<span style='color:{c};font-weight:700;font-size:10.5px;margin-left:2px;'>{arr}{abs(d)}</span>"
+
+    def _d_price_html(d: float | None) -> str:
+        if d is None or abs(d) < 0.03:
+            return ""
+        c = "#0369a1" if d < 0 else "#b45309"
+        arr = "↓" if d < 0 else "↑"
+        return f"<span style='color:{c};font-size:10.5px;margin-left:2px;'>{arr}{abs(d):.2f}</span>"
+
+    def _d_vol_html(d: int | None) -> str:
+        if not d or abs(d) < 1000:
+            return ""
+        c = "#0369a1" if d > 0 else "#64748b"
+        return f"<span style='color:{c};font-size:10.5px;margin-left:3px;'>{_fmt_k(d)}</span>"
+
     rows = []
     for idx_i, s in enumerate(bfi["sides"]):
         row_bg = "#ffffff" if idx_i % 2 == 0 else "#fffbf5"
+        sch = std_ch.get(s.get("key") or "") or {}
         idx_v = s.get("index")
         idx_bg = "#fee2e2" if (idx_v is not None and idx_v >= 60) else ("#e0f2fe" if (idx_v is not None and idx_v >= 45) else "#f1f5f9")
         idx_c = "#b91c1c" if (idx_v is not None and idx_v >= 60) else ("#0369a1" if (idx_v is not None and idx_v >= 45) else "#334155")
@@ -287,20 +531,20 @@ def build_bfindex_html(bfi: dict | None, bf500: dict | None = None) -> str:
         kelly_txt = f"{s['kelly']:.2f}" if s.get("kelly") is not None else "-"
         bid_txt = f"买${s['bid_vol']:,}@{_fmt_price(s['bid_price'])}" if s["bid_vol"] or s["bid_price"] else "买-"
         ask_txt = f"卖${s['ask_vol']:,}@{_fmt_price(s['ask_price'])}" if s["ask_vol"] or s["ask_price"] else "卖-"
-        idx_badge = f"<span style='display:inline-block;background:{idx_bg};color:{idx_c};font-weight:700;padding:1px 5px;border-radius:3px;font-size:11px;'>指{idx_v if idx_v is not None else '-'}</span>"
+        idx_badge = f"<span style='display:inline-block;background:{idx_bg};color:{idx_c};font-weight:700;padding:1px 5px;border-radius:3px;font-size:11px;'>指{idx_v if idx_v is not None else '-'}</span>{_d_idx_html(sch.get('d_index'))}"
         short_name = str(s["name"] or "")[:5]
         rows.append(f"""
         <tr style="background:{row_bg};">
           <td style="padding:6px 6px;border-bottom:1px solid #f1f5f9;vertical-align:middle;">
             <div style="font-weight:700;color:#0f172a;font-size:12.5px;">{s['key']}({short_name})</div>
-            <div style="color:#64748b;font-size:11.5px;">@{_fmt_price(s['price'])}</div>
+            <div style="color:#64748b;font-size:11.5px;">@{_fmt_price(s['price'])}{_d_price_html(sch.get('d_price'))}</div>
           </td>
           <td style="padding:6px 5px;border-bottom:1px solid #f1f5f9;text-align:right;font-size:11.5px;line-height:1.45;vertical-align:middle;">
             <div style="color:#15803d;">{bid_txt}</div>
             <div style="color:#b91c1c;">{ask_txt}</div>
           </td>
           <td style="padding:6px 5px;border-bottom:1px solid #f1f5f9;text-align:right;line-height:1.45;vertical-align:middle;">
-            <div style="font-weight:700;color:#0f172a;font-size:12.5px;">${s['vol']:,}</div>
+            <div style="font-weight:700;color:#0f172a;font-size:12.5px;">${s['vol']:,}{_d_vol_html(sch.get('d_vol'))}</div>
             <div style="color:#64748b;font-size:11.5px;">{s['prop']} {idx_badge}</div>
           </td>
           <td style="padding:6px 6px;border-bottom:1px solid #f1f5f9;text-align:right;line-height:1.45;vertical-align:middle;">
@@ -310,18 +554,34 @@ def build_bfindex_html(bfi: dict | None, bf500: dict | None = None) -> str:
         </tr>""")
 
     extra_blocks = []
+    if changes and changes.get("has_changes"):
+        from html import escape as _esc
+        ch_lines = []
+        if changes.get("prev_summary"):
+            ch_lines.append(f"<b>较上轮：</b>{_esc(changes['prev_summary'])}")
+        if changes.get("init_summary"):
+            ch_lines.append(f"<b>较初录：</b>{_esc(changes['init_summary'])}")
+        if ch_lines:
+            extra_blocks.append(
+                "<div style='padding:6px 10px;background:#f8fafc;border-top:1px solid #fed7aa;font-size:11.5px;color:#334155;line-height:1.55;'>"
+                "<strong style='color:#0369a1;'>📈 必发指数跨轮变化</strong><br/>"
+                + "<br/>".join(ch_lines)
+                + "</div>"
+            )
     ou = bfi.get("ou")
     if ou and ou.get("total_vol", 0) > 0:
         ov, un = ou["over"], ou["under"]
         ov_pnl = f"{ov['pnl']:+.1f}" if ov.get("pnl") is not None else "-"
         un_pnl = f"{un['pnl']:+.1f}" if un.get("pnl") is not None else "-"
+        ov_c = ou_ch.get("over") or {}
+        un_c = ou_ch.get("under") or {}
         extra_blocks.append(
             f"<div style='padding:7px 10px;background:#fffbeb;border-top:1px solid #fed7aa;font-size:12.5px;color:#78350f;line-height:1.65;'>"
-            f"<strong style='color:#9a3412;'>⚽ 必发大小({ou['line']})</strong> <span style='color:#92400e;font-size:11.5px;'>(总${ou['total_vol']:,})</span><br/>"
+            f"<strong style='color:#9a3412;'>⚽ 必发大小({ou['line']})</strong> <span style='color:#92400e;font-size:11.5px;'>(总${ou['total_vol']:,}{_d_vol_html(ou_ch.get('d_total_vol'))})</span><br/>"
             f"<span style='display:inline-block;background:#dcfce7;color:#15803d;font-weight:700;padding:1px 6px;border-radius:3px;margin-right:4px;font-size:12px;'>大{ov['prop']}</span>"
-            f"<b>${ov['vol']:,}</b> @{_fmt_price(ov['price'])} · 指<b>{ov.get('index','-')}</b> · 盈亏<b>{ov_pnl}</b><br/>"
+            f"<b>${ov['vol']:,}</b> @{_fmt_price(ov['price'])}{_d_price_html(ov_c.get('d_price'))} · 指<b>{ov.get('index','-')}</b>{_d_idx_html(ov_c.get('d_index'))} · 盈亏<b>{ov_pnl}</b><br/>"
             f"<span style='display:inline-block;background:#dbeafe;color:#1d4ed8;font-weight:700;padding:1px 6px;border-radius:3px;margin-right:4px;font-size:12px;'>小{un['prop']}</span>"
-            f"<b>${un['vol']:,}</b> @{_fmt_price(un['price'])} · 指<b>{un.get('index','-')}</b> · 盈亏<b>{un_pnl}</b>"
+            f"<b>${un['vol']:,}</b> @{_fmt_price(un['price'])}{_d_price_html(un_c.get('d_price'))} · 指<b>{un.get('index','-')}</b>{_d_idx_html(un_c.get('d_index'))} · 盈亏<b>{un_pnl}</b>"
             f"</div>"
         )
 
@@ -330,17 +590,20 @@ def build_bfindex_html(bfi: dict | None, bf500: dict | None = None) -> str:
         ah_rows = []
         for p in ah_top:
             h, a = p["home"], p["away"]
+            ac = ah_ch.get(str(p.get("line") or "")) or {}
             h_hi = "background:#fef3c7;" if h["pct"] >= 65 else ""
             a_hi = "background:#fef3c7;" if a["pct"] >= 65 else ""
+            dhp = ac.get("d_h_pct")
+            hp_tag = f"<span style='color:{'#b91c1c' if dhp > 0 else '#15803d'};font-size:10.5px;margin-left:2px;'>{'↑' if dhp > 0 else '↓'}{abs(dhp):.0f}%</span>" if (dhp is not None and abs(dhp) >= 4.0) else ""
             ah_rows.append(
                 f"<tr>"
                 f"<td style='width:50%;padding:6px 8px;border-bottom:1px solid #fde68a;vertical-align:top;line-height:1.45;{h_hi}'>"
-                f"<div style='font-size:12.5px;'><strong style='color:#0f172a;'>{h['name']}</strong> <span style='color:#c2410c;font-weight:700;'>{h['prop']}</span></div>"
-                f"<div style='font-size:11.5px;color:#334155;'>${h['vol']:,} @{_fmt_price(h['price'])} <span style='color:#64748b;'>(买${h['bid_vol']:,}/卖${h['ask_vol']:,})</span></div>"
+                f"<div style='font-size:12.5px;'><strong style='color:#0f172a;'>{h['name']}</strong> <span style='color:#c2410c;font-weight:700;'>{h['prop']}</span>{hp_tag}</div>"
+                f"<div style='font-size:11.5px;color:#334155;'>${h['vol']:,} @{_fmt_price(h['price'])}{_d_price_html(ac.get('d_h_price'))} <span style='color:#64748b;'>(买${h['bid_vol']:,}/卖${h['ask_vol']:,})</span></div>"
                 f"</td>"
                 f"<td style='width:50%;padding:6px 8px;border-bottom:1px solid #fde68a;border-left:1px solid #fde68a;vertical-align:top;line-height:1.45;{a_hi}'>"
                 f"<div style='font-size:12.5px;'><strong style='color:#0f172a;'>{a['name']}</strong> <span style='color:#0369a1;font-weight:700;'>{a['prop']}</span></div>"
-                f"<div style='font-size:11.5px;color:#334155;'>${a['vol']:,} @{_fmt_price(a['price'])} <span style='color:#64748b;'>(买${a['bid_vol']:,}/卖${a['ask_vol']:,})</span></div>"
+                f"<div style='font-size:11.5px;color:#334155;'>${a['vol']:,} @{_fmt_price(a['price'])}{_d_price_html(ac.get('d_a_price'))} <span style='color:#64748b;'>(买${a['bid_vol']:,}/卖${a['ask_vol']:,})</span></div>"
                 f"</td>"
                 f"</tr>"
             )
@@ -438,6 +701,12 @@ def build_bfindex_ai_brief(bfi: dict | None) -> dict | None:
         bt_delta = bfi.get("big_trades_delta") or {}
         if bt_delta.get("delta_summary"):
             brief["必发大单较上轮增量"] = bt_delta["delta_summary"]
+    ch = bfi.get("changes") if isinstance(bfi.get("changes"), dict) else None
+    if ch and ch.get("has_changes"):
+        if ch.get("prev_summary"):
+            brief["必发指数较上轮变化"] = ch["prev_summary"]
+        if ch.get("init_summary"):
+            brief["必发指数较初录累计变化"] = ch["init_summary"]
     return brief
 
 

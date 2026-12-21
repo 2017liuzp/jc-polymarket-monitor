@@ -1,7 +1,14 @@
 import math
 import unittest
 
-from bfindex_csv_parser import analyze_ou_trajectory, summarize_ou_big_trades
+from bfindex_csv_parser import (
+    analyze_ou_trajectory,
+    build_bfindex_ai_brief,
+    build_bfindex_html,
+    compute_bfindex_changes,
+    extract_bfindex_snapshot,
+    summarize_ou_big_trades,
+)
 from modeling.dixon_coles import (
     build_score_matrix,
     compare_totals_markets,
@@ -170,6 +177,73 @@ class TotalsUpgradeTests(unittest.TestCase):
         self.assertAlmostEqual(te["exp_total_bias"], 0.5, places=4)
         html = build_evaluation_html(ev)
         self.assertIn("大小球/总进球回测校准", html)
+
+    def test_bfindex_cross_round_index_changes_html_and_brief(self):
+        base_bfi = {
+            "total_vol": 50000,
+            "ah_ratio": "4.0%",
+            "sides": [
+                {"key": "主", "name": "主队", "vol": 30000, "pct": 60.0, "prop": "60%", "price": 1.92, "index": 42, "pnl": -12.0, "kelly": 0.08, "bid_vol": 2000, "bid_price": 1.93, "ask_vol": 1500, "ask_price": 1.91},
+                {"key": "平", "name": "平局", "vol": 10000, "pct": 20.0, "prop": "20%", "price": 3.80, "index": 30, "pnl": 8.0, "kelly": 0.10, "bid_vol": 1000, "bid_price": 3.85, "ask_vol": 1000, "ask_price": 3.75},
+                {"key": "客", "name": "客队", "vol": 10000, "pct": 20.0, "prop": "20%", "price": 4.20, "index": 28, "pnl": 10.0, "kelly": 0.12, "bid_vol": 500, "bid_price": 4.30, "ask_vol": 600, "ask_price": 4.10},
+            ],
+            "ou": {
+                "line": "2.5球",
+                "total_vol": 10000,
+                "over": {"key": "大", "name": "大2.5", "vol": 5500, "pct": 55.0, "prop": "55%", "price": 1.85, "index": 50, "pnl": -5.0, "bid_vol": 500, "ask_vol": 500},
+                "under": {"key": "小", "name": "小2.5", "vol": 4500, "pct": 45.0, "prop": "45%", "price": 2.05, "index": 50, "pnl": 5.0, "bid_vol": 400, "ask_vol": 400},
+            },
+            "ah_top": [
+                {
+                    "line": "-0.5",
+                    "total_vol": 20000,
+                    "home": {"name": "Home -0.5", "vol": 12000, "pct": 60.0, "prop": "60%", "price": 1.90, "bid_vol": 1000, "ask_vol": 1000},
+                    "away": {"name": "Away +0.5", "vol": 8000, "pct": 40.0, "prop": "40%", "price": 2.02, "bid_vol": 800, "ask_vol": 800},
+                }
+            ],
+        }
+        cur_bfi = {
+            "total_vol": 68000,
+            "ah_ratio": "5.2%",
+            "sides": [
+                {"key": "主", "name": "主队", "vol": 46000, "pct": 67.6, "prop": "68%", "price": 1.82, "index": 54, "pnl": -32.0, "kelly": 0.06, "bid_vol": 9500, "bid_price": 1.83, "ask_vol": 1500, "ask_price": 1.81},
+                {"key": "平", "name": "平局", "vol": 12000, "pct": 17.6, "prop": "18%", "price": 3.85, "index": 26, "pnl": 12.0, "kelly": 0.11, "bid_vol": 1000, "bid_price": 3.90, "ask_vol": 1000, "ask_price": 3.80},
+                {"key": "客", "name": "客队", "vol": 10000, "pct": 14.7, "prop": "15%", "price": 4.40, "index": 20, "pnl": 18.0, "kelly": 0.15, "bid_vol": 500, "bid_price": 4.50, "ask_vol": 600, "ask_price": 4.30},
+            ],
+            "ou": {
+                "line": "2.5球",
+                "total_vol": 15000,
+                "over": {"key": "大", "name": "大2.5", "vol": 10500, "pct": 70.0, "prop": "70%", "price": 1.72, "index": 62, "pnl": -22.0, "bid_vol": 900, "ask_vol": 600},
+                "under": {"key": "小", "name": "小2.5", "vol": 4500, "pct": 30.0, "prop": "30%", "price": 2.24, "index": 38, "pnl": 14.0, "bid_vol": 400, "ask_vol": 400},
+            },
+            "ah_top": [
+                {
+                    "line": "-0.5",
+                    "total_vol": 32000,
+                    "home": {"name": "Home -0.5", "vol": 24000, "pct": 75.0, "prop": "75%", "price": 1.80, "bid_vol": 2500, "ask_vol": 1200},
+                    "away": {"name": "Away +0.5", "vol": 8000, "pct": 25.0, "prop": "25%", "price": 2.14, "bid_vol": 800, "ask_vol": 800},
+                }
+            ],
+        }
+        prev_snap = extract_bfindex_snapshot(base_bfi)
+        ch = compute_bfindex_changes(cur_bfi, prev_snap, prev_snap)
+        self.assertIsNotNone(ch)
+        self.assertTrue(ch["has_changes"])
+        self.assertIn("主胜指数42→54(+12)", ch["prev_summary"])
+        self.assertIn("主胜价位1.92→1.82(-0.10)", ch["prev_summary"])
+        self.assertIn("大2.5球指数50→62(+12)", ch["prev_summary"])
+        self.assertIn("亚盘(-0.5)主占比60%→75%(+15%)", ch["prev_summary"])
+        self.assertEqual(ch["init_summary"], "")  # deduplicated when init == prev
+
+        cur_with_ch = dict(cur_bfi, changes=ch)
+        html = build_bfindex_html(cur_with_ch)
+        self.assertIn("必发指数跨轮变化", html)
+        self.assertIn("↑12", html)
+        self.assertIn("+$16.0k", html)
+
+        brief = build_bfindex_ai_brief(cur_with_ch)
+        self.assertIn("必发指数较上轮变化", brief)
+        self.assertIn("主胜指数42→54(+12)", brief["必发指数较上轮变化"])
 
 
 if __name__ == "__main__":
