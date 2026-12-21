@@ -868,13 +868,14 @@ def format_brief_for_ai(result: dict[str, Any]) -> str:
             ls_tag = f" λ3={ta['lam_shared']:.2f}" if (ta.get("lam_shared") or 0) > 0 else ""
             disp_tag = f" 离散D={md['dispersion']:.2f}" if md.get("dispersion") else ""
             ta_line = f"  总进球/大小球模型: {' · '.join(c_parts)} | 高概率档 {top_b}{ls_tag}{disp_tag}"
-            jm = ta.get("jqs_market") or {}
-            if jm:
-                ta_line += f" | 竞彩Power去水均值{jm['implied_mean']:.2f}球(大2.5={jm['implied_ou']['2.5']*100:.0f}%)"
+            pm_c = [x for x in (ta.get("pm_totals_curve") or []) if x.get("vol", 0) >= 1000]
+            if pm_c:
+                pm_s = " / ".join(f"大{x['line']:g}球PM={x['pm_over']*100:.0f}%(${x['vol']:,.0f})" for x in pm_c[:2])
+                ta_line += f" | {pm_s}"
             lines.append(ta_line)
             if ta.get("top_value_jqs"):
                 v_str = " / ".join(f"{x['bucket']}@{x['odds']:.2f}(模型{x['model_prob']*100:.0f}% EV{x['ev']*100:+.1f}%)" for x in ta["top_value_jqs"])
-                lines.append(f"  总进球价值参考: {v_str}")
+                lines.append(f"  竞彩总球下单EV参考: {v_str}")
             extra_t: list[str] = []
             tempo_info = ta.get("tempo") or {}
             if tempo_info.get("notes"):

@@ -144,9 +144,11 @@ class TotalsUpgradeTests(unittest.TestCase):
         self.assertIsNotNone(ta.get("jqs_market"))
         brief = format_brief_for_ai(res)
         self.assertIn("总进球/大小球模型", brief)
-        self.assertIn("竞彩Power去水均值", brief)
+        self.assertIn("PM=", brief)
         self.assertIn("平盘大球降水", brief)
         self.assertIn("BF大小大单", brief)
+        # Retail Jingcai JQS must not fire divergence warnings
+        self.assertFalse(any("竞彩" in w for w in (ta.get("warnings") or [])))
 
         html = build_quant_html(res)
         self.assertIn("大小球与总进球", html)

@@ -2551,24 +2551,36 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
         reasons.append("竞彩/欧赔明显背离")
     if jc.get("kelly_var") and any(v >= 0.15 for v in jc["kelly_var"]):
         reasons.append("欧赔凯利分歧偏高")
+    # Global sharp signals take top priority: BF 13-bookmaker line moves & BFindex sharp index jumps
+    bf_bm = jc.get("bf_bookmakers") if isinstance(jc.get("bf_bookmakers"), dict) else None
+    bm_traj = (bf_bm.get("ou_trajectory") if bf_bm else None) or {}
+    if abs(float(bm_traj.get("line_delta") or 0.0)) >= 0.25:
+        reasons.append(f"机构大小{'升盘' if bm_traj['line_delta'] > 0 else '降盘'}{bm_traj.get('init_line','')}→{bm_traj.get('line','')}")
+    bf_ch = jc.get("bf_changes") if isinstance(jc.get("bf_changes"), dict) else None
+    std_ch = ((bf_ch.get("vs_prev") or {}).get("std") if bf_ch else None) or {}
+    for k, cn in (("主", "主胜"), ("平", "平局"), ("客", "客胜")):
+        di = (std_ch.get(k) or {}).get("d_index")
+        if di is not None and abs(di) >= 8:
+            reasons.append(f"必发{cn}指数{di:+d}")
+    # Jingcai is a high-vig retail market: only surface large execution-price shifts, filter minor ripples
     base_had = init.get("had") or prev.get("had")
     if jc["had"] and len(jc["had"]) >= 3 and base_had and len(base_had) >= 3:
         for i, lbl in enumerate(("主胜", "平局", "客胜")):
             if jc["had"][i] is None or base_had[i] is None:
                 continue
             diff = jc["had"][i] - base_had[i]
-            if diff <= -0.02:
-                reasons.append(f"胜平负{lbl}降水{abs(diff):.2f}")
-            elif diff >= 0.08:
-                reasons.append(f"胜平负{lbl}大幅升水+{diff:.2f}")
+            if diff <= -0.08:
+                reasons.append(f"竞彩{lbl}大幅降水{abs(diff):.2f}")
+            elif diff >= 0.15:
+                reasons.append(f"竞彩{lbl}大幅升水+{diff:.2f}")
     base_hhad = next((q.get("hhad") for q in (init, prev) if q.get("hhad") and
                       q.get("goal_line") == jc.get("goal_line")), None)
     if jc["hhad"] and len(jc["hhad"]) >= 3 and base_hhad and len(base_hhad) >= 3:
         for i, lbl in enumerate(("让胜", "让平", "让负")):
             if jc["hhad"][i] is None or base_hhad[i] is None:
                 continue
-            if (diff := jc["hhad"][i] - base_hhad[i]) <= -0.03:
-                reasons.append(f"{lbl}降水{abs(diff):.2f}")
+            if (diff := jc["hhad"][i] - base_hhad[i]) <= -0.12:
+                reasons.append(f"竞彩{lbl}大幅降水{abs(diff):.2f}")
     if pm and (vol_jump := pm["total_vol"] - ((prev.get("pm") or {}).get("total_vol") or pm["total_vol"])) >= 1500:
         reasons.append(f"PM成交激增+${vol_jump:,.0f}")
     pf = jc.get("pin_factor")
@@ -2588,7 +2600,7 @@ def alert_level(jc, init, prev, reasons):
         return ""
     pf = jc.get("pin_factor") or {}
     label = pf.get("steam_dir")
-    notable = bool(label or any(x.startswith(("PM成交激增", "竞彩/欧赔", "欧赔凯利")) for x in reasons))
+    notable = bool(label or any(x.startswith(("PM成交激增", "竞彩/欧赔", "欧赔凯利", "机构大小", "必发")) for x in reasons))
     for field in ("had", "hhad"):
         base = next((r.get(field) for r in (init, prev) if market.triple(r.get(field))
                      and (field == "had" or jc.get("goal_line") == r.get("goal_line"))), None)
@@ -3097,7 +3109,8 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         "【核心分析框架：精准识别“真热门正路” vs “大热必死冷门”（严禁逢热必反！）】\n"
         "- 禁止由未核实的伤停引用推断球员缺席、首发或调整等级。\n"
         "- 失效报价只作观察，不可跨来源推断异动。有效欧赔0路最高C，1路最高B。\n"
-        "- 竞彩作为二级校验。按平博、均欧、必发顺序确认热门，无独立锚则降低证据等级。费用差与单边挂单不能单独定性。\n"
+        "- 信息权重铁律（核心）：方向研判与真实概率必须严格以「国外尖庄平博 + BF机构指数共识(皇冠/365/澳门等真初盘变盘) + BFindex必发(指数跨轮变化/挂牌/大单) + Polymarket」为主轴！竞彩属于高抽水滞后软盘、仅反映国内散户偏好，严禁用竞彩调赔或支持率单独推导赛果方向；竞彩仅用于两件事：① 结合国外真实概率核算竞彩下单赔率 EV（避开被体彩过度杀水的负 EV 项，落到具体竞彩胜平负/让球/总球选项）；② 当竞彩支持率显著过热或赔率大幅透支时作为国内散户过热警示。\n"
+        "- 按平博、均欧/主流机构、必发顺序确认热门，无独立锚则降低证据等级。费用差与单边挂单不能单独定性。\n"
         "- 模拟盈亏、比分成交量只观察。交易所撮合量不是净买入。风险分不是概率，同一市场的标签、反演比分和价格不可重复计票。证据不足可放弃。\n"
         "- 按赛果、净胜球和总进球分别判断。核对独立来源与时间，热门走弱不推导为必败。\n"
         "- 冷门高危特征（须满足价格或资金实质背离）：竞彩支持率高于隐含>=+5%且热门EV明显劣于同场另两项>=6% + 欧赔高看但亚盘“开软”(浅盘高水/退盘) + BF核心亚盘反向流向受让方或标盘出现高占比主力卖单/高水抛压 + PM定价低于平博>=3%且伴随卖压；平半盘下「上盘+平局」同步过热警惕出平或下盘。\n"
@@ -3111,7 +3124,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         "【赛前量化底模与三市场联合判读规则（AH × O/U × 1X2）】\n"
         "- 区分球队历史、统计摘要和市场反演。仅有市场输入时，不能称为独立基本面或用反演比分重复确认原判断。\n"
         "- 盘口联合画像：深让(-1及以上)+低总球预期(<=2.45)警惕强队1-0/2-0小胜难穿让球盘；浅让(0~±0.25)+高总球预期(>=2.75)警惕开放对攻与双方进球/大平；盘口“线位变化”与“水位变化”必须分开读，升盘同时伴随高水不等同于市场更看好，严禁仅凭单边升盘或降水直接推导大球或稳胜。\n"
-        "- 大小球与总进球专项规则：核对 `总进球/大小球模型` 中的 1.5/2.5/3.5 曲线、二元泊松节奏 λ3 与离散系数 D、竞彩 Power 去水总球均值及 `ou_lean` 大小盘初即变盘轨迹；BF大小大单仅属近60分钟限量样本，需与盘口和量化均值交叉验证，不得孤立断定大球或小球。\n"
+        "- 大小球与总进球专项规则：以「二元泊松底模(含节奏 λ3 与离散D) + BF机构指数主流大小盘与皇冠真初盘变盘 + Polymarket 多档大小球」为核心基准判断大小球与总进球；竞彩总进球赔率仅用于核算下单 EV 参考，不作为真实概率基准；BF大小大单仅属近60分钟限量样本，需与盘口和量化均值交叉验证。\n"
         "- 证据分级约束：若 quant_prematch_model 显示证据等级为 C/D 级或存在明显三市场背离，严禁给出 ★★★★ 及以上高信心评级，且不得选入稳胆。\n"
         "- 比分联合推演规则（O/U × BTTS × 平局 × 冷门）：必须参考 `条件推演比分` 并与自身方向一致——若大2.5球>=60%且热门无冷门风险，比分倾向热门大胜/双方进球（如 2:1 / 3:1 / 3:2，零封低BTTS时看 2:0 / 3:0）；若小球概率高(大2.5<=42%)则反推 1:0 / 2:0 / 1:1 / 0:0；若平局概率>=28%必须保留对应平局比分（1:1 / 0:0 / 2:2）；若存在退盘/高冷门风险则必须覆盖防冷比分（如 0:1 / 1:2 / 1:1）。\n"
         "【早盘 vs 临场观点演变规则（核心要求）】\n"

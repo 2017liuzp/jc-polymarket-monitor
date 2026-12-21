@@ -579,10 +579,10 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
             f"<b>{html_lib.escape(str(x['bucket']))}</b>({float(x['prob'])*100:.0f}%)"
             for x in (ta.get("top_model_buckets") or [])[:3]
         )
-        jm = ta.get("jqs_market") or {}
-        jm_str = (
-            f" &nbsp;|&nbsp; 竞彩Power去水 <b>{jm['implied_mean']:.2f}球</b>(大2.5 {jm['implied_ou']['2.5']*100:.0f}%)"
-            if jm
+        pm_c = [x for x in (ta.get("pm_totals_curve") or []) if x.get("vol", 0) >= 1000]
+        pm_str = (
+            " &nbsp;|&nbsp; PM大小 " + " / ".join(f"大{x['line']:g}球 <b>{x['pm_over']*100:.0f}%</b>" for x in pm_c[:2])
+            if pm_c
             else ""
         )
         disp_str = f" · 离散D={md['dispersion']:.2f}" if md.get("dispersion") else ""
@@ -592,7 +592,7 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
                 f"{html_lib.escape(str(x['bucket']))}@{x['odds']:.2f}(EV{x['ev']*100:+.1f}%)"
                 for x in ta["top_value_jqs"]
             )
-            sub_parts.append(f"总球EV参考：{v_str}")
+            sub_parts.append(f"竞彩总球下单EV：{v_str}")
         tempo_notes = ((ta.get("tempo") or {}).get("notes")) or []
         if tempo_notes:
             sub_parts.append("节奏：" + html_lib.escape("；".join(tempo_notes[:2])))
@@ -609,7 +609,7 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
         )
         totals_html = (
             "<div style='margin-top:4px;color:#1e293b;font-size:12px;'>"
-            f"<strong>⚽ 大小球与总进球</strong>：{c_str} &nbsp;|&nbsp; 高概率档 {top_b}{jm_str}"
+            f"<strong>⚽ 大小球与总进球</strong>：{c_str} &nbsp;|&nbsp; 高概率档 {top_b}{pm_str}"
             f"<span style='color:#64748b;font-size:11px;'>{disp_str}</span>"
             f"{sub_line}</div>"
         )

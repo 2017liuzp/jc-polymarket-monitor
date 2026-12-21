@@ -1003,20 +1003,18 @@ def compare_totals_markets(
         pm_curve.sort(key=lambda x: x["line"])
 
     mean_gap = None
-    warnings: list[str] = []
     if jqs_market:
         mean_gap = round(float(model_dist["expected_total"]) - float(jqs_market["implied_mean"]), 4)
-        if abs(mean_gap) >= 0.30:
-            dir_txt = "高于" if mean_gap > 0 else "低于"
+
+    # Only flag totals divergence against global sharp / prediction markets (e.g. Polymarket >= $2,000),
+    # never treat high-vig retail Jingcai JQS as a truth benchmark.
+    warnings: list[str] = []
+    for row in pm_curve:
+        if row["vol"] >= 2000.0 and abs(row["gap"]) >= 0.08:
             warnings.append(
-                f"总球均值背离: 模型{model_dist['expected_total']:.2f}球 {dir_txt} 竞彩去水{jqs_market['implied_mean']:.2f}球({mean_gap:+.2f})"
+                f"PM大{row['line']:g}球分歧: 模型{row['model_over']*100:.1f}% vs PM{row['pm_over']*100:.1f}% (成交${row['vol']:,.0f})"
             )
-        if jqs_market["implied_ou"].get("2.5") is not None and "2.5" in ou_curve:
-            ou_gap = float(ou_curve["2.5"]["over_prob"]) - float(jqs_market["implied_ou"]["2.5"])
-            if abs(ou_gap) >= 0.07:
-                warnings.append(
-                    f"大2.5球概率分歧: 模型{ou_curve['2.5']['over_prob']*100:.1f}% vs 竞彩总球反推{jqs_market['implied_ou']['2.5']*100:.1f}%"
-                )
+            break
 
     return {
         "model_distribution": model_dist,
