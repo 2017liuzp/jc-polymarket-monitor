@@ -78,20 +78,33 @@ class MiniMaxRoutingTests(unittest.TestCase):
         self.assertIn("qwen3.7-plus", summary)
         self.assertIn("example.org/inj", group[0]["web_injury_note"])
 
+    @patch("ai_channels.time.sleep")
     @patch("requests.post")
-    def test_gemini_becomes_primary_and_falls_back_to_flash_on_429(self, post):
-        post.side_effect = [reply({}, 429), reply('{"a":{"text":"主胜"}}')]
+    def test_gemini_becomes_primary_and_falls_back_to_flash_on_429(self, post, sleep):
+        post.side_effect = [reply({}, 429), reply('{"a":{"text":"主胜"}}'), reply('{"a":{"text":"主胜"}}')]
         with patch.dict("os.environ", {"GEMINI_API_KEY": "g", "DEEPSEEK_API_KEY": "d", "DASHSCOPE_API_KEY": "q"}, clear=True):
             c = Channels()
             self.assertEqual(c.order[0], "GEMINI")
             self.assertEqual(c.routes["GEMINI"][2], "gemini-3.1-pro-preview")
             self.assertEqual(c.review_order(c.order)[-1], "GEMINI")
             val, label, err = c.ask("analyze", c.order, c.deadline, parser=json.loads)
+            # Second call within cooldown should skip gemini-3.1-pro-preview directly
+            val2, label2, err2 = c.ask("review", ["GEMINI"], c.deadline, system="critic", parser=json.loads)
         self.assertEqual(err, "")
+        self.assertEqual(err2, "")
         self.assertEqual(label, "GEMINI/gemini-3-flash-preview")
+        self.assertEqual(label2, "GEMINI/gemini-3-flash-preview")
         self.assertEqual([call.kwargs["json"]["model"] for call in post.call_args_list],
-                         ["gemini-3.1-pro-preview", "gemini-3-flash-preview"])
+                         ["gemini-3.1-pro-preview", "gemini-3-flash-preview", "gemini-3-flash-preview"])
         self.assertEqual(post.call_args_list[0].kwargs["json"]["reasoning_effort"], "medium")
+        sleep.assert_called_once()
+
+    def test_gemini_cost_rates(self):
+        meter = ai_cost.Meter()
+        meter.record({"usage": {"prompt_tokens": 10000, "completion_tokens": 2000}}, "gemini-3.1-pro-preview", False)
+        meter.record({"usage": {"prompt_tokens": 10000, "completion_tokens": 1000}}, "gemini-3-flash-preview", False)
+        self.assertEqual(meter.unpriced, 0)
+        self.assertAlmostEqual(meter.estimated, (10000 * 14.4 + 2000 * 86.4 + 10000 * 3.6 + 1000 * 21.6) / 1e6)
 
     def test_dashscope_ws_workspace_id_accepted(self):
         with patch.dict("os.environ", {"DASHSCOPE_API_KEY": "q", "DASHSCOPE_WORKSPACE": "ws-ti6fn9pneexxu7ah"}, clear=True):

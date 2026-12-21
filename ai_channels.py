@@ -132,6 +132,8 @@ class Channels:
         model = body.get("model")
         if name in ("QWEN", "MINIMAX") and self.cooldown.get(model, 0) > time.time():
             return None, "免费额度已尽，暂跳过"
+        if name == "GEMINI" and self.cooldown.get(model, 0) > time.time():
+            return None, f"GEMINI 限流冷却中({model})，暂跳过"
         left = min(self.deadline, deadline) - time.monotonic()
         if left < 2 or not self.remaining or not self.tokens:
             return None, "达到调用上限"
@@ -226,6 +228,10 @@ class Channels:
                 if retry_hint:
                     body["messages"][0] = dict(role="system",content=spec+" "+retry_hint)
                 data, err = self.post(name, path, dict(body, model=candidate), deadline)
+                if name == "GEMINI" and err.startswith("GEMINI 限流(") and candidate != candidates[-1]:
+                    wait = min(1.5, max(0.0, min(self.deadline, deadline) - time.monotonic() - 2))
+                    if wait > 0:
+                        time.sleep(wait)
                 quota_seen |= err.startswith("免费额度已尽")
                 if not err:
                     try:

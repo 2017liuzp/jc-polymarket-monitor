@@ -4,11 +4,13 @@ import json
 import re
 import time
 
-# CNY per million tokens, list prices before credits. DeepSeek uses peak rates.
+# CNY per million tokens, list prices before credits. DeepSeek uses peak rates; Gemini converted at ~7.2 CNY/USD.
 RATES = {"qwen4-max": (10,30), "qwen3.8-max": (12,36),
          "qwen3.8-flash": (0.8,2.7), "qwen3.7-plus": (2,8),
          "MiniMax-M2.5": (2.1,8.4),
-         "deepseek-v4-pro": (9,27)}
+         "deepseek-v4-pro": (9,27),
+         "gemini-3.1-pro-preview": (14.4,86.4),
+         "gemini-3-flash-preview": (3.6,21.6)}
 
 
 class Meter:
@@ -35,6 +37,8 @@ class Meter:
         a,b = RATES[model]
         if model == "qwen3.7-plus" and inp > 256000:
             a,b = 6,24
+        elif model == "gemini-3.1-pro-preview" and inp > 200000:
+            a,b = 28.8,129.6
         self.estimated += (inp*a + out*b) / 1e6
 
     def summary(self):
