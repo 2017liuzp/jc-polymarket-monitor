@@ -36,6 +36,9 @@ from bfindex_csv_parser import (
     analyze_ou_trajectory,
     extract_bfindex_snapshot,
     compute_bfindex_changes,
+    load_latest_bfindex_bookmakers,
+    match_bf_bookmakers_for_match,
+    summarize_bf_bookmakers,
 )
 try:
     from modeling.monitor_adapter import (
@@ -4334,6 +4337,9 @@ def main():
         odds_note += " · "+note
     arb_rows, arb_note = fetch_arbworld_moneyway() if jc_matches else ([], "未拉取")
     bfindex_map, bfindex_note = load_latest_bfindex_data(biz_date) if jc_matches else ({}, "")
+    bf_bm_map, bf_bm_note = load_latest_bfindex_bookmakers() if jc_matches else ({}, "")
+    if bf_bm_note:
+        bfindex_note = (bfindex_note + " · " + bf_bm_note) if bfindex_note else bf_bm_note
     bf_big_trades, bf_big_note = load_latest_bfindex_big_trades() if jc_matches else ([], "")
     trade_state = {}
     trade_now = time.time()
@@ -4459,6 +4465,19 @@ def main():
         if bf_changes and isinstance(jc.get("bfindex"), dict):
             jc["bfindex"] = dict(jc["bfindex"], changes=bf_changes)
             jc["bf_changes"] = bf_changes
+        bm_entry = match_bf_bookmakers_for_match(jc["match_num"], jc["home"], jc["away"], bf_bm_map)
+        bf_bm_sum = summarize_bf_bookmakers(
+            bm_entry,
+            prev_d.get("bf_bm_snap") if isinstance(prev_d, dict) else None,
+            init_d.get("bf_bm_snap") if isinstance(init_d, dict) else None,
+        )
+        cur_bf_bm_snap = bf_bm_sum["snap"] if bf_bm_sum else None
+        if bf_bm_sum:
+            jc["bf_bookmakers"] = bf_bm_sum
+            if isinstance(jc.get("bfindex"), dict):
+                jc["bfindex"] = dict(jc["bfindex"], bookmakers_summary=bf_bm_sum)
+            if bf_bm_sum.get("ou_trajectory"):
+                jc["ou_lean"] = bf_bm_sum["ou_trajectory"]
 
         rate_info = jc_rate_map.get(jc["match_num"]) if isinstance(jc_rate_map.get(jc["match_num"]), dict) else {}
         if not jc["jqs"] and rate_info.get("ttg"):
@@ -4545,6 +4564,7 @@ def main():
             "bf_big_trades": bt_snap or (prev_d.get("bf_big_trades") if isinstance(prev_d, dict) else None),
             "bf_ou": cur_bf_ou or (prev_d.get("bf_ou") if isinstance(prev_d, dict) else None),
             "bf_snap": cur_bf_snap or (prev_d.get("bf_snap") if isinstance(prev_d, dict) else None),
+            "bf_bm_snap": cur_bf_bm_snap or (prev_d.get("bf_bm_snap") if isinstance(prev_d, dict) else None),
             "pm": pm_data, "ai_verdict": prev_d.get("ai_verdict", ""),
         }
         if not init_d:
@@ -4558,6 +4578,8 @@ def main():
                 init_d = dict(init_d, bf_ou=cur_bf_ou)
             if not init_d.get("bf_snap") and cur_bf_snap:
                 init_d = dict(init_d, bf_snap=cur_bf_snap)
+            if not init_d.get("bf_bm_snap") and cur_bf_bm_snap:
+                init_d = dict(init_d, bf_bm_snap=cur_bf_bm_snap)
 
         anomalies = detect_anomalies(jc, init_d, prev_d, pm_data, euro_flag)
         if pm_data:

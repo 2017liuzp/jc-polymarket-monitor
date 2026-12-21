@@ -616,6 +616,11 @@ def build_bfindex_html(bfi: dict | None, bf500: dict | None = None) -> str:
         )
 
     # 优先展示 BFindex 自身大额交易（标盘/大小/亚盘），若无则兜底 500 源大单
+    bm_sum = bfi.get("bookmakers_summary") if isinstance(bfi.get("bookmakers_summary"), dict) else None
+    if bm_sum:
+        bm_html = build_bf_bookmakers_html(bm_sum)
+        if bm_html:
+            extra_blocks.append(bm_html)
     bfi_big = bfi.get("big_trades") or []
     if bfi_big:
         extra_blocks.append(_render_bfi_big_trades_html(bfi_big, bfi.get("big_trades_delta")))
@@ -707,6 +712,9 @@ def build_bfindex_ai_brief(bfi: dict | None) -> dict | None:
             brief["必发指数较上轮变化"] = ch["prev_summary"]
         if ch.get("init_summary"):
             brief["必发指数较初录累计变化"] = ch["init_summary"]
+    bm_sum = bfi.get("bookmakers_summary") if isinstance(bfi.get("bookmakers_summary"), dict) else None
+    if bm_sum and bm_sum.get("brief_text"):
+        brief["BF机构指数共识"] = bm_sum["brief_text"]
     return brief
 
 
@@ -1156,6 +1164,249 @@ def analyze_ou_trajectory(
         "signal": signal,
         "text": text,
     }
+
+
+# ================= BFindex 机构指数（皇冠/365/澳门/马会/韦德 等欧亚大小） =================
+
+def load_latest_bfindex_bookmakers() -> tuple[dict[str, dict], str]:
+    """加载 bfindex_data/bookmakers_latest.json 并过滤已过期场次。"""
+    import json
+
+    fp = Path(__file__).resolve().parent / "bfindex_data" / "bookmakers_latest.json"
+    if not fp.is_file():
+        return {}, ""
+    try:
+        payload = json.loads(fp.read_text(encoding="utf-8"))
+    except Exception:
+        return {}, ""
+    raw = payload.get("matches") if isinstance(payload, dict) else None
+    if not isinstance(raw, dict):
+        return {}, ""
+    now_ts = time.time()
+    fresh: dict[str, dict] = {}
+    for k, v in raw.items():
+        if not isinstance(v, dict) or not v.get("companies"):
+            continue
+        ko = v.get("kickoff_ts")
+        if ko is not None:
+            try:
+                ko_f = float(ko)
+                if not (now_ts - 3 * 3600 <= ko_f <= now_ts + 72 * 3600):
+                    continue
+            except (TypeError, ValueError):
+                pass
+        fresh[k] = v
+    note = f"机构指数 {len(fresh)} 场" if fresh else ""
+    return fresh, note
+
+
+def match_bf_bookmakers_for_match(
+    match_num: str,
+    home: str,
+    away: str,
+    bm_map: dict[str, dict] | None,
+) -> dict | None:
+    if not bm_map:
+        return None
+    if match_num and match_num in bm_map:
+        return bm_map[match_num]
+    for entry in bm_map.values():
+        if _cn_fuzzy_eq(home, entry.get("home", "")) and _cn_fuzzy_eq(away, entry.get("away", "")):
+            return entry
+    return None
+
+
+def _median(vals: list[float]) -> float:
+    s = sorted(vals)
+    n = len(s)
+    mid = n // 2
+    return s[mid] if n % 2 == 1 else 0.5 * (s[mid - 1] + s[mid])
+
+
+def _mode_line(lines: list[float]) -> float:
+    counts: dict[float, int] = {}
+    for x in lines:
+        counts[x] = counts.get(x, 0) + 1
+    med = _median(lines)
+    return max(counts, key=lambda x: (counts[x], -abs(x - med)))
+
+
+def _water_pair_to_decimal(w1: float, w2: float) -> tuple[float, float]:
+    """Convert HK water pair (sum < 2.6, e.g. 0.90/0.95) to decimal odds; pass through decimal odds."""
+    if (w1 + w2) < 2.6:
+        return round(1.0 + w1, 3), round(1.0 + w2, 3)
+    return round(w1, 3), round(w2, 3)
+
+
+def summarize_bf_bookmakers(
+    entry: dict[str, Any] | None,
+    prev_snap: dict[str, Any] | None = None,
+    init_snap: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """
+    汇总 BFindex 机构指数（皇冠/Bet365/澳门/马会/韦德等）的主流大小球盘口+水位、
+    亚盘盘口+水位、均欧赔率，并追踪跨轮盘口与水位变化。
+    """
+    if not isinstance(entry, dict):
+        return None
+    companies = [c for c in (entry.get("companies") or []) if isinstance(c, dict)]
+    if not companies:
+        return None
+
+    ou_rows: list[tuple[float, float, float, str]] = []
+    ah_rows: list[tuple[float, float, float, str]] = []
+    eu_rows: list[tuple[float, float, float]] = []
+
+    for c in companies:
+        cname = str(c.get("name") or "")
+        eu = c.get("euro")
+        if isinstance(eu, (list, tuple)) and len(eu) == 3 and all(isinstance(x, (int, float)) and x > 1.0 for x in eu):
+            eu_rows.append((float(eu[0]), float(eu[1]), float(eu[2])))
+        ou = c.get("ou")
+        if isinstance(ou, dict):
+            try:
+                ol = float(ou["line"])
+                ow, uw = float(ou["over_water"]), float(ou["under_water"])
+                if 0.5 <= ol <= 8.0 and ow > 0 and uw > 0:
+                    ou_rows.append((ol, ow, uw, cname))
+            except (KeyError, TypeError, ValueError):
+                pass
+        ah = c.get("ah")
+        if isinstance(ah, dict):
+            try:
+                al = float(ah["line"])
+                hw, aw = float(ah["home_water"]), float(ah["away_water"])
+                if abs(al) <= 6.0 and hw > 0 and aw > 0:
+                    # Infer home perspective sign using the same bookmaker's 1X2 odds when available
+                    signed_line = al
+                    if al > 0 and isinstance(eu, (list, tuple)) and len(eu) == 3:
+                        signed_line = -al if float(eu[0]) <= float(eu[2]) else al
+                    ah_rows.append((signed_line, hw, aw, cname))
+            except (KeyError, TypeError, ValueError):
+                pass
+
+    ou_cons = None
+    if ou_rows:
+        main_ou_line = _mode_line([r[0] for r in ou_rows])
+        at_line = [r for r in ou_rows if abs(r[0] - main_ou_line) < 1e-6]
+        ov_w = round(_median([r[1] for r in at_line]), 2)
+        un_w = round(_median([r[2] for r in at_line]), 2)
+        ov_dec, un_dec = _water_pair_to_decimal(ov_w, un_w)
+        lo_l, hi_l = min(r[0] for r in ou_rows), max(r[0] for r in ou_rows)
+        ou_cons = {
+            "line": main_ou_line,
+            "over_water": ov_w,
+            "under_water": un_w,
+            "over_odds": ov_dec,
+            "under_odds": un_dec,
+            "n_books": len(ou_rows),
+            "line_range": f"{lo_l:g}~{hi_l:g}" if abs(hi_l - lo_l) > 1e-6 else f"{main_ou_line:g}",
+        }
+
+    ah_cons = None
+    if ah_rows:
+        main_ah_line = _mode_line([r[0] for r in ah_rows])
+        at_line = [r for r in ah_rows if abs(r[0] - main_ah_line) < 1e-6]
+        hw = round(_median([r[1] for r in at_line]), 2)
+        aw = round(_median([r[2] for r in at_line]), 2)
+        h_dec, a_dec = _water_pair_to_decimal(hw, aw)
+        ah_cons = {
+            "home_line": main_ah_line,
+            "home_water": hw,
+            "away_water": aw,
+            "home_odds": h_dec,
+            "away_odds": a_dec,
+            "n_books": len(ah_rows),
+        }
+
+    eu_cons = None
+    if eu_rows:
+        eu_cons = [
+            round(_median([r[0] for r in eu_rows]), 2),
+            round(_median([r[1] for r in eu_rows]), 2),
+            round(_median([r[2] for r in eu_rows]), 2),
+        ]
+
+    if not ou_cons and not ah_cons and not eu_cons:
+        return None
+
+    snap = {
+        "ou_line": ou_cons["line"] if ou_cons else None,
+        "ou_over_odds": ou_cons["over_odds"] if ou_cons else None,
+        "ou_under_odds": ou_cons["under_odds"] if ou_cons else None,
+        "ah_home_line": ah_cons["home_line"] if ah_cons else None,
+        "ah_home_odds": ah_cons["home_odds"] if ah_cons else None,
+        "ah_away_odds": ah_cons["away_odds"] if ah_cons else None,
+        "euro": eu_cons,
+    }
+
+    # Build real-market O/U trajectory against init_snap / prev_snap
+    ou_traj = None
+    if ou_cons:
+        cur_ou_obj = {"line": f"{ou_cons['line']:g}球", "over": {"price": ou_cons["over_odds"]}, "under": {"price": ou_cons["under_odds"]}}
+        base_s = init_snap if (isinstance(init_snap, dict) and init_snap.get("ou_line") is not None) else prev_snap
+        base_ou_obj = (
+            {"line": f"{base_s['ou_line']:g}球", "over": {"price": base_s["ou_over_odds"]}, "under": {"price": base_s["ou_under_odds"]}}
+            if isinstance(base_s, dict) and base_s.get("ou_line") is not None and base_s.get("ou_over_odds") and base_s.get("ou_under_odds")
+            else None
+        )
+        ou_traj = analyze_ou_trajectory(cur_ou_obj, base_ou_obj)
+
+    parts = []
+    if ou_cons:
+        parts.append(f"主流大小{ou_cons['line']:g}球(大{ou_cons['over_water']:.2f}/小{ou_cons['under_water']:.2f}, {ou_cons['n_books']}家)")
+    if ah_cons:
+        hl_s = f"{ah_cons['home_line']:+g}" if ah_cons["home_line"] != 0 else "0"
+        parts.append(f"主流亚盘主({hl_s})({ah_cons['home_water']:.2f}/{ah_cons['away_water']:.2f})")
+    if eu_cons:
+        parts.append(f"机构均欧{eu_cons[0]:.2f}/{eu_cons[1]:.2f}/{eu_cons[2]:.2f}")
+    if ou_traj and ou_traj.get("signal") != "单时点报价":
+        parts.append(f"大小变盘:{ou_traj['text']}")
+
+    return {
+        "n_companies": len(companies),
+        "company_names": [str(c.get("name") or "") for c in companies[:6]],
+        "ou": ou_cons,
+        "ah": ah_cons,
+        "euro": eu_cons,
+        "ou_trajectory": ou_traj,
+        "snap": snap,
+        "brief_text": " | ".join(parts),
+    }
+
+
+def build_bf_bookmakers_html(bm_sum: dict[str, Any] | None) -> str:
+    if not isinstance(bm_sum, dict) or not bm_sum.get("brief_text"):
+        return ""
+    from html import escape as _esc
+
+    items: list[str] = []
+    ou = bm_sum.get("ou")
+    if ou:
+        rng = f" (区间{ou['line_range']})" if "~" in str(ou.get("line_range", "")) else ""
+        items.append(
+            f"大小 <b>{ou['line']:g}球</b> 大<b>{ou['over_water']:.2f}</b> / 小<b>{ou['under_water']:.2f}</b>{rng}"
+        )
+    ah = bm_sum.get("ah")
+    if ah:
+        hl_s = f"{ah['home_line']:+g}" if ah["home_line"] != 0 else "0"
+        items.append(f"亚盘 <b>主({hl_s})</b> {ah['home_water']:.2f}/{ah['away_water']:.2f}")
+    eu = bm_sum.get("euro")
+    if eu:
+        items.append(f"均欧 {eu[0]:.2f}/{eu[1]:.2f}/{eu[2]:.2f}")
+    traj = bm_sum.get("ou_trajectory")
+    traj_html = ""
+    if traj and traj.get("signal") != "单时点报价":
+        traj_html = f"<br/><span style='color:#0369a1;'>大小变盘：{_esc(traj['text'])}</span>"
+    names = "、".join(bm_sum.get("company_names") or [])
+    return (
+        "<div style='padding:6px 10px;background:#f0f9ff;border-top:1px solid #bae6fd;font-size:12px;color:#0f172a;line-height:1.55;'>"
+        f"<strong style='color:#0369a1;'>🏛️ BF机构指数共识</strong> "
+        f"<span style='color:#64748b;font-size:11px;'>({_esc(names)} 等{bm_sum['n_companies']}家)</span><br/>"
+        + " &nbsp;|&nbsp; ".join(items)
+        + traj_html
+        + "</div>"
+    )
 
 
 def _legacy_uid(t: dict) -> str:

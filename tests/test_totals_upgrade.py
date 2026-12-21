@@ -3,10 +3,12 @@ import unittest
 
 from bfindex_csv_parser import (
     analyze_ou_trajectory,
+    build_bf_bookmakers_html,
     build_bfindex_ai_brief,
     build_bfindex_html,
     compute_bfindex_changes,
     extract_bfindex_snapshot,
+    summarize_bf_bookmakers,
     summarize_ou_big_trades,
 )
 from modeling.dixon_coles import (
@@ -22,7 +24,7 @@ from modeling.evaluator import (
     evaluate_settled_records,
     log_loss_ou25,
 )
-from modeling.monitor_adapter import build_quant_html
+from modeling.monitor_adapter import _extract_total_line_and_odds, build_quant_html
 from modeling.signal_engine import MatchInput, analyze_match, format_brief_for_ai
 
 
@@ -244,6 +246,46 @@ class TotalsUpgradeTests(unittest.TestCase):
         brief = build_bfindex_ai_brief(cur_with_ch)
         self.assertIn("必发指数较上轮变化", brief)
         self.assertIn("主胜指数42→54(+12)", brief["必发指数较上轮变化"])
+
+    def test_bf_bookmakers_consensus_real_ou_line_and_trajectory(self):
+        # Exact rows captured from BFindex #/bookmaker/425280 (Rio Ave vs Benfica)
+        entry = {
+            "match_num": "周一002",
+            "bf_id": "425280",
+            "home": "里奥阿维",
+            "away": "本菲卡",
+            "companies": [
+                {"name": "馬*", "ah": {"home_water": 0.86, "line": 2.75, "away_water": 0.92}, "euro": [21.0, 9.0, 1.05], "ou": {"over_water": 0.71, "line": 3.75, "under_water": 1.01}},
+                {"name": "澳*", "ah": {"home_water": 0.83, "line": 2.75, "away_water": 0.95}, "euro": [18.0, 9.4, 1.04], "ou": {"over_water": 0.90, "line": 4.0, "under_water": 0.82}},
+                {"name": "皇*", "ah": {"home_water": 0.90, "line": 2.75, "away_water": 0.99}, "euro": [18.0, 9.9, 1.08], "ou": {"over_water": 0.98, "line": 4.0, "under_water": 0.88}},
+                {"name": "36*", "ah": {"home_water": 0.90, "line": 2.75, "away_water": 0.95}, "euro": [23.0, 10.0, 1.09], "ou": {"over_water": 0.98, "line": 4.0, "under_water": 0.88}},
+                {"name": "韋*", "ah": {"home_water": 0.86, "line": 2.75, "away_water": 0.95}, "euro": [20.0, 9.5, 1.06], "ou": {"over_water": 0.96, "line": 4.0, "under_water": 0.91}},
+            ],
+        }
+        init_snap = {"ou_line": 3.75, "ou_over_odds": 1.88, "ou_under_odds": 1.98}
+        bm = summarize_bf_bookmakers(entry, init_snap=init_snap)
+        self.assertIsNotNone(bm)
+        # Mainstream consensus O/U line should be 4.0 (4 of 5 books) with HK water converted to decimal
+        self.assertEqual(bm["ou"]["line"], 4.0)
+        self.assertAlmostEqual(bm["ou"]["over_odds"], 1.97, places=2)
+        self.assertAlmostEqual(bm["ou"]["under_odds"], 1.88, places=2)
+        # Away favorite (1.08 < 18.0) -> home is receiving +2.75
+        self.assertEqual(bm["ah"]["home_line"], 2.75)
+        self.assertIn("升盘", bm["ou_trajectory"]["signal"])
+
+        # _extract_total_line_and_odds should prioritize real bookmaker O/U 4.0 over BFindex fixed 2.5
+        jc = {
+            "bf_bookmakers": bm,
+            "bfindex": {"ou": {"line": "2.5球", "over": {"price": 1.31}, "under": {"price": 4.10}}},
+        }
+        line, odds = _extract_total_line_and_odds(jc)
+        self.assertEqual(line, 4.0)
+        self.assertAlmostEqual(odds[0], 1.97, places=2)
+
+        html = build_bf_bookmakers_html(bm)
+        self.assertIn("BF机构指数共识", html)
+        self.assertIn("4球", html)
+        self.assertIn("大小变盘", html)
 
 
 if __name__ == "__main__":

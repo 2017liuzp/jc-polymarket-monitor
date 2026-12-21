@@ -69,7 +69,19 @@ def _extract_total_line_and_odds(
     jc: dict[str, Any],
     pm_data: dict[str, Any] | None = None,
 ) -> tuple[float, tuple[float, float] | None]:
-    """Extract real O/U line and (over_odds, under_odds) from BFindex OU or Polymarket totals."""
+    """Extract real O/U line and (over_odds, under_odds): BF bookmaker consensus -> BFindex OU -> Polymarket."""
+    bf_bm = jc.get("bf_bookmakers") if isinstance(jc.get("bf_bookmakers"), dict) else None
+    bm_ou = (bf_bm.get("ou") if isinstance(bf_bm, dict) else None) or None
+    if isinstance(bm_ou, dict):
+        try:
+            bm_line = float(bm_ou.get("line"))
+            bm_ov = float(bm_ou.get("over_odds"))
+            bm_un = float(bm_ou.get("under_odds"))
+            if 0.5 <= bm_line <= 8.0 and bm_ov > 1.0 and bm_un > 1.0:
+                return bm_line, (bm_ov, bm_un)
+        except (TypeError, ValueError):
+            pass
+
     bfi = jc.get("bfindex") if isinstance(jc.get("bfindex"), dict) else {}
     ou = bfi.get("ou") if isinstance(bfi.get("ou"), dict) else None
     if ou:

@@ -25,6 +25,8 @@ STATE = Path.home() / ".local/state/bf43"
 MARKETS = ("亚盘", "大小", "标盘", "足球")
 ALIASES = {"亚盘": ["亚盘","亚指","亞盤","亞指"], "大小":["大小","大小球"], "标盘":["标盘","標盤"]}
 FILES = {m:f"bfindex_data/{m}_竞彩赛事_latest.csv" for m in MARKETS}
+BOOKMAKER_FILE = "bfindex_data/bookmakers_latest.json"
+MAX_BOOKMAKER_FETCH = int(os.getenv("BF43_MAX_BOOKMAKER", "8"))
 
 
 class Stop(Exception):
@@ -118,6 +120,10 @@ def publish(folder):
     for m,path in FILES.items():
         blob = git("hash-object","-w","--stdin",data=(folder/(m+".csv")).read_bytes())
         git("update-index","--add","--cacheinfo","100644",blob,path)
+    bm_path = folder / "bookmakers.json"
+    if bm_path.is_file() and 0 < bm_path.stat().st_size <= 2_000_000:
+        blob = git("hash-object","-w","--stdin",data=bm_path.read_bytes())
+        git("update-index","--add","--cacheinfo","100644",blob,BOOKMAKER_FILE)
     tree = git("write-tree")
     if tree == git("rev-parse",head+"^{tree}"):
         return "数据未变化，跳过推送"
@@ -587,6 +593,131 @@ def newest_first(page):
     return state()=="descending"
 
 
+def parse_bookmaker_table_rows(raw_rows):
+    """Parse BFindex #/bookmaker/<id> 13-column table into structured company odds."""
+    def _num(val):
+        s = str(val or "").replace(",", "").strip()
+        if not s or s == "-":
+            return None
+        try:
+            return float(s)
+        except ValueError:
+            return None
+
+    companies = []
+    for row in raw_rows or []:
+        if not isinstance(row, (list, tuple)) or len(row) < 12:
+            continue
+        name = str(row[0] or "").strip()
+        if not name or name in ("公司", "机构"):
+            continue
+        ah_h, ah_l, ah_a = _num(row[1]), _num(row[2]), _num(row[3])
+        eu_h, eu_d, eu_a = _num(row[5]), _num(row[6]), _num(row[7])
+        ou_o, ou_l, ou_u = _num(row[9]), _num(row[10]), _num(row[11])
+        ah = {"home_water": ah_h, "line": ah_l, "away_water": ah_a} if (ah_h is not None and ah_l is not None and ah_a is not None) else None
+        euro = [eu_h, eu_d, eu_a] if (eu_h and eu_d and eu_a and eu_h > 1 and eu_d > 1 and eu_a > 1) else None
+        ou = {"over_water": ou_o, "line": ou_l, "under_water": ou_u} if (ou_o is not None and ou_l is not None and ou_u is not None) else None
+        if ah or euro or ou:
+            companies.append({"name": name, "ah": ah, "euro": euro, "ou": ou})
+    return companies
+
+
+def extract_bookmaker_links(page):
+    """Extract {match_num, bf_id} pairs from the visible 足球→未开赛→竞彩赛事 DOM without clicking."""
+    js = r"""() => {
+      const rxNum = /周[一二三四五六日]\d{3}/;
+      const out = [];
+      const seen = new Set();
+      let curNum = "";
+      const nodes = document.querySelectorAll('a[href*="#/bookmaker/"], tr, th, td, div, span');
+      for (const el of nodes) {
+        if (el.tagName === 'A') {
+          const href = el.getAttribute('href') || '';
+          const m = href.match(/#\/bookmaker\/(\d+)/);
+          if (m && !seen.has(m[1])) {
+            seen.add(m[1]);
+            out.push({ match_num: curNum, bf_id: m[1] });
+          }
+          continue;
+        }
+        if (el.children.length <= 2) {
+          const txt = (el.textContent || '').trim();
+          if (txt.length <= 60) {
+            const mn = txt.match(rxNum);
+            if (mn) curNum = mn[0];
+          }
+        }
+      }
+      return out;
+    }"""
+    try:
+        items = page.evaluate(js)
+        return items if isinstance(items, list) else []
+    except Exception:
+        return []
+
+
+def scrape_bookmaker_odds(page, folder):
+    """Rate-limited, fail-safe supplementary scrape of BFindex #/bookmaker/<id> pages."""
+    if MAX_BOOKMAKER_FETCH <= 0:
+        return 0
+    links = extract_bookmaker_links(page)
+    if not links:
+        return 0
+    football_csv = folder / "足球.csv"
+    parsed_fb = bf.parse_bfindex_csv(str(football_csv)) if football_csv.is_file() else {}
+    now_ts = time.time()
+    candidates = []
+    for lk in links:
+        bf_id = str(lk.get("bf_id") or "").strip()
+        mnum = str(lk.get("match_num") or "").strip()
+        if not bf_id.isdigit():
+            continue
+        meta = parsed_fb.get(mnum) or {}
+        ko = meta.get("kickoff_ts")
+        if ko is not None and ko <= now_ts + 600:
+            continue
+        near = 0 if (ko is not None and ko - now_ts <= 8 * 3600) else 1
+        candidates.append((near, ko or (now_ts + 999999), mnum, bf_id, meta))
+    candidates.sort(key=lambda x: (x[0], x[1]))
+    selected = candidates[:MAX_BOOKMAKER_FETCH]
+    if not selected:
+        return 0
+
+    results = {}
+    for idx, (_near, ko, mnum, bf_id, meta) in enumerate(selected):
+        try:
+            trusted(page)
+            page.goto(f"https://www.tycpzs.com/#/bookmaker/{bf_id}", wait_until="domcontentloaded", timeout=12000)
+            page.wait_for_selector("table tr", timeout=6000)
+            page.wait_for_timeout(900)
+            raw_rows = page.evaluate(
+                "() => [...document.querySelectorAll('table tr')].map(r => [...r.children].map(c => c.innerText.trim()))"
+            )
+            companies = parse_bookmaker_table_rows(raw_rows)
+            if companies:
+                key = mnum or f"bf:{bf_id}"
+                results[key] = {
+                    "match_num": mnum,
+                    "bf_id": bf_id,
+                    "home": meta.get("home", ""),
+                    "away": meta.get("away", ""),
+                    "kickoff_ts": meta.get("kickoff_ts"),
+                    "fetched_at": int(time.time()),
+                    "companies": companies,
+                }
+        except Exception as err:
+            print(f"机构指数 {mnum or bf_id} 跳过: {type(err).__name__}", flush=True)
+        if idx < len(selected) - 1:
+            page.wait_for_timeout(1800)
+
+    if results:
+        payload = {"updated_at": int(time.time()), "matches": results}
+        (folder / "bookmakers.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        print(f"机构指数采集完成 {len(results)}/{len(selected)} 场", flush=True)
+    return len(results)
+
+
 def export(page, folder):
     started = business_day()
     for market in MARKETS:
@@ -635,6 +766,10 @@ def export(page, folder):
                 raise ExportMismatch(market+" 导出文件名或筛选条件不符，已重选一次")
         if latest is not None:
             compare_latest(folder,market,latest,visible)
+    try:
+        scrape_bookmaker_odds(page, folder)
+    except Exception as err:
+        print(f"机构指数附加采集跳过({type(err).__name__}: {err})", flush=True)
 
 
 def collect(mode,folder):
