@@ -657,6 +657,88 @@ def extract_bookmaker_links(page):
         return []
 
 
+def parse_history_table_rows(raw_rows):
+    """Parse table.history-inner-table rows [date, v1, mid, v3] (newest first -> oldest last)."""
+    def _num(val):
+        s = str(val or "").replace(",", "").strip()
+        if not s or s == "-":
+            return None
+        try:
+            return float(s)
+        except ValueError:
+            return None
+
+    pts = []
+    for row in raw_rows or []:
+        if not isinstance(row, (list, tuple)) or len(row) < 4:
+            continue
+        dt = str(row[0] or "").strip()
+        if not dt or dt in ("日期", "时间"):
+            continue
+        v1, mid, v3 = _num(row[1]), _num(row[2]), _num(row[3])
+        if v1 is None or mid is None or v3 is None:
+            continue
+        pts.append({"time": dt, "v1": v1, "line": mid, "v3": v3})
+    if not pts:
+        return None
+    return {
+        "live": pts[0],
+        "init": pts[-1],
+        "changes": len(pts),
+        "recent": pts[:4],
+    }
+
+
+def scrape_anchor_history(page, companies):
+    """Click AH (+) and O/U (+) popovers for ONE benchmark bookmaker (Crown/365/Macau) to capture true opening odds."""
+    pref = ("皇*", "36*", "澳*", "馬*", "韋*")
+    names = [c.get("name", "") for c in (companies or [])]
+    target = next((p for p in pref if p in names), names[0] if names else None)
+    if not target:
+        return None
+
+    rows_loc = page.locator("table.odds-data-table tr")
+    if rows_loc.count() == 0:
+        rows_loc = page.locator("table tr")
+    target_row = None
+    for i in range(rows_loc.count()):
+        r = rows_loc.nth(i)
+        first_cell = r.locator("td").first
+        if first_cell.count() == 0:
+            continue
+        if first_cell.inner_text().strip() == target:
+            target_row = r
+            break
+    if target_row is None:
+        return None
+
+    triggers = target_row.locator("button.odds-popup-trigger")
+    if triggers.count() < 3:
+        return None
+
+    hist = {"company": target}
+    for mkt_key, btn_idx in (("ah", 0), ("ou", 2)):
+        try:
+            triggers.nth(btn_idx).click(timeout=3000)
+            page.wait_for_selector("table.history-inner-table tr", timeout=4000)
+            page.wait_for_timeout(350)
+            raw = page.evaluate(
+                "() => [...document.querySelectorAll('table.history-inner-table tr')].map(r => [...r.children].map(c => c.innerText.trim()))"
+            )
+            parsed = parse_history_table_rows(raw)
+            if parsed:
+                hist[mkt_key] = parsed
+        except Exception:
+            pass
+        finally:
+            try:
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(300)
+            except Exception:
+                pass
+    return hist if ("ah" in hist or "ou" in hist) else None
+
+
 def scrape_bookmaker_odds(page, folder):
     """Rate-limited, fail-safe supplementary scrape of BFindex #/bookmaker/<id> pages."""
     if MAX_BOOKMAKER_FETCH <= 0:
@@ -689,13 +771,18 @@ def scrape_bookmaker_odds(page, folder):
         try:
             trusted(page)
             page.goto(f"https://www.tycpzs.com/#/bookmaker/{bf_id}", wait_until="domcontentloaded", timeout=12000)
-            page.wait_for_selector("table tr", timeout=6000)
+            page.wait_for_selector("table.odds-data-table tr, table tr", timeout=6000)
             page.wait_for_timeout(900)
             raw_rows = page.evaluate(
-                "() => [...document.querySelectorAll('table tr')].map(r => [...r.children].map(c => c.innerText.trim()))"
+                "() => { const t = document.querySelector('table.odds-data-table') || document.querySelector('table'); return t ? [...t.querySelectorAll('tr')].map(r => [...r.children].map(c => c.innerText.trim())) : []; }"
             )
             companies = parse_bookmaker_table_rows(raw_rows)
             if companies:
+                anchor_hist = None
+                try:
+                    anchor_hist = scrape_anchor_history(page, companies)
+                except Exception:
+                    anchor_hist = None
                 key = mnum or f"bf:{bf_id}"
                 results[key] = {
                     "match_num": mnum,
@@ -705,6 +792,7 @@ def scrape_bookmaker_odds(page, folder):
                     "kickoff_ts": meta.get("kickoff_ts"),
                     "fetched_at": int(time.time()),
                     "companies": companies,
+                    "anchor_history": anchor_hist,
                 }
         except Exception as err:
             print(f"机构指数 {mnum or bf_id} 跳过: {type(err).__name__}", flush=True)

@@ -287,6 +287,30 @@ class TotalsUpgradeTests(unittest.TestCase):
         self.assertIn("4球", html)
         self.assertIn("大小变盘", html)
 
+        # Test + popover true-opening anchor_history (3-day opening odds -> live)
+        entry_with_hist = dict(
+            entry,
+            anchor_history={
+                "company": "皇*",
+                "ah": {
+                    "init": {"time": "2026-12-18 19:32", "v1": 0.75, "line": 2.75, "v3": 1.03},
+                    "live": {"time": "2026-12-21 19:05", "v1": 0.88, "line": 2.75, "v3": 1.01},
+                    "changes": 5,
+                },
+                "ou": {
+                    "init": {"time": "2026-12-18 19:32", "v1": 0.86, "line": 3.75, "v3": 0.98},
+                    "live": {"time": "2026-12-21 19:05", "v1": 0.98, "line": 4.0, "v3": 0.88},
+                    "changes": 6,
+                },
+            },
+        )
+        bm2 = summarize_bf_bookmakers(entry_with_hist)
+        self.assertIn("皇*真初(12-18 19:32", bm2["ou_trajectory"]["text"])
+        self.assertIn("皇*亚盘真初(12-18 19:32", bm2["ah_trajectory_text"])
+        html2 = build_bf_bookmakers_html(bm2)
+        self.assertIn("皇*亚盘真初", html2)
+        self.assertIn("6次变动", html2)
+
 
 if __name__ == "__main__":
     unittest.main()

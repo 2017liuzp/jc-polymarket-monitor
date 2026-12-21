@@ -1340,9 +1340,31 @@ def summarize_bf_bookmakers(
         "euro": eu_cons,
     }
 
-    # Build real-market O/U trajectory against init_snap / prev_snap
+    # Build real-market O/U & AH true-opening trajectory (prefer + popover history, fallback cross-round snapshots)
+    anchor_hist = entry.get("anchor_history") if isinstance(entry.get("anchor_history"), dict) else None
+    anchor_co = str((anchor_hist or {}).get("company") or "")
     ou_traj = None
-    if ou_cons:
+    ah_traj_text = ""
+
+    if isinstance((anchor_hist or {}).get("ou"), dict):
+        oh = anchor_hist["ou"]
+        init_o, live_o = oh.get("init"), oh.get("live")
+        if isinstance(init_o, dict) and isinstance(live_o, dict):
+            io_dec, iu_dec = _water_pair_to_decimal(float(init_o["v1"]), float(init_o["v3"]))
+            lo_dec, lu_dec = _water_pair_to_decimal(float(live_o["v1"]), float(live_o["v3"]))
+            ou_traj = analyze_ou_trajectory(
+                {"line": f"{float(live_o['line']):g}球", "over": {"price": lo_dec}, "under": {"price": lu_dec}},
+                {"line": f"{float(init_o['line']):g}球", "over": {"price": io_dec}, "under": {"price": iu_dec}},
+            )
+            if ou_traj:
+                init_t = str(init_o.get("time") or "")[5:16]
+                chg_n = int(oh.get("changes") or 0)
+                ou_traj["source_company"] = anchor_co
+                ou_traj["init_time"] = init_t
+                ou_traj["changes"] = chg_n
+                ou_traj["text"] = f"{anchor_co}真初({init_t} {ou_traj['text']} · {chg_n}次变动)"
+
+    if ou_traj is None and ou_cons:
         cur_ou_obj = {"line": f"{ou_cons['line']:g}球", "over": {"price": ou_cons["over_odds"]}, "under": {"price": ou_cons["under_odds"]}}
         base_s = init_snap if (isinstance(init_snap, dict) and init_snap.get("ou_line") is not None) else prev_snap
         base_ou_obj = (
@@ -1351,6 +1373,20 @@ def summarize_bf_bookmakers(
             else None
         )
         ou_traj = analyze_ou_trajectory(cur_ou_obj, base_ou_obj)
+
+    if isinstance((anchor_hist or {}).get("ah"), dict):
+        ah_h = anchor_hist["ah"]
+        init_a, live_a = ah_h.get("init"), ah_h.get("live")
+        if isinstance(init_a, dict) and isinstance(live_a, dict):
+            init_t = str(init_a.get("time") or "")[5:16]
+            chg_n = int(ah_h.get("changes") or 0)
+            il, ll = float(init_a["line"]), float(live_a["line"])
+            ih, ia = float(init_a["v1"]), float(init_a["v3"])
+            lh, la = float(live_a["v1"]), float(live_a["v3"])
+            ah_traj_text = (
+                f"{anchor_co}亚盘真初({init_t} {il:g}|{ih:.2f}/{ia:.2f}) -> "
+                f"即({ll:g}|{lh:.2f}/{la:.2f}) [{chg_n}次变动]"
+            )
 
     parts = []
     if ou_cons:
@@ -1362,6 +1398,8 @@ def summarize_bf_bookmakers(
         parts.append(f"机构均欧{eu_cons[0]:.2f}/{eu_cons[1]:.2f}/{eu_cons[2]:.2f}")
     if ou_traj and ou_traj.get("signal") != "单时点报价":
         parts.append(f"大小变盘:{ou_traj['text']}")
+    if ah_traj_text:
+        parts.append(ah_traj_text)
 
     return {
         "n_companies": len(companies),
@@ -1370,6 +1408,7 @@ def summarize_bf_bookmakers(
         "ah": ah_cons,
         "euro": eu_cons,
         "ou_trajectory": ou_traj,
+        "ah_trajectory_text": ah_traj_text,
         "snap": snap,
         "brief_text": " | ".join(parts),
     }
@@ -1395,9 +1434,12 @@ def build_bf_bookmakers_html(bm_sum: dict[str, Any] | None) -> str:
     if eu:
         items.append(f"均欧 {eu[0]:.2f}/{eu[1]:.2f}/{eu[2]:.2f}")
     traj = bm_sum.get("ou_trajectory")
-    traj_html = ""
+    traj_lines = []
     if traj and traj.get("signal") != "单时点报价":
-        traj_html = f"<br/><span style='color:#0369a1;'>大小变盘：{_esc(traj['text'])}</span>"
+        traj_lines.append(f"<span style='color:#0369a1;'>大小变盘：{_esc(traj['text'])}</span>")
+    if bm_sum.get("ah_trajectory_text"):
+        traj_lines.append(f"<span style='color:#475569;'>{_esc(bm_sum['ah_trajectory_text'])}</span>")
+    traj_html = ("<br/>" + "<br/>".join(traj_lines)) if traj_lines else ""
     names = "、".join(bm_sum.get("company_names") or [])
     return (
         "<div style='padding:6px 10px;background:#f0f9ff;border-top:1px solid #bae6fd;font-size:12px;color:#0f172a;line-height:1.55;'>"
