@@ -4,11 +4,13 @@ import unittest
 from bfindex_csv_parser import (
     analyze_ou_trajectory,
     build_bf_bookmakers_html,
+    build_bf_top10_html,
     build_bfindex_ai_brief,
     build_bfindex_html,
     compute_bfindex_changes,
     extract_bfindex_snapshot,
     summarize_bf_bookmakers,
+    summarize_match_top10,
     summarize_ou_big_trades,
 )
 from modeling.dixon_coles import (
@@ -312,6 +314,68 @@ class TotalsUpgradeTests(unittest.TestCase):
         html2 = build_bf_bookmakers_html(bm2)
         self.assertIn("皇*亚盘真初", html2)
         self.assertIn("6次变动", html2)
+
+    def test_per_match_top10_summary_html_and_ai_brief(self):
+        # Sample captured from BFindex #/standard-odds-grid/425190/cmp/top10 & over-under-grid/425190/cmp/top10
+        entry = {
+            "match_num": "周一003",
+            "bf_id": "425190",
+            "home": "切尔西",
+            "away": "阿斯顿维拉",
+            "companies": [
+                {"name": "皇*", "ah": {"home_water": 0.90, "line": 0.5, "away_water": 0.96}, "euro": [2.05, 3.60, 3.40], "ou": {"over_water": 0.88, "line": 3.0, "under_water": 0.98}},
+            ],
+            "top10_std": {
+                "home": [
+                    {"amount": 452139, "price": 2.08, "side": "买", "time": "2026/12/21 16:18"},
+                    {"amount": 139761, "price": 2.14, "side": "卖", "time": "2026/12/21 18:50"},
+                    {"amount": 37063, "price": 2.16, "side": "中", "time": "2026/12/21 09:43"},
+                ],
+                "away": [
+                    {"amount": 82000, "price": 3.55, "side": "卖", "time": "2026/12/21 19:10"},
+                ],
+            },
+            "top10_ou": {
+                "over": [
+                    {"amount": 27405, "price": 1.56, "side": "买", "time": "2026/12/21 01:17"},
+                    {"amount": 17588, "price": 1.61, "side": "卖", "time": "2026/12/21 20:49"},
+                ],
+            },
+        }
+        top10 = summarize_match_top10(entry, bf_total_vol=2000000, ou_total_vol=150000)
+        self.assertIsNotNone(top10)
+        self.assertEqual(top10["std_count"], 4)
+        self.assertEqual(top10["ou_count"], 2)
+        self.assertEqual(top10["std"]["home"]["buy"], 452139)
+        self.assertEqual(top10["std"]["home"]["sell"], 139761)
+        self.assertEqual(top10["std"]["home"]["turnover"], 37063)
+        self.assertAlmostEqual(top10["std"]["home"]["max_pct"], 22.6, places=1)
+        self.assertAlmostEqual(top10["ou"]["over"]["max_pct"], 18.3, places=1)
+        self.assertIn("单场独立十大成交", top10["ou_fallback"]["summary_text"])
+
+        bm = summarize_bf_bookmakers(entry, bf_total_vol=2000000, ou_total_vol=150000)
+        self.assertIsNotNone(bm["top10"])
+        html = build_bf_top10_html(bm["top10"])
+        self.assertIn("单场赛前十大成交", html)
+        self.assertIn("$452,139", html)
+        self.assertIn("$27,405", html)
+        self.assertIn("占23%", html)
+
+        bfi = {
+            "total_vol": 2000000,
+            "sides": [
+                {"key": "主", "name": "切尔西", "vol": 1200000, "pct": 60.0, "prop": "60%", "price": 2.08, "index": 55, "pnl": -15.0, "kelly": 0.08, "bid_vol": 5000, "bid_price": 2.10, "ask_vol": 4000, "ask_price": 2.08},
+                {"key": "平", "name": "平局", "vol": 400000, "pct": 20.0, "prop": "20%", "price": 3.60, "index": 22, "pnl": 10.0, "kelly": 0.12, "bid_vol": 1000, "bid_price": 3.65, "ask_vol": 1000, "ask_price": 3.55},
+                {"key": "客", "name": "阿斯顿维拉", "vol": 400000, "pct": 20.0, "prop": "20%", "price": 3.55, "index": 23, "pnl": 12.0, "kelly": 0.14, "bid_vol": 1000, "bid_price": 3.60, "ask_vol": 1000, "ask_price": 3.50},
+            ],
+            "bookmakers_summary": bm,
+        }
+        full_html = build_bfindex_html(bfi)
+        self.assertIn("单场赛前十大成交", full_html)
+        brief = build_bfindex_ai_brief(bfi)
+        self.assertIn("必发单场十大成交(完整无截断)", brief)
+        self.assertIn("标盘十大(4笔)", brief["必发单场十大成交(完整无截断)"])
+        self.assertIn("大小十大(2笔)", brief["必发单场十大成交(完整无截断)"])
 
 
 if __name__ == "__main__":

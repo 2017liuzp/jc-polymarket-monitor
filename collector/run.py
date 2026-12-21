@@ -735,8 +735,120 @@ def scrape_anchor_history(page, companies):
     return hist if ("ah" in hist or "ou" in hist) else None
 
 
+def parse_top10_rows(raw_rows, market):
+    """Parse pre-match 十大成交 [role='row'] items from 标盘走势/大小走势 top10 pages."""
+    sec_map = (
+        {"主胜": "home", "主勝": "home", "平局": "draw", "和局": "draw", "客胜": "away", "客勝": "away"}
+        if market == "std"
+        else {"大球": "over", "大": "over", "小球": "under", "小": "under"}
+    )
+    side_norm = {"买": "买", "買": "买", "B": "买", "卖": "卖", "賣": "卖", "S": "卖", "中": "中", "M": "中", "平": "平", "E": "平"}
+    result = {}
+    seen_sections = set()
+    cur_sec = None
+
+    for row in raw_rows or []:
+        cells = [str(c or "").strip() for c in (row if isinstance(row, (list, tuple)) else [row]) if str(c or "").strip()]
+        if not cells:
+            continue
+        joined = " ".join(cells)
+        if "比赛中10大成交" in joined or "比賽中10大成交" in joined:
+            break
+        first = cells[0]
+        if len(cells) == 1 and first in sec_map:
+            sec = sec_map[first]
+            if sec in seen_sections:
+                break
+            seen_sections.add(sec)
+            cur_sec = sec
+            result.setdefault(sec, [])
+            continue
+        if cur_sec is None:
+            continue
+        if any(skip in joined for skip in ("成交量", "成交价位", "成交價位", "暂无数据", "暫無數據")):
+            continue
+        tokens = cells if len(cells) >= 3 else joined.split()
+        if len(tokens) < 3:
+            continue
+        amt_s = tokens[0].replace(",", "").replace("$", "").strip()
+        if not amt_s.isdigit():
+            continue
+        amt = int(amt_s)
+        if amt <= 0:
+            continue
+        try:
+            price = round(float(tokens[1].replace(",", "").strip()), 2)
+        except ValueError:
+            continue
+        if price <= 1.0:
+            continue
+        side = side_norm.get(tokens[2].strip(), tokens[2].strip())
+        tm = " ".join(tokens[3:]).strip()
+        if len(result[cur_sec]) < 10:
+            result[cur_sec].append({"amount": amt, "price": price, "side": side, "time": tm})
+
+    cleaned = {k: v for k, v in result.items() if v}
+    return cleaned or None
+
+
+def scrape_match_top10(page, bf_id, market):
+    """Fail-safe scrape of per-match pre-match 十大成交 (std 1X2 or ou 2.5) via normal UI route."""
+    route = (
+        f"#/standard-odds-grid/{bf_id}/cmp/top10"
+        if market == "std"
+        else f"#/over-under-grid/{bf_id}/cmp/top10"
+    )
+    js_read = r"""() => {
+      const fullTxt = document.body.innerText || '';
+      const preIdx = fullTxt.search(/赛前10大成交|賽前10大成交/);
+      const liveIdx = fullTxt.search(/比赛中10大成交|比賽中10大成交/);
+      const preSlice = preIdx >= 0 ? (liveIdx > preIdx ? fullTxt.slice(preIdx, liveIdx) : fullTxt.slice(preIdx)) : '';
+      const noData = (preSlice.match(/暂无数据|暫無數據/g) || []).length;
+      const rows = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+      let el;
+      while ((el = walker.nextNode())) {
+        if (el.childElementCount === 0) {
+          const leaf = (el.textContent || '').trim();
+          if (leaf.includes('比赛中10大成交') || leaf.includes('比賽中10大成交')) break;
+        }
+        if (el.getAttribute && el.getAttribute('role') === 'row') {
+          let cells = [...el.querySelectorAll('[role="gridcell"],[role="columnheader"],td,th')]
+            .map(c => (c.innerText || '').trim().replace(/\s+/g, ' '))
+            .filter(Boolean);
+          if (!cells.length) {
+            const t = (el.innerText || '').trim().replace(/\s+/g, ' ');
+            if (t) cells = [t];
+          }
+          if (cells.length) rows.push(cells);
+        }
+      }
+      return { has_pre: preIdx >= 0, no_data: noData, rows };
+    }"""
+    expected_empty = 3 if market == "std" else 2
+    try:
+        trusted(page)
+        page.evaluate("h => { location.hash = h; }", route)
+        for _ in range(14):
+            page.wait_for_timeout(350)
+            snap = page.evaluate(js_read)
+            if not isinstance(snap, dict) or not snap.get("has_pre"):
+                continue
+            parsed = parse_top10_rows(snap.get("rows") or [], market)
+            if parsed:
+                page.wait_for_timeout(450)
+                snap2 = page.evaluate(js_read)
+                parsed2 = parse_top10_rows((snap2 or {}).get("rows") or [], market)
+                return parsed2 or parsed
+            if int(snap.get("no_data") or 0) >= expected_empty:
+                return None
+    except Exception:
+        return None
+    return None
+
+
 def scrape_bookmaker_odds(page, folder):
-    """Rate-limited, fail-safe supplementary scrape of BFindex #/bookmaker/<id> pages."""
+    """Rate-limited, fail-safe supplementary scrape of BFindex #/bookmaker/<id> & per-match top10 pages."""
     if MAX_BOOKMAKER_FETCH <= 0:
         return 0
     links = extract_bookmaker_links(page)
@@ -791,6 +903,10 @@ def scrape_bookmaker_odds(page, folder):
                     anchor_hist = scrape_anchor_history(page, companies)
                 except Exception:
                     anchor_hist = None
+                page.wait_for_timeout(500)
+                top10_std = scrape_match_top10(page, bf_id, "std")
+                page.wait_for_timeout(500)
+                top10_ou = scrape_match_top10(page, bf_id, "ou")
                 key = mnum if (mnum and mnum not in results) else f"bf:{bf_id}"
                 results[key] = {
                     "match_num": mnum,
@@ -801,15 +917,20 @@ def scrape_bookmaker_odds(page, folder):
                     "fetched_at": int(time.time()),
                     "companies": companies,
                     "anchor_history": anchor_hist,
+                    "top10_std": top10_std,
+                    "top10_ou": top10_ou,
                 }
                 h_tag = f" +{anchor_hist['company']}真初" if anchor_hist else ""
-                print(f"机构指数 {key}({meta.get('home','')}vs{meta.get('away','')}) {len(companies)}家{h_tag}", flush=True)
+                s_cnt = sum(len(v) for v in (top10_std or {}).values())
+                o_cnt = sum(len(v) for v in (top10_ou or {}).values())
+                t_tag = f" +十大(标{s_cnt}/大小{o_cnt})" if (s_cnt or o_cnt) else ""
+                print(f"机构指数 {key}({meta.get('home','')}vs{meta.get('away','')}) {len(companies)}家{h_tag}{t_tag}", flush=True)
             else:
                 print(f"机构指数 {mnum or bf_id} 无有效表格数据", flush=True)
         except Exception as err:
             print(f"机构指数 {mnum or bf_id} 跳过: {type(err).__name__}", flush=True)
         if idx < len(selected) - 1:
-            page.wait_for_timeout(1600)
+            page.wait_for_timeout(1400)
 
     if results:
         payload = {"updated_at": int(time.time()), "matches": results}

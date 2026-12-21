@@ -4479,10 +4479,13 @@ def main():
             jc["bfindex"] = dict(jc["bfindex"], changes=bf_changes)
             jc["bf_changes"] = bf_changes
         bm_entry = match_bf_bookmakers_for_match(jc["match_num"], jc["home"], jc["away"], bf_bm_map)
+        bfi_cur = jc.get("bfindex") if isinstance(jc.get("bfindex"), dict) else {}
         bf_bm_sum = summarize_bf_bookmakers(
             bm_entry,
             prev_d.get("bf_bm_snap") if isinstance(prev_d, dict) else None,
             init_d.get("bf_bm_snap") if isinstance(init_d, dict) else None,
+            bf_total_vol=int(bfi_cur.get("total_vol") or 0),
+            ou_total_vol=int(((bfi_cur.get("ou") or {}).get("total_vol")) or 0),
         )
         cur_bf_bm_snap = bf_bm_sum["snap"] if bf_bm_sum else None
         if bf_bm_sum:
@@ -4491,6 +4494,9 @@ def main():
                 jc["bfindex"] = dict(jc["bfindex"], bookmakers_summary=bf_bm_sum)
             if bf_bm_sum.get("ou_trajectory"):
                 jc["ou_lean"] = bf_bm_sum["ou_trajectory"]
+            top10_ou_fb = (bf_bm_sum.get("top10") or {}).get("ou_fallback")
+            if top10_ou_fb and not jc.get("bf_big_trades_ou"):
+                jc["bf_big_trades_ou"] = top10_ou_fb
 
         rate_info = jc_rate_map.get(jc["match_num"]) if isinstance(jc_rate_map.get(jc["match_num"]), dict) else {}
         if not jc["jqs"] and rate_info.get("ttg"):

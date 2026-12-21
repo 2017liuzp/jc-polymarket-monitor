@@ -621,6 +621,9 @@ def build_bfindex_html(bfi: dict | None, bf500: dict | None = None) -> str:
         bm_html = build_bf_bookmakers_html(bm_sum)
         if bm_html:
             extra_blocks.append(bm_html)
+        top10_html = build_bf_top10_html(bm_sum.get("top10"))
+        if top10_html:
+            extra_blocks.append(top10_html)
     bfi_big = bfi.get("big_trades") or []
     if bfi_big:
         extra_blocks.append(_render_bfi_big_trades_html(bfi_big, bfi.get("big_trades_delta")))
@@ -715,6 +718,8 @@ def build_bfindex_ai_brief(bfi: dict | None) -> dict | None:
     bm_sum = bfi.get("bookmakers_summary") if isinstance(bfi.get("bookmakers_summary"), dict) else None
     if bm_sum and bm_sum.get("brief_text"):
         brief["BF机构指数共识"] = bm_sum["brief_text"]
+    if bm_sum and isinstance(bm_sum.get("top10"), dict) and bm_sum["top10"].get("brief_text"):
+        brief["必发单场十大成交(完整无截断)"] = bm_sum["top10"]["brief_text"]
     return brief
 
 
@@ -1238,10 +1243,131 @@ def _water_pair_to_decimal(w1: float, w2: float) -> tuple[float, float]:
     return round(w1, 3), round(w2, 3)
 
 
+def _fmt_usd_k(amt: int) -> str:
+    return f"${amt/1000:.1f}k" if amt >= 1000 else f"${amt:,}"
+
+
+def summarize_match_top10(
+    entry: dict[str, Any] | None,
+    bf_total_vol: int = 0,
+    ou_total_vol: int = 0,
+) -> dict[str, Any] | None:
+    """汇总单场独立赛前十大成交（标盘 主/平/客 + 大小 大/小），无全站10笔会籍截断。"""
+    if not isinstance(entry, dict):
+        return None
+    raw_std = entry.get("top10_std") if isinstance(entry.get("top10_std"), dict) else None
+    raw_ou = entry.get("top10_ou") if isinstance(entry.get("top10_ou"), dict) else None
+    if not raw_std and not raw_ou:
+        return None
+
+    def _agg_bucket(trades: Any, total_vol: int) -> dict[str, Any] | None:
+        if not isinstance(trades, list):
+            return None
+        valid: list[dict[str, Any]] = []
+        for t in trades:
+            if not isinstance(t, dict):
+                continue
+            try:
+                amt = int(t.get("amount") or 0)
+                prc = float(t.get("price") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if amt <= 0 or prc <= 1.0:
+                continue
+            side = str(t.get("side") or "").strip()
+            tm = str(t.get("time") or "").strip()
+            valid.append({"amount": amt, "price": round(prc, 2), "side": side, "time": tm})
+        if not valid:
+            return None
+        valid.sort(key=lambda x: x["amount"], reverse=True)
+        buy = sum(x["amount"] for x in valid if x["side"] == "买")
+        sell = sum(x["amount"] for x in valid if x["side"] == "卖")
+        mid = sum(x["amount"] for x in valid if x["side"] not in ("买", "卖"))
+        buy_w = sum(x["amount"] * x["price"] for x in valid if x["side"] == "买")
+        sell_w = sum(x["amount"] * x["price"] for x in valid if x["side"] == "卖")
+        top1 = valid[0]
+        max_pct = round(top1["amount"] / total_vol * 100.0, 1) if total_vol > 0 else 0.0
+        return {
+            "count": len(valid),
+            "buy": buy,
+            "sell": sell,
+            "turnover": mid,
+            "total": buy + sell + mid,
+            "net": buy - sell,
+            "avg_buy_price": round(buy_w / buy, 2) if buy > 0 else None,
+            "avg_sell_price": round(sell_w / sell, 2) if sell > 0 else None,
+            "max_trade": top1,
+            "max_pct": max_pct,
+            "top3": valid[:3],
+        }
+
+    std_map: dict[str, dict[str, Any]] = {}
+    if raw_std:
+        for k in ("home", "draw", "away"):
+            b = _agg_bucket(raw_std.get(k), bf_total_vol)
+            if b:
+                std_map[k] = b
+
+    ou_map: dict[str, dict[str, Any]] = {}
+    if raw_ou:
+        for k in ("over", "under"):
+            b = _agg_bucket(raw_ou.get(k), ou_total_vol)
+            if b:
+                ou_map[k] = b
+
+    if not std_map and not ou_map:
+        return None
+
+    def _fmt_bucket_brief(cn: str, b: dict[str, Any]) -> str:
+        segs = []
+        if b["buy"]:
+            ap = f"@{b['avg_buy_price']:.2f}" if b.get("avg_buy_price") else ""
+            segs.append(f"买{_fmt_usd_k(b['buy'])}{ap}")
+        if b["sell"]:
+            ap = f"@{b['avg_sell_price']:.2f}" if b.get("avg_sell_price") else ""
+            segs.append(f"卖{_fmt_usd_k(b['sell'])}{ap}")
+        if b["turnover"]:
+            segs.append(f"中{_fmt_usd_k(b['turnover'])}")
+        mt = b["max_trade"]
+        pct_s = f"/占{b['max_pct']:.0f}%" if b["max_pct"] >= 5.0 else ""
+        return f"{cn}({'/'.join(segs)}, 最大{_fmt_usd_k(mt['amount'])}@{mt['price']:.2f}{mt['side']}{pct_s})"
+
+    brief_sections: list[str] = []
+    std_count = sum(b["count"] for b in std_map.values())
+    ou_count = sum(b["count"] for b in ou_map.values())
+    if std_map:
+        std_cn = {"home": "主胜", "draw": "平局", "away": "客胜"}
+        brief_sections.append(
+            f"标盘十大({std_count}笔): " + " ; ".join(_fmt_bucket_brief(std_cn[k], std_map[k]) for k in ("home", "draw", "away") if k in std_map)
+        )
+    ou_fallback = None
+    if ou_map:
+        ou_cn = {"over": "大球", "under": "小球"}
+        ou_brief_parts = [_fmt_bucket_brief(ou_cn[k], ou_map[k]) for k in ("over", "under") if k in ou_map]
+        brief_sections.append(f"大小十大({ou_count}笔): " + " ; ".join(ou_brief_parts))
+        ou_fallback = {
+            "over": ou_map.get("over") or {"buy": 0, "sell": 0, "turnover": 0, "count": 0, "max_pct": 0.0},
+            "under": ou_map.get("under") or {"buy": 0, "sell": 0, "turnover": 0, "count": 0, "max_pct": 0.0},
+            "total_trades": ou_count,
+            "summary_text": " / ".join(ou_brief_parts) + "（单场独立十大成交）",
+        }
+
+    return {
+        "std": std_map,
+        "ou": ou_map,
+        "std_count": std_count,
+        "ou_count": ou_count,
+        "ou_fallback": ou_fallback,
+        "brief_text": " | ".join(brief_sections),
+    }
+
+
 def summarize_bf_bookmakers(
     entry: dict[str, Any] | None,
     prev_snap: dict[str, Any] | None = None,
     init_snap: dict[str, Any] | None = None,
+    bf_total_vol: int = 0,
+    ou_total_vol: int = 0,
 ) -> dict[str, Any] | None:
     """
     汇总 BFindex 机构指数（皇冠/Bet365/澳门/马会/韦德等）的主流大小球盘口+水位、
@@ -1401,6 +1527,8 @@ def summarize_bf_bookmakers(
     if ah_traj_text:
         parts.append(ah_traj_text)
 
+    top10_sum = summarize_match_top10(entry, bf_total_vol=bf_total_vol, ou_total_vol=ou_total_vol)
+
     return {
         "n_companies": len(companies),
         "company_names": [str(c.get("name") or "") for c in companies[:6]],
@@ -1409,9 +1537,77 @@ def summarize_bf_bookmakers(
         "euro": eu_cons,
         "ou_trajectory": ou_traj,
         "ah_trajectory_text": ah_traj_text,
+        "top10": top10_sum,
         "snap": snap,
         "brief_text": " | ".join(parts),
     }
+
+
+def build_bf_top10_html(top10_sum: dict[str, Any] | None) -> str:
+    """渲染单场独立赛前十大成交（标盘 + 大小球），与全站限量样本明确区分。"""
+    if not isinstance(top10_sum, dict) or (not top10_sum.get("std") and not top10_sum.get("ou")):
+        return ""
+    from html import escape as _esc
+
+    def _render_group(title: str, group: dict[str, dict[str, Any]], keys: tuple[tuple[str, str], ...]) -> str:
+        lines: list[str] = []
+        for k, cn in keys:
+            b = group.get(k)
+            if not b:
+                continue
+            segs: list[str] = []
+            if b["buy"]:
+                segs.append(f"<span style='color:#1d4ed8;font-weight:700;'>买{_fmt_usd_k(b['buy'])}</span>")
+            if b["sell"]:
+                segs.append(f"<span style='color:#dc2626;font-weight:700;'>卖{_fmt_usd_k(b['sell'])}</span>")
+            if b["turnover"]:
+                segs.append(f"<span style='color:#475569;'>中{_fmt_usd_k(b['turnover'])}</span>")
+            mt = b["max_trade"]
+            mt_sc = "#1d4ed8" if mt["side"] == "买" else ("#dc2626" if mt["side"] == "卖" else "#475569")
+            tm_short = mt["time"][-5:] if len(mt["time"]) >= 5 else mt["time"]
+            tm_part = f" {_esc(tm_short)}" if tm_short else ""
+            pct_part = f" 占{b['max_pct']:.0f}%" if b["max_pct"] >= 5.0 else ""
+            meta_bits = [x for x in (pct_part.strip(), tm_part.strip()) if x]
+            meta_html = f"<span style='color:#64748b;font-size:11px;'> ({' · '.join(meta_bits)})</span>" if meta_bits else ""
+            lines.append(
+                f"<div style='font-size:11.5px;color:#334155;line-height:1.55;'>"
+                f"<b style='color:#0f172a;'>{cn}</b>({b['count']}笔)：{' / '.join(segs)} · "
+                f"<span style='color:#64748b;'>最大单笔</span> "
+                f"<b>${mt['amount']:,}</b> @{mt['price']:.2f} "
+                f"<span style='color:{mt_sc};font-weight:700;'>{_esc(mt['side'])}</span>"
+                f"{meta_html}"
+                f"</div>"
+            )
+        if not lines:
+            return ""
+        return (
+            f"<div style='margin-top:3px;'>"
+            f"<span style='font-size:11px;font-weight:700;color:#4338ca;background:#e0e7ff;padding:0 5px;border-radius:3px;'>{title}</span>"
+            + "".join(lines)
+            + "</div>"
+        )
+
+    blocks = []
+    if top10_sum.get("std"):
+        blocks.append(_render_group("标盘赛前十大", top10_sum["std"], (("home", "主胜"), ("draw", "平局"), ("away", "客胜"))))
+    if top10_sum.get("ou"):
+        blocks.append(_render_group("大小赛前十大", top10_sum["ou"], (("over", "大球"), ("under", "小球"))))
+    blocks = [b for b in blocks if b]
+    if not blocks:
+        return ""
+
+    cnt_tags = []
+    if top10_sum.get("std_count"):
+        cnt_tags.append(f"标盘{top10_sum['std_count']}笔")
+    if top10_sum.get("ou_count"):
+        cnt_tags.append(f"大小{top10_sum['ou_count']}笔")
+    return (
+        "<div style='padding:6px 10px;background:#eef2ff;border-top:1px solid #c7d2fe;font-size:12px;color:#1e1b4b;'>"
+        "<strong style='color:#3730a3;'>🏆 单场赛前十大成交</strong> "
+        f"<span style='color:#4338ca;font-size:11px;'>(单场独立无截断 · {' / '.join(cnt_tags)})</span>"
+        + "".join(blocks)
+        + "</div>"
+    )
 
 
 def build_bf_bookmakers_html(bm_sum: dict[str, Any] | None) -> str:
