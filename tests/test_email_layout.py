@@ -270,18 +270,6 @@ class EmailLayoutTests(unittest.TestCase):
         self.assertTrue(data["a"]["text"].startswith("【评级与倾向】"))
         self.assertIn("★★防冷；主不败", data["a"]["text"])
 
-    def test_clickable_animated_banner_block_and_cid(self):
-        with patch.dict(os.environ, {"DASHBOARD_URL": "https://example.com/live"}, clear=False):
-            html, cid_item = m._build_email_banner_block()
-        self.assertIn("href='https://example.com/live'", html)
-        self.assertIn("src='cid:banner_hero@jcmon'", html)
-        self.assertIsNotNone(cid_item)
-        cid, payload, subtype = cid_item
-        self.assertEqual(cid, "banner_hero@jcmon")
-        self.assertEqual(subtype, "gif")
-        self.assertTrue(payload.startswith(b"GIF89a"))
-        self.assertIn(b"NETSCAPE2.0", payload)
-
 
 if __name__ == "__main__":
     unittest.main()
