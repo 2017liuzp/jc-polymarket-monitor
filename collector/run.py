@@ -813,7 +813,7 @@ def scrape_match_top10(page, bf_id, market):
           if (leaf.includes('比赛中10大成交') || leaf.includes('比賽中10大成交')) break;
         }
         if (el.getAttribute && el.getAttribute('role') === 'row') {
-          let cells = [...el.querySelectorAll('[role="gridcell"],[role="columnheader"],td,th')]
+          let cells = [...el.querySelectorAll('[role="gridcell"],[role="cell"],[role="columnheader"],td,th')]
             .map(c => (c.innerText || '').trim().replace(/\s+/g, ' '))
             .filter(Boolean);
           if (!cells.length) {
@@ -829,7 +829,7 @@ def scrape_match_top10(page, bf_id, market):
     try:
         trusted(page)
         page.evaluate("h => { location.hash = h; }", route)
-        for _ in range(14):
+        for attempt in range(14):
             page.wait_for_timeout(350)
             snap = page.evaluate(js_read)
             if not isinstance(snap, dict) or not snap.get("has_pre"):
@@ -840,7 +840,8 @@ def scrape_match_top10(page, bf_id, market):
                 snap2 = page.evaluate(js_read)
                 parsed2 = parse_top10_rows((snap2 or {}).get("rows") or [], market)
                 return parsed2 or parsed
-            if int(snap.get("no_data") or 0) >= expected_empty:
+            # Angular mounts empty "暂无数据" placeholders before XHR finishes; only exit early after ~2.8s
+            if attempt >= 7 and int(snap.get("no_data") or 0) >= expected_empty:
                 return None
     except Exception:
         return None
