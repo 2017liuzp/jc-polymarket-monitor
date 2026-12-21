@@ -629,22 +629,18 @@ def extract_bookmaker_links(page):
       const out = [];
       const seen = new Set();
       let curNum = "";
-      const nodes = document.querySelectorAll('a[href*="#/bookmaker/"], tr, th, td, div, span');
-      for (const el of nodes) {
-        if (el.tagName === 'A') {
-          const href = el.getAttribute('href') || '';
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          const mn = (node.nodeValue || '').match(rxNum);
+          if (mn) curNum = mn[0];
+        } else if (node.tagName === 'A') {
+          const href = node.getAttribute('href') || '';
           const m = href.match(/#\/bookmaker\/(\d+)/);
           if (m && !seen.has(m[1])) {
             seen.add(m[1]);
             out.push({ match_num: curNum, bf_id: m[1] });
-          }
-          continue;
-        }
-        if (el.children.length <= 2) {
-          const txt = (el.textContent || '').trim();
-          if (txt.length <= 60) {
-            const mn = txt.match(rxNum);
-            if (mn) curNum = mn[0];
           }
         }
       }
@@ -767,23 +763,35 @@ def scrape_bookmaker_odds(page, folder):
         return 0
 
     results = {}
+    prev_header_sig = ""
     for idx, (_near, ko, mnum, bf_id, meta) in enumerate(selected):
         try:
             trusted(page)
             page.goto(f"https://www.tycpzs.com/#/bookmaker/{bf_id}", wait_until="domcontentloaded", timeout=12000)
-            page.wait_for_selector("table.odds-data-table tr, table tr", timeout=6000)
-            page.wait_for_timeout(900)
-            raw_rows = page.evaluate(
-                "() => { const t = document.querySelector('table.odds-data-table') || document.querySelector('table'); return t ? [...t.querySelectorAll('tr')].map(r => [...r.children].map(c => c.innerText.trim())) : []; }"
-            )
-            companies = parse_bookmaker_table_rows(raw_rows)
+            # Angular hash-route reuse: wait until table loads and header changes from previous match
+            for _ in range(16):
+                page.wait_for_timeout(400)
+                snap = page.evaluate(
+                    "() => { const t = document.querySelector('table.odds-data-table') || document.querySelector('table'); "
+                    "const hdr = (document.body.innerText || '').slice(0, 180); "
+                    "const rows = t ? [...t.querySelectorAll('tr')].map(r => [...r.children].map(c => c.innerText.trim())) : []; "
+                    "return { hdr, rows }; }"
+                )
+                hdr = snap.get("hdr", "") if isinstance(snap, dict) else ""
+                raw_rows = snap.get("rows", []) if isinstance(snap, dict) else []
+                companies = parse_bookmaker_table_rows(raw_rows)
+                if companies and (idx == 0 or hdr != prev_header_sig):
+                    prev_header_sig = hdr
+                    break
+            else:
+                companies = []
             if companies:
                 anchor_hist = None
                 try:
                     anchor_hist = scrape_anchor_history(page, companies)
                 except Exception:
                     anchor_hist = None
-                key = mnum or f"bf:{bf_id}"
+                key = mnum if (mnum and mnum not in results) else f"bf:{bf_id}"
                 results[key] = {
                     "match_num": mnum,
                     "bf_id": bf_id,
@@ -794,10 +802,14 @@ def scrape_bookmaker_odds(page, folder):
                     "companies": companies,
                     "anchor_history": anchor_hist,
                 }
+                h_tag = f" +{anchor_hist['company']}真初" if anchor_hist else ""
+                print(f"机构指数 {key}({meta.get('home','')}vs{meta.get('away','')}) {len(companies)}家{h_tag}", flush=True)
+            else:
+                print(f"机构指数 {mnum or bf_id} 无有效表格数据", flush=True)
         except Exception as err:
             print(f"机构指数 {mnum or bf_id} 跳过: {type(err).__name__}", flush=True)
         if idx < len(selected) - 1:
-            page.wait_for_timeout(1800)
+            page.wait_for_timeout(1600)
 
     if results:
         payload = {"updated_at": int(time.time()), "matches": results}
