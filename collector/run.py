@@ -829,8 +829,8 @@ def scrape_match_top10(page, bf_id, market):
     try:
         trusted(page)
         page.evaluate("h => { location.hash = h; }", route)
-        for attempt in range(14):
-            page.wait_for_timeout(350)
+        for attempt in range(20):
+            page.wait_for_timeout(400)
             snap = page.evaluate(js_read)
             if not isinstance(snap, dict) or not snap.get("has_pre"):
                 continue
@@ -840,8 +840,8 @@ def scrape_match_top10(page, bf_id, market):
                 snap2 = page.evaluate(js_read)
                 parsed2 = parse_top10_rows((snap2 or {}).get("rows") or [], market)
                 return parsed2 or parsed
-            # Angular mounts empty "暂无数据" placeholders before XHR finishes; only exit early after ~2.8s
-            if attempt >= 7 and int(snap.get("no_data") or 0) >= expected_empty:
+            # Angular lazy-loads the grid module on first match and mounts empty placeholders before XHR finishes
+            if attempt >= 10 and int(snap.get("no_data") or 0) >= expected_empty:
                 return None
     except Exception:
         return None
