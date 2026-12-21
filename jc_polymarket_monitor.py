@@ -5044,6 +5044,7 @@ def main():
         else f"<div style='background:#fff;padding:20px;border-radius:8px;text-align:center;color:#64748b;'>今日【{target_wk}】期次比赛已全部开赛或暂未开售。</div>"
     )
     frozen_badge = f"　<span style='color:#94a3b8;font-size:14px;font-weight:500;'>已开赛归档 {frozen_cnt} 场</span>" if frozen_cnt else ""
+    banner_html, banner_cid = _build_email_banner_block()
 
     html = f"""
     <html><head><meta name="viewport" content="width=device-width,initial-scale=1.0">
@@ -5051,6 +5052,7 @@ def main():
     <body style="margin:0;background:#f7f6f3;color:#37352f;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;">
     <div style="background:#f7f6f3;color:#37352f;padding:16px 12px 48px;overflow-wrap:anywhere;word-wrap:break-word;font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums;">
       <div style="max-width:780px;margin:0 auto;">
+        {banner_html}
         <div style="padding:16px;margin-bottom:16px;background:#ffffff;border:1px solid #e9e7e4;border-radius:4px;">
           <div style="color:#1b7ea8;font-size:12px;font-weight:600;">绿茵风向标　/　{target_wk}赛前快照</div>
           <div style="font-size:22px;font-weight:600;color:#37352f;margin:6px 0;">未开赛 {len(items)} 场　<span style="color:#eb5757;">当前异动 {anomaly_cnt} 场</span>{frozen_badge}<div style="font-size:13px;color:#6f6b63;font-weight:400;">{change_summary}</div></div>
@@ -5073,6 +5075,8 @@ def main():
 
     subject = f"【绿茵风向标】{target_wk}赛事信号 ({now_bj.strftime('%m-%d %H:%M')} | {change_summary})"
     email_html, inline_imgs = _embed_email_logos_as_cid(html)
+    if banner_cid is not None:
+        inline_imgs = [banner_cid] + list(inline_imgs)
     if inline_imgs:
         msg = MIMEMultipart("related")
         msg.attach(MIMEText(email_html, "html", "utf-8"))
@@ -5102,6 +5106,29 @@ def main():
     if last_smtp_err is not None:
         raise last_smtp_err
     print(f"发送成功 | 今日【{target_wk}】{len(items)} 场 | 选号盈亏 {jc_off_cnt} 场 | 捷报 {ns_matched_cnt} 场 | 必发(Arb {arb_matched_cnt}/500 {bf500_cnt}) | PM {matched_cnt} 场 | {ai_mode}")
+
+
+def _build_email_banner_block() -> tuple[str, tuple[str, bytes, str] | None]:
+    """构建顶部可点击循环动图横幅（内嵌 CID GIF，点击跳转实时网页终端，不改动任何业务数据）。"""
+    banner_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "email_banner.gif")
+    try:
+        with open(banner_path, "rb") as f:
+            gif_bytes = f.read()
+    except OSError:
+        return "", None
+    if not gif_bytes.startswith((b"GIF87a", b"GIF89a")):
+        return "", None
+    raw_url = os.getenv("DASHBOARD_URL", "").strip()
+    target_url = raw_url if raw_url.startswith(("https://", "http://")) else "https://2017liuzp.github.io/jc-polymarket-monitor/"
+    safe_url = html_lib.escape(target_url, quote=True)
+    cid = "banner_hero@jcmon"
+    block = (
+        "<div style='margin-bottom:14px;border-radius:6px;overflow:hidden;border:1px solid #e9e7e4;background:#ffffff;'>"
+        f"<a href='{safe_url}' target='_blank' rel='noopener noreferrer' style='display:block;text-decoration:none;border:0;'>"
+        f"<img src='cid:{cid}' alt='绿茵风向标 · 点击进入实时终端' style='width:100%;height:auto;display:block;border:0;' />"
+        "</a></div>"
+    )
+    return block, (cid, gif_bytes, "gif")
 
 
 def _embed_email_logos_as_cid(html: str) -> tuple[str, list[tuple[str, bytes, str]]]:
