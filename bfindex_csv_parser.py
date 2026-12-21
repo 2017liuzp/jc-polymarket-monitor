@@ -5,6 +5,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 BJ_TZ = timezone(timedelta(hours=8))
 # 优先竞彩赛事导出（带周X编号，匹配最准），其次兼容“今日赛事”等其它导出
@@ -706,6 +707,186 @@ def summarize_std_big_trades(trades: list[dict]) -> dict[str, dict[str, int | fl
                 summary[side_key]["major_sell"] = int(summary[side_key]["major_sell"]) + w_amt
 
     return summary
+
+
+def summarize_ou_big_trades(trades: list[dict]) -> dict[str, Any] | None:
+    """
+    统计 BFindex 大小盘（market == '大小'）大额交易中 大球/小球 的 买/卖/换手(平/中)、
+    时间加权额、临场3h额、单笔最大占比(pct)及主力单统计（限量样本，仅描述已观察记录）。
+    """
+    summary: dict[str, dict[str, int | float | list[float]]] = {
+        "over": {"buy": 0, "sell": 0, "weighted_buy": 0, "weighted_sell": 0, "late_buy": 0, "late_sell": 0, "turnover": 0, "max_pct": 0.0, "major_sell": 0, "major_buy": 0, "count": 0},
+        "under": {"buy": 0, "sell": 0, "weighted_buy": 0, "weighted_sell": 0, "late_buy": 0, "late_sell": 0, "turnover": 0, "max_pct": 0.0, "major_sell": 0, "major_buy": 0, "count": 0},
+    }
+    side_counts: dict[tuple[str, str], int] = {}
+    total_trades = 0
+    for t in trades or []:
+        if t.get("market") != "大小":
+            continue
+        opt = str(t.get("option") or "").strip().lower()
+        side_key = "over" if ("大" in opt or "over" in opt) else ("under" if ("小" in opt or "under" in opt) else None)
+        if not side_key:
+            continue
+        total_trades += 1
+        attr = str(t.get("side") or "").strip()
+        amt = int(t.get("amount") or 0)
+        pct = float(t.get("pct") or 0.0)
+        hrs = t.get("hours_before_kickoff")
+        w = _big_trade_time_weight(hrs)
+        w_amt = int(round(amt * w))
+        is_late = (hrs is not None and hrs <= 3.0)
+        bucket = summary[side_key]
+        bucket["count"] = int(bucket["count"]) + 1
+        if pct > float(bucket["max_pct"]):
+            bucket["max_pct"] = round(pct, 1)
+        if attr == "买":
+            bucket["buy"] = int(bucket["buy"]) + amt
+            bucket["weighted_buy"] = int(bucket["weighted_buy"]) + w_amt
+            if is_late:
+                bucket["late_buy"] = int(bucket["late_buy"]) + amt
+            side_counts[(side_key, "买")] = side_counts.get((side_key, "买"), 0) + 1
+            if pct >= 10.0:
+                bucket["major_buy"] = int(bucket["major_buy"]) + w_amt
+        elif attr == "卖":
+            bucket["sell"] = int(bucket["sell"]) + amt
+            bucket["weighted_sell"] = int(bucket["weighted_sell"]) + w_amt
+            if is_late:
+                bucket["late_sell"] = int(bucket["late_sell"]) + amt
+            side_counts[(side_key, "卖")] = side_counts.get((side_key, "卖"), 0) + 1
+            if pct >= 10.0:
+                bucket["major_sell"] = int(bucket["major_sell"]) + w_amt
+        elif attr in ("平", "中"):
+            bucket["turnover"] = int(bucket["turnover"]) + amt
+
+    if not total_trades:
+        return None
+
+    for t in trades or []:
+        if t.get("market") != "大小":
+            continue
+        opt = str(t.get("option") or "").strip().lower()
+        side_key = "over" if ("大" in opt or "over" in opt) else ("under" if ("小" in opt or "under" in opt) else None)
+        if not side_key:
+            continue
+        attr = str(t.get("side") or "").strip()
+        pct = float(t.get("pct") or 0.0)
+        amt = int(t.get("amount") or 0)
+        w_amt = int(round(amt * _big_trade_time_weight(t.get("hours_before_kickoff"))))
+        if 5.0 <= pct < 10.0 and side_counts.get((side_key, attr), 0) >= 2:
+            if attr == "买":
+                summary[side_key]["major_buy"] = int(summary[side_key]["major_buy"]) + w_amt
+            elif attr == "卖":
+                summary[side_key]["major_sell"] = int(summary[side_key]["major_sell"]) + w_amt
+
+    parts: list[str] = []
+    for k, cn in (("over", "大球"), ("under", "小球")):
+        b = summary[k]
+        segs = []
+        if b["buy"]:
+            segs.append(f"买${int(b['buy']):,}")
+        if b["sell"]:
+            segs.append(f"卖${int(b['sell']):,}")
+        if b["turnover"]:
+            segs.append(f"平/中${int(b['turnover']):,}")
+        if segs:
+            pct_s = f"(最大占比{b['max_pct']:.0f}%)" if float(b["max_pct"]) >= 5.0 else ""
+            parts.append(f"{cn}{' '.join(segs)}{pct_s}")
+
+    return {
+        "over": summary["over"],
+        "under": summary["under"],
+        "total_trades": total_trades,
+        "summary_text": " / ".join(parts) + "（限量样本）" if parts else "",
+    }
+
+
+def _extract_ou_snapshot(ou: dict | None) -> dict[str, float] | None:
+    if not isinstance(ou, dict):
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)", str(ou.get("line") or ""))
+    if not m:
+        return None
+    line = float(m.group(1))
+    ov = ou.get("over") if isinstance(ou.get("over"), dict) else {}
+    un = ou.get("under") if isinstance(ou.get("under"), dict) else {}
+    op = ov.get("price") or ov.get("bid_price")
+    up = un.get("price") or un.get("bid_price")
+    try:
+        op_f = float(op) if op and float(op) > 1.0 else None
+        up_f = float(up) if up and float(up) > 1.0 else None
+    except (TypeError, ValueError):
+        return None
+    if op_f is None or up_f is None:
+        return None
+    return {
+        "line": line,
+        "over_price": round(op_f, 2),
+        "under_price": round(up_f, 2),
+        "total_vol": float(ou.get("total_vol") or 0.0),
+    }
+
+
+def analyze_ou_trajectory(
+    cur_ou: dict | None,
+    init_ou: dict | None = None,
+    prev_ou: dict | None = None,
+) -> dict[str, Any] | None:
+    """
+    分析大小球盘口从初盘到即盘的线位变化与水位变化（分离 line 与 price，避免把升盘高水误判为大球走热）。
+    """
+    cur = _extract_ou_snapshot(cur_ou)
+    if not cur:
+        return None
+    ini = _extract_ou_snapshot(init_ou) or _extract_ou_snapshot(prev_ou)
+    if not ini:
+        return {
+            "line": cur["line"],
+            "over_price": cur["over_price"],
+            "under_price": cur["under_price"],
+            "line_delta": 0.0,
+            "over_delta": 0.0,
+            "under_delta": 0.0,
+            "signal": "单时点报价",
+            "text": f"即({cur['line']:g} | 大{cur['over_price']:.2f}/小{cur['under_price']:.2f})",
+        }
+
+    line_d = round(cur["line"] - ini["line"], 2)
+    ov_d = round(cur["over_price"] - ini["over_price"], 2)
+    un_d = round(cur["under_price"] - ini["under_price"], 2)
+
+    if line_d >= 0.25:
+        if cur["over_price"] >= 2.00:
+            signal = "升盘高水(防诱大/分歧)"
+        else:
+            signal = "升盘稳水(大球预期走强)"
+    elif line_d <= -0.25:
+        if cur["under_price"] <= 1.88:
+            signal = "降盘低水(小球预期走强)"
+        else:
+            signal = "降盘高水(分歧观察)"
+    else:
+        if ov_d <= -0.06 and un_d >= 0.04:
+            signal = "平盘大球降水(大球走热)"
+        elif un_d <= -0.06 and ov_d >= 0.04:
+            signal = "平盘小球降水(小球走热)"
+        else:
+            signal = "平盘稳水"
+
+    text = (
+        f"初({ini['line']:g} | 大{ini['over_price']:.2f}/小{ini['under_price']:.2f}) -> "
+        f"即({cur['line']:g} | 大{cur['over_price']:.2f}/小{cur['under_price']:.2f}) [{signal}]"
+    )
+    return {
+        "init_line": ini["line"],
+        "line": cur["line"],
+        "over_price": cur["over_price"],
+        "under_price": cur["under_price"],
+        "line_delta": line_d,
+        "over_delta": ov_d,
+        "under_delta": un_d,
+        "signal": signal,
+        "text": text,
+    }
 
 
 def _legacy_uid(t: dict) -> str:

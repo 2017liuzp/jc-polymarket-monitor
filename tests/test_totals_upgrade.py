@@ -1,0 +1,176 @@
+import math
+import unittest
+
+from bfindex_csv_parser import analyze_ou_trajectory, summarize_ou_big_trades
+from modeling.dixon_coles import (
+    build_score_matrix,
+    compare_totals_markets,
+    compute_goal_tempo_adjustments,
+    derive_total_goals_distribution,
+    devig_jqs_odds,
+)
+from modeling.evaluator import (
+    brier_score_ou25,
+    build_evaluation_html,
+    evaluate_settled_records,
+    log_loss_ou25,
+)
+from modeling.monitor_adapter import build_quant_html
+from modeling.signal_engine import MatchInput, analyze_match, format_brief_for_ai
+
+
+class TotalsUpgradeTests(unittest.TestCase):
+    def test_bivariate_poisson_increases_dispersion_and_tails(self):
+        m0 = build_score_matrix(1.5, 1.2, rho=-0.05, max_goals=8, lam_shared=0.0)
+        m1 = build_score_matrix(1.5, 1.2, rho=-0.05, max_goals=8, lam_shared=0.15)
+        d0 = derive_total_goals_distribution(m0)
+        d1 = derive_total_goals_distribution(m1)
+        self.assertAlmostEqual(sum(d1["buckets"].values()), 1.0, places=5)
+        # Bivariate Poisson shared tempo increases total-goals dispersion (Var / Mean)
+        self.assertGreater(d1["dispersion"], d0["dispersion"])
+        # Tail mass at 4+ goals is higher under positive shared tempo
+        tail0 = sum(d0["buckets"][k] for k in ("4球", "5球", "6球", "7+球"))
+        tail1 = sum(d1["buckets"][k] for k in ("4球", "5球", "6球", "7+球"))
+        self.assertGreater(tail1, tail0)
+        self.assertIn("2.25", d1["ou_curve"])
+        self.assertIn("2.75", d1["ou_curve"])
+
+    def test_tempo_and_regression_adjustments(self):
+        high_press = {
+            "available": True,
+            "home": {"ppda": 8.5, "field_tilt": 0.54, "finishing_luck": 0.45, "gk_luck": 0.0},
+            "away": {"ppda": 9.8, "field_tilt": 0.46, "finishing_luck": -0.40, "gk_luck": 0.35},
+        }
+        adj = compute_goal_tempo_adjustments(high_press)
+        self.assertGreaterEqual(adj["lam_shared"], 0.12)
+        self.assertGreater(adj["tempo_mult"], 1.0)
+        self.assertLess(adj["reg_h_mult"], 1.0)  # positive finishing_luck shrinks downward
+        self.assertGreater(adj["reg_a_mult"], 1.0)  # negative finishing_luck rebounds upward
+        self.assertTrue(adj["notes"])
+
+        siege_vs_bus = {
+            "available": True,
+            "home": {"ppda": 9.0, "field_tilt": 0.66},
+            "away": {"ppda": 15.2, "field_tilt": 0.34},
+        }
+        adj2 = compute_goal_tempo_adjustments(siege_vs_bus)
+        self.assertLessEqual(adj2["lam_shared"], 0.03)
+        self.assertLess(adj2["tempo_mult"], 1.0)
+
+    def test_power_devig_jqs_and_market_comparison(self):
+        jqs = {
+            "0球": 11.0, "1球": 4.8, "2球": 3.4, "3球": 3.6,
+            "4球": 5.2, "5球": 9.5, "6球": 18.0, "7+球": 28.0,
+        }
+        jm = devig_jqs_odds(jqs)
+        self.assertIsNotNone(jm)
+        self.assertAlmostEqual(sum(jm["probs"].values()), 1.0, places=5)
+        # Power devig removes favorite-longshot bias: 7+ tail must be smaller than multiplicative
+        mult_7p = (1.0 / 28.0) / sum(1.0 / o for o in jqs.values())
+        self.assertLess(jm["probs"]["7+球"], mult_7p)
+        self.assertGreater(jm["implied_mean"], 2.0)
+        self.assertLess(jm["implied_mean"], 3.5)
+
+        mat = build_score_matrix(1.8, 1.3, rho=-0.05, lam_shared=0.10)
+        dist = derive_total_goals_distribution(mat)
+        cmp = compare_totals_markets(
+            dist,
+            jqs_odds=jqs,
+            pm_totals={"2.5球": {"over_prob": 52.0, "vol": 8500}, "3.5球": {"over_prob": 30.0, "vol": 3200}},
+        )
+        self.assertIsNotNone(cmp)
+        self.assertEqual(len(cmp["pm_totals_curve"]), 2)
+        self.assertEqual(len(cmp["jqs_ev_all"]), 8)
+
+    def test_bfindex_ou_big_trades_and_trajectory(self):
+        trades = [
+            {"market": "标盘", "option": "主胜", "side": "买", "amount": 50000, "pct": 20.0, "hours_before_kickoff": 2.0},
+            {"market": "大小", "option": "大", "side": "买", "amount": 16000, "pct": 12.0, "hours_before_kickoff": 2.0},
+            {"market": "大小", "option": "小", "side": "卖", "amount": 8000, "pct": 25.0, "hours_before_kickoff": 4.0},
+        ]
+        ou_sum = summarize_ou_big_trades(trades)
+        self.assertIsNotNone(ou_sum)
+        self.assertEqual(ou_sum["over"]["buy"], 16000)
+        self.assertEqual(ou_sum["over"]["late_buy"], 16000)
+        self.assertEqual(ou_sum["under"]["sell"], 8000)
+        self.assertIn("限量样本", ou_sum["summary_text"])
+
+        init_ou = {"line": "2.5球", "over": {"price": 1.92}, "under": {"price": 1.96}, "total_vol": 20000}
+        cur_ou = {"line": "2.75球", "over": {"price": 2.05}, "under": {"price": 1.84}, "total_vol": 45000}
+        traj = analyze_ou_trajectory(cur_ou, init_ou)
+        self.assertIsNotNone(traj)
+        self.assertEqual(traj["line_delta"], 0.25)
+        self.assertIn("升盘高水", traj["signal"])
+
+    def test_analyze_match_totals_brief_and_html(self):
+        jqs = {
+            "0球": 11.0, "1球": 4.8, "2球": 3.4, "3球": 3.6,
+            "4球": 5.2, "5球": 9.5, "6球": 18.0, "7+球": 28.0,
+        }
+        ou_traj = analyze_ou_trajectory(
+            {"line": "2.5球", "over": {"price": 1.82}, "under": {"price": 2.06}},
+            {"line": "2.5球", "over": {"price": 1.92}, "under": {"price": 1.95}},
+        )
+        ou_flow = summarize_ou_big_trades(
+            [{"market": "大小", "option": "大", "side": "买", "amount": 12000, "pct": 14.0, "hours_before_kickoff": 1.5}]
+        )
+        inp = MatchInput(
+            league="英超",
+            home="阿森纳",
+            away="切尔西",
+            euro_odds=(1.85, 3.60, 4.20),
+            jc_odds=(1.70, 3.45, 3.90),
+            asian_str="平博：主(-0.5) 1.88 | 客 2.02",
+            total_line=2.5,
+            total_odds=(1.82, 2.06),
+            jqs_odds=jqs,
+            pm_totals={"2.5球": {"over_prob": 56.0, "vol": 12000}},
+            bf_big_trade_ou=ou_flow,
+            ou_lean=ou_traj,
+            anchor_source="Pinnacle",
+        )
+        res = analyze_match(inp, enable_network=False)
+        ta = (res.get("goals") or {}).get("totals_analysis")
+        self.assertIsNotNone(ta)
+        self.assertIsNotNone(ta.get("jqs_market"))
+        brief = format_brief_for_ai(res)
+        self.assertIn("总进球/大小球模型", brief)
+        self.assertIn("竞彩Power去水均值", brief)
+        self.assertIn("平盘大球降水", brief)
+        self.assertIn("BF大小大单", brief)
+
+        html = build_quant_html(res)
+        self.assertIn("大小球与总进球", html)
+        self.assertNotIn("白话解读与建议方向", html)
+
+    def test_evaluator_ou25_and_total_goals_metrics(self):
+        self.assertAlmostEqual(brier_score_ou25(0.6, 3), 0.16, places=6)
+        self.assertAlmostEqual(log_loss_ou25(0.6, 3), -math.log(0.6), places=5)
+        rows = [
+            {
+                "status": "settled", "result": "主胜", "score": "2:1",
+                "euro_h": "1.9", "euro_d": "3.5", "euro_a": "4.0",
+                "model_h": "0.52", "model_d": "0.26", "model_a": "0.22",
+                "model_over_25": "0.60", "model_exp_total": "2.80",
+            },
+            {
+                "status": "settled", "result": "平局", "score": "1:0",
+                "euro_h": "2.2", "euro_d": "3.2", "euro_a": "3.4",
+                "model_h": "0.42", "model_d": "0.29", "model_a": "0.29",
+                "model_over_25": "0.40", "model_exp_total": "2.20",
+            },
+        ]
+        ev = evaluate_settled_records(rows)
+        te = ev["totals_eval"]
+        self.assertEqual(te["ou25_n"], 2)
+        self.assertAlmostEqual(te["ou25_brier"], 0.16, places=4)
+        self.assertAlmostEqual(te["ou25_hit_rate"], 1.0, places=4)
+        self.assertEqual(te["exp_total_n"], 2)
+        self.assertAlmostEqual(te["exp_total_mae"], 0.7, places=4)
+        self.assertAlmostEqual(te["exp_total_bias"], 0.5, places=4)
+        html = build_evaluation_html(ev)
+        self.assertIn("大小球/总进球回测校准", html)
+
+
+if __name__ == "__main__":
+    unittest.main()

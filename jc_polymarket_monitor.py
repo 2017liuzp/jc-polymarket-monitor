@@ -32,6 +32,8 @@ from bfindex_csv_parser import (
     annotate_big_trades_delta, recent_trade_window, window_html,
     build_bfindex_html,
     build_bfindex_ai_brief,
+    summarize_ou_big_trades,
+    analyze_ou_trajectory,
 )
 try:
     from modeling.monitor_adapter import (
@@ -1447,6 +1449,13 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
         quant = it.get("quant") or {}
         blended = ((quant.get("probs") or {}).get("blended_1x2")) or {}
         model_h, model_d, model_a = [blended.get(s, "") for s in ("home", "draw", "away")]
+        goals_q = quant.get("goals") or {}
+        ta_q = goals_q.get("totals_analysis") or {}
+        ou25_curve = ((ta_q.get("model_distribution") or {}).get("ou_curve") or {}).get("2.5") or {}
+        model_exp_total = goals_q.get("expected_total", "")
+        model_over_25 = ou25_curve.get("over_prob", "")
+        if model_over_25 == "" and isinstance(goals_q.get("recommended_scores"), dict):
+            model_over_25 = goals_q["recommended_scores"].get("over_25_prob", "")
         alert = quant.get("upset_alert") or {}
         upset_score_val = alert.get("score", "") if alert.get("favorite") else ""
         pick = decision.get("primary_1x2")
@@ -1492,6 +1501,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
             "favorite_hit": old.get("favorite_hit", ""), "upset_hit": old.get("upset_hit", ""),
             "status": "pending",
             "model_h": model_h, "model_d": model_d, "model_a": model_a,
+            "model_exp_total": model_exp_total, "model_over_25": model_over_25,
             "upset_score": upset_score_val, "signal_side": sig_side, "signal_entry_odds": sig_entry,
         }
         if not audit.open_for_prediction(jc):
@@ -2983,6 +2993,8 @@ def _build_match_brief(it: dict) -> dict:
         "pinnacle_price_discovery": jc.get("pin_factor") or None,
         "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": None if bfindex_brief or bf500_brief else bf_arb_brief, "betfair_500_volume": None if bfindex_brief else bf500_brief,
         "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
+        "ou_lean": (jc.get("ou_lean") or {}).get("text") or None,
+        "bf_big_trades_ou": (jc.get("bf_big_trades_ou") or {}).get("summary_text") or None,
         "nowscore_euro": jc.get("ns_euro") or None, "nowscore_asian": jc.get("ns_asian") or None,
         "cross_validation": it["cross_data"], "signal_tags": it["signal_tags"],
         "web_injury_note": jc.get("web_injury_note") or None,
@@ -3093,6 +3105,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         "【赛前量化底模与三市场联合判读规则（AH × O/U × 1X2）】\n"
         "- 区分球队历史、统计摘要和市场反演。仅有市场输入时，不能称为独立基本面或用反演比分重复确认原判断。\n"
         "- 盘口联合画像：深让(-1及以上)+低总球预期(<=2.45)警惕强队1-0/2-0小胜难穿让球盘；浅让(0~±0.25)+高总球预期(>=2.75)警惕开放对攻与双方进球/大平；盘口“线位变化”与“水位变化”必须分开读，升盘同时伴随高水不等同于市场更看好，严禁仅凭单边升盘或降水直接推导大球或稳胜。\n"
+        "- 大小球与总进球专项规则：核对 `总进球/大小球模型` 中的 1.5/2.5/3.5 曲线、二元泊松节奏 λ3 与离散系数 D、竞彩 Power 去水总球均值及 `ou_lean` 大小盘初即变盘轨迹；BF大小大单仅属近60分钟限量样本，需与盘口和量化均值交叉验证，不得孤立断定大球或小球。\n"
         "- 证据分级约束：若 quant_prematch_model 显示证据等级为 C/D 级或存在明显三市场背离，严禁给出 ★★★★ 及以上高信心评级，且不得选入稳胆。\n"
         "- 比分联合推演规则（O/U × BTTS × 平局 × 冷门）：必须参考 `条件推演比分` 并与自身方向一致——若大2.5球>=60%且热门无冷门风险，比分倾向热门大胜/双方进球（如 2:1 / 3:1 / 3:2，零封低BTTS时看 2:0 / 3:0）；若小球概率高(大2.5<=42%)则反推 1:0 / 2:0 / 1:1 / 0:0；若平局概率>=28%必须保留对应平局比分（1:1 / 0:0 / 2:2）；若存在退盘/高冷门风险则必须覆盖防冷比分（如 0:1 / 1:2 / 1:1）。\n"
         "【早盘 vs 临场观点演变规则（核心要求）】\n"
@@ -4425,8 +4438,15 @@ def main():
             matched_bt, bt_snap = annotate_big_trades_delta(matched_bt, prev_bt_snap)
             jc["bf_big_trades"] = matched_bt
             jc["bf_big_trades_delta"] = bt_snap
+            jc["bf_big_trades_ou"] = summarize_ou_big_trades(matched_bt)
             if isinstance(jc.get("bfindex"), dict):
                 jc["bfindex"] = dict(jc["bfindex"], big_trades=matched_bt, big_trades_delta=bt_snap)
+        cur_bf_ou = (jc.get("bfindex") or {}).get("ou") if isinstance(jc.get("bfindex"), dict) else None
+        jc["ou_lean"] = analyze_ou_trajectory(
+            cur_bf_ou,
+            init_d.get("bf_ou") if isinstance(init_d, dict) else None,
+            prev_d.get("bf_ou") if isinstance(prev_d, dict) else None,
+        )
 
         rate_info = jc_rate_map.get(jc["match_num"]) if isinstance(jc_rate_map.get(jc["match_num"]), dict) else {}
         if not jc["jqs"] and rate_info.get("ttg"):
@@ -4511,6 +4531,7 @@ def main():
             "had": jc["had"], "hhad": jc["hhad"], "euro": jc["euro"], "euro_pin": jc["euro_pin"], "asian": jc["asian"],
             "ns_euro": jc["ns_euro"], "ns_asian": jc["ns_asian"], "jqs": jc["jqs"], "bf": jc["bf"],
             "bf_big_trades": bt_snap or (prev_d.get("bf_big_trades") if isinstance(prev_d, dict) else None),
+            "bf_ou": cur_bf_ou or (prev_d.get("bf_ou") if isinstance(prev_d, dict) else None),
             "pm": pm_data, "ai_verdict": prev_d.get("ai_verdict", ""),
         }
         if not init_d:
@@ -4520,6 +4541,8 @@ def main():
                 init_d = dict(init_d, euro=jc["euro"], euro_feed=jc["euro_feed"])
             if not init_d.get("euro_pin") and jc["euro_pin"]:
                 init_d = dict(init_d, euro_pin=jc["euro_pin"], pin_feed=jc["pin_feed"])
+            if not init_d.get("bf_ou") and cur_bf_ou:
+                init_d = dict(init_d, bf_ou=cur_bf_ou)
 
         anomalies = detect_anomalies(jc, init_d, prev_d, pm_data, euro_flag)
         if pm_data:

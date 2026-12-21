@@ -32,21 +32,43 @@ def build_score_matrix(
     lam_away: float,
     rho: float = -0.06,
     max_goals: int = 8,
+    lam_shared: float = 0.0,
 ) -> list[list[float]]:
-    """Build normalized (max_goals+1)x(max_goals+1) joint scoreline probability matrix."""
+    """
+    Build normalized (max_goals+1)x(max_goals+1) joint scoreline probability matrix.
+    Supports Karlis & Ntzoufras (2003) Bivariate Poisson shared tempo parameter `lam_shared` >= 0:
+      X = Z1 + Z3, Y = Z2 + Z3 with Z1~Pois(lh-ls), Z2~Pois(la-ls), Z3~Pois(ls)
+    which preserves E[X]=lh, E[Y]=la while inducing positive covariance Cov(X,Y)=ls
+    and total-goals overdispersion Var(X+Y) = lh + la + 2*ls.
+    When lam_shared == 0.0, reduces identically to classic Dixon-Coles (1997).
+    """
     lh = max(0.05, min(float(lam_home), 6.0))
     la = max(0.05, min(float(lam_away), 6.0))
     r = max(-0.20, min(float(rho), 0.15))
+    ls = max(0.0, min(float(lam_shared or 0.0), 0.35 * min(lh, la), 0.35))
 
-    ph = [_poisson_pmf(i, lh) for i in range(max_goals + 1)]
-    pa = [_poisson_pmf(j, la) for j in range(max_goals + 1)]
+    if ls > 1e-9:
+        p1 = [_poisson_pmf(k, max(0.02, lh - ls)) for k in range(max_goals + 1)]
+        p2 = [_poisson_pmf(k, max(0.02, la - ls)) for k in range(max_goals + 1)]
+        p3 = [_poisson_pmf(k, ls) for k in range(max_goals + 1)]
+        raw_grid = [
+            [
+                sum(p1[i - k] * p2[j - k] * p3[k] for k in range(min(i, j) + 1))
+                for j in range(max_goals + 1)
+            ]
+            for i in range(max_goals + 1)
+        ]
+    else:
+        ph = [_poisson_pmf(i, lh) for i in range(max_goals + 1)]
+        pa = [_poisson_pmf(j, la) for j in range(max_goals + 1)]
+        raw_grid = [[ph[i] * pa[j] for j in range(max_goals + 1)] for i in range(max_goals + 1)]
 
     matrix: list[list[float]] = []
     total = 0.0
     for i in range(max_goals + 1):
         row = []
         for j in range(max_goals + 1):
-            p = ph[i] * pa[j] * dixon_coles_tau(i, j, lh, la, r)
+            p = raw_grid[i][j] * dixon_coles_tau(i, j, lh, la, r)
             row.append(p)
             total += p
         matrix.append(row)
@@ -280,17 +302,19 @@ class DixonColesModel:
         handicap_odds: tuple[float, float] | None = None,
         total_line: float = 2.5,
         total_odds: tuple[float, float] | None = None,
+        lam_shared: float = 0.0,
     ) -> dict[str, Any]:
         lam_h, lam_a = self.expected_goals(home_key, away_key)
         lam_h = max(0.10, lam_h * lam_h_mult)
         lam_a = max(0.10, lam_a * lam_a_mult)
-        mat = build_score_matrix(lam_h, lam_a, rho=self.rho)
+        mat = build_score_matrix(lam_h, lam_a, rho=self.rho, lam_shared=lam_shared)
 
         out: dict[str, Any] = {
             "lambda_home": round(lam_h, 4),
             "lambda_away": round(lam_a, 4),
             "expected_total": round(lam_h + lam_a, 4),
             "rho": round(self.rho, 4),
+            "lam_shared": round(float(lam_shared or 0.0), 4),
             "btts_prob": derive_btts_from_matrix(mat),
             "probs_1x2": derive_1x2_from_matrix(mat),
             "over_under": derive_over_under_from_matrix(
@@ -454,6 +478,7 @@ def predict_from_summary_stats(
     handicap_odds: tuple[float, float] | None = None,
     total_line: float = 2.5,
     total_odds: tuple[float, float] | None = None,
+    lam_shared: float = 0.0,
 ) -> dict[str, Any]:
     """
     Fallback Dixon-Coles prediction when only team-level summary stats (e.g. FotMob / Understat table)
@@ -478,12 +503,13 @@ def predict_from_summary_stats(
     lam_h = max(0.15, avg * math.sqrt(home_adv) * att_h * def_a * lam_h_mult)
     lam_a = max(0.15, avg / math.sqrt(home_adv) * att_a * def_h * lam_a_mult)
 
-    mat = build_score_matrix(lam_h, lam_a, rho=rho)
+    mat = build_score_matrix(lam_h, lam_a, rho=rho, lam_shared=lam_shared)
     out: dict[str, Any] = {
         "lambda_home": round(lam_h, 4),
         "lambda_away": round(lam_a, 4),
         "expected_total": round(lam_h + lam_a, 4),
         "rho": rho,
+        "lam_shared": round(float(lam_shared or 0.0), 4),
         "btts_prob": derive_btts_from_matrix(mat),
         "probs_1x2": derive_1x2_from_matrix(mat),
         "over_under": derive_over_under_from_matrix(
@@ -700,5 +726,305 @@ def diagnose_market_coherence(
         "profile": profile,
         "max_1x2_gap": round(max_1x2_gap, 4),
         "has_divergence": bool(warnings),
+        "warnings": warnings,
+    }
+
+
+JQS_BUCKETS: tuple[tuple[str, float], ...] = (
+    ("0球", 0.0),
+    ("1球", 1.0),
+    ("2球", 2.0),
+    ("3球", 3.0),
+    ("4球", 4.0),
+    ("5球", 5.0),
+    ("6球", 6.0),
+    ("7+球", 7.45),
+)
+
+
+def derive_total_goals_distribution(
+    matrix: Sequence[Sequence[float]],
+    ou_lines: Sequence[float] = (1.5, 2.25, 2.5, 2.75, 3.5),
+) -> dict[str, Any]:
+    """
+    Derive exact 0..7+ total-goals PMF, moments (mean, variance, Fano dispersion D=var/mean),
+    and multi-line Over/Under curve from a joint scoreline matrix.
+    """
+    buckets: dict[str, float] = {lbl: 0.0 for lbl, _ in JQS_BUCKETS}
+    mean = 0.0
+    second_moment = 0.0
+    for i, row in enumerate(matrix):
+        for j, p in enumerate(row):
+            pf = float(p)
+            tot = i + j
+            mean += tot * pf
+            second_moment += (tot * tot) * pf
+            lbl = f"{tot}球" if tot < 7 else "7+球"
+            buckets[lbl] += pf
+
+    var = max(0.0, second_moment - mean * mean)
+    dispersion = (var / mean) if mean > 1e-9 else 1.0
+
+    ou_curve: dict[str, dict[str, float]] = {}
+    for line in ou_lines:
+        ou = derive_over_under_from_matrix(matrix, total_line=float(line))
+        ou_curve[f"{line:g}"] = {
+            "over_prob": ou["over_prob"],
+            "under_prob": ou["under_prob"],
+            "push_prob": ou["push_prob"],
+            "over_fair_odds": ou["over_fair_odds"],
+            "under_fair_odds": ou["under_fair_odds"],
+        }
+
+    return {
+        "buckets": {k: round(v, 6) for k, v in buckets.items()},
+        "expected_total": round(mean, 4),
+        "variance": round(var, 4),
+        "dispersion": round(dispersion, 4),
+        "ou_curve": ou_curve,
+    }
+
+
+def compute_goal_tempo_adjustments(tactical: dict[str, Any] | None) -> dict[str, Any]:
+    """
+    Translate Understat/FotMob tactical matchup into Bivariate Poisson shared tempo (lam_shared),
+    total-goal pace multiplier, and finishing/GK luck mean-regression diagnostics.
+    """
+    out: dict[str, Any] = {
+        "lam_shared": 0.0,
+        "tempo_mult": 1.0,
+        "reg_h_mult": 1.0,
+        "reg_a_mult": 1.0,
+        "regime": "常规节奏",
+        "notes": [],
+    }
+    if not isinstance(tactical, dict) or not tactical.get("available"):
+        return out
+
+    h = tactical.get("home") or {}
+    a = tactical.get("away") or {}
+
+    def _f(d: dict[str, Any], key: str) -> float | None:
+        v = d.get(key)
+        try:
+            return float(v) if v is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    h_ppda = _f(h, "ppda")
+    a_ppda = _f(a, "ppda")
+    h_tilt = _f(h, "field_tilt")
+    a_tilt = _f(a, "field_tilt")
+
+    lam_shared = 0.05
+    tempo_mult = 1.0
+    regime = "常规节奏"
+    notes: list[str] = []
+
+    if h_ppda is not None and a_ppda is not None:
+        if h_ppda <= 10.5 and a_ppda <= 10.5:
+            lam_shared = 0.13
+            tempo_mult = 1.05
+            regime = "双高位逼抢对攻"
+            notes.append(f"双高位逼抢(PPDA {h_ppda:.1f}/{a_ppda:.1f})推高对攻节奏")
+        elif h_ppda >= 13.5 and a_ppda >= 13.5:
+            lam_shared = 0.02
+            tempo_mult = 0.95
+            regime = "双低位防反慢节奏"
+            notes.append(f"双低位慢节奏(PPDA {h_ppda:.1f}/{a_ppda:.1f})压低总球")
+        elif (h_tilt is not None and h_tilt >= 0.58 and a_ppda >= 13.5) or (
+            a_tilt is not None and a_tilt >= 0.58 and h_ppda >= 13.5
+        ):
+            lam_shared = 0.02
+            tempo_mult = 0.96
+            regime = "控球围攻vs深度大巴"
+            notes.append("单边控球围攻遇低位大巴，压缩开放空间")
+
+    # Finishing & GK luck mean-regression diagnostics (Rathke 2017 / Wheatcroft 2021)
+    # Only apply gentle bounded shrinkage when actual goals diverge sharply from npxG.
+    h_fin = _f(h, "finishing_luck")
+    a_fin = _f(a, "finishing_luck")
+    h_gk = _f(h, "gk_luck")
+    a_gk = _f(a, "gk_luck")
+    reg_h_mult = 1.0
+    reg_a_mult = 1.0
+    if h_fin is not None and abs(h_fin) >= 0.30:
+        reg_h_mult *= max(0.95, min(1.05, 1.0 - 0.08 * h_fin))
+        notes.append(f"主队终结{'超预期回归↓' if h_fin > 0 else '欠账反弹↑'}({h_fin:+.2f}球/场)")
+    if a_fin is not None and abs(a_fin) >= 0.30:
+        reg_a_mult *= max(0.95, min(1.05, 1.0 - 0.08 * a_fin))
+        notes.append(f"客队终结{'超预期回归↓' if a_fin > 0 else '欠账反弹↑'}({a_fin:+.2f}球/场)")
+    if h_gk is not None and abs(h_gk) >= 0.30:
+        reg_a_mult *= max(0.95, min(1.05, 1.0 + 0.08 * h_gk))
+        notes.append(f"主队门将{'超神回落↑失球' if h_gk > 0 else '失常回稳↓失球'}({h_gk:+.2f})")
+    if a_gk is not None and abs(a_gk) >= 0.30:
+        reg_h_mult *= max(0.95, min(1.05, 1.0 + 0.08 * a_gk))
+        notes.append(f"客队门将{'超神回落↑失球' if a_gk > 0 else '失常回稳↓失球'}({a_gk:+.2f})")
+
+    out.update(
+        lam_shared=round(lam_shared, 4),
+        tempo_mult=round(tempo_mult, 4),
+        reg_h_mult=round(reg_h_mult, 4),
+        reg_a_mult=round(reg_a_mult, 4),
+        regime=regime,
+        notes=notes,
+    )
+    return out
+
+
+def devig_jqs_odds(jqs_odds: dict[str, Any] | None) -> dict[str, Any] | None:
+    """
+    Power-method devigging (Clarke, Kovalchik & Ingram 2017) on the 8-outcome Jingcai
+    total-goals pool (0球..7+球) to remove favorite-longshot bias on tail buckets (0, 6, 7+).
+    """
+    from modeling.devig import devig_power
+
+    if not isinstance(jqs_odds, dict) or len(jqs_odds) < 6:
+        return None
+    labels: list[str] = []
+    values: list[float] = []
+    odds_list: list[float] = []
+    for lbl, g_val in JQS_BUCKETS:
+        raw = jqs_odds.get(lbl)
+        try:
+            odd = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if odd > 1.0 and math.isfinite(odd):
+            labels.append(lbl)
+            values.append(g_val)
+            odds_list.append(odd)
+    if len(odds_list) < 6:
+        return None
+
+    res = devig_power(odds_list)
+    probs = {lbl: round(p, 6) for lbl, p in zip(labels, res.probs)}
+    mean = sum(g * p for g, p in zip(values, res.probs))
+    second = sum((g * g) * p for g, p in zip(values, res.probs))
+    var = max(0.0, second - mean * mean)
+    dispersion = (var / mean) if mean > 1e-9 else 1.0
+
+    def _over(threshold: int) -> float:
+        return round(sum(p for g, p in zip(values, res.probs) if g >= threshold), 6)
+
+    return {
+        "method": "power",
+        "overround": round(res.overround, 6),
+        "probs": probs,
+        "implied_mean": round(mean, 4),
+        "implied_var": round(var, 4),
+        "dispersion": round(dispersion, 4),
+        "implied_ou": {
+            "1.5": _over(2),
+            "2.5": _over(3),
+            "3.5": _over(4),
+        },
+    }
+
+
+def compare_totals_markets(
+    model_dist: dict[str, Any] | None,
+    jqs_odds: dict[str, Any] | None = None,
+    pm_totals: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """
+    Compare model total-goals distribution against Power-devigged Jingcai JQS (0..7+)
+    and Polymarket multi-line totals (1.5/2.5/3.5), returning per-bucket EV and divergences.
+    """
+    if not isinstance(model_dist, dict) or not model_dist.get("buckets"):
+        return None
+
+    jqs_market = devig_jqs_odds(jqs_odds)
+    model_buckets = model_dist["buckets"]
+    jqs_ev_rows: list[dict[str, Any]] = []
+    if isinstance(jqs_odds, dict):
+        for lbl, _ in JQS_BUCKETS:
+            try:
+                odd = float(jqs_odds.get(lbl) or 0)
+            except (TypeError, ValueError):
+                continue
+            if odd <= 1.0:
+                continue
+            mp = float(model_buckets.get(lbl, 0.0))
+            mkt_p = float((jqs_market or {}).get("probs", {}).get(lbl, 0.0))
+            ev = mp * odd - 1.0
+            jqs_ev_rows.append(
+                {
+                    "bucket": lbl,
+                    "odds": round(odd, 2),
+                    "model_prob": round(mp, 4),
+                    "market_prob": round(mkt_p, 4) if mkt_p > 0 else None,
+                    "ev": round(ev, 4),
+                }
+            )
+
+    top_model_buckets = sorted(
+        [{"bucket": k, "prob": round(float(v), 4)} for k, v in model_buckets.items()],
+        key=lambda x: x["prob"],
+        reverse=True,
+    )[:3]
+    top_value_jqs = sorted(
+        [r for r in jqs_ev_rows if r["ev"] >= 0.03 and r["model_prob"] >= 0.06],
+        key=lambda x: x["ev"],
+        reverse=True,
+    )[:2]
+
+    pm_curve: list[dict[str, Any]] = []
+    ou_curve = model_dist.get("ou_curve") or {}
+    if isinstance(pm_totals, dict):
+        import re as _re
+
+        for k, v in pm_totals.items():
+            if not isinstance(v, dict):
+                continue
+            m = _re.fullmatch(r"(\d+(?:\.\d+)?)球", str(k))
+            if not m:
+                continue
+            line_key = f"{float(m.group(1)):g}"
+            if line_key not in ou_curve:
+                continue
+            pm_ov_pct = v.get("over_prob") if v.get("over_prob") is not None else v.get("prob")
+            try:
+                pm_ov = float(pm_ov_pct) / 100.0
+            except (TypeError, ValueError):
+                continue
+            if not (0.01 < pm_ov < 0.99):
+                continue
+            mod_ov = float(ou_curve[line_key]["over_prob"])
+            pm_curve.append(
+                {
+                    "line": float(line_key),
+                    "model_over": round(mod_ov, 4),
+                    "pm_over": round(pm_ov, 4),
+                    "gap": round(mod_ov - pm_ov, 4),
+                    "vol": float(v.get("vol") or 0.0),
+                }
+            )
+        pm_curve.sort(key=lambda x: x["line"])
+
+    mean_gap = None
+    warnings: list[str] = []
+    if jqs_market:
+        mean_gap = round(float(model_dist["expected_total"]) - float(jqs_market["implied_mean"]), 4)
+        if abs(mean_gap) >= 0.30:
+            dir_txt = "高于" if mean_gap > 0 else "低于"
+            warnings.append(
+                f"总球均值背离: 模型{model_dist['expected_total']:.2f}球 {dir_txt} 竞彩去水{jqs_market['implied_mean']:.2f}球({mean_gap:+.2f})"
+            )
+        if jqs_market["implied_ou"].get("2.5") is not None and "2.5" in ou_curve:
+            ou_gap = float(ou_curve["2.5"]["over_prob"]) - float(jqs_market["implied_ou"]["2.5"])
+            if abs(ou_gap) >= 0.07:
+                warnings.append(
+                    f"大2.5球概率分歧: 模型{ou_curve['2.5']['over_prob']*100:.1f}% vs 竞彩总球反推{jqs_market['implied_ou']['2.5']*100:.1f}%"
+                )
+
+    return {
+        "model_distribution": model_dist,
+        "top_model_buckets": top_model_buckets,
+        "jqs_market": jqs_market,
+        "jqs_ev_all": jqs_ev_rows,
+        "top_value_jqs": top_value_jqs,
+        "pm_totals_curve": pm_curve,
+        "mean_gap_vs_jqs": mean_gap,
         "warnings": warnings,
     }

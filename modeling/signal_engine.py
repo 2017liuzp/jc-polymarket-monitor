@@ -23,7 +23,10 @@ from modeling.devig import (
 )
 from modeling.dixon_coles import (
     build_score_matrix,
+    compare_totals_markets,
+    compute_goal_tempo_adjustments,
     derive_over_under_from_matrix,
+    derive_total_goals_distribution,
     diagnose_market_coherence,
     fit_dixon_coles_from_history,
     infer_lambdas_from_markets,
@@ -60,6 +63,10 @@ class MatchInput:
     espn_event_id: str | None = None
     extra_tags: list[str] = field(default_factory=list)
     anchor_source: str = "unknown"
+    jqs_odds: dict[str, float] | None = None
+    pm_totals: dict[str, dict[str, Any]] | None = None
+    bf_big_trade_ou: dict[str, Any] | None = None
+    ou_lean: dict[str, Any] | None = None
 
 
 def log_opinion_pool(
@@ -84,11 +91,12 @@ def derive_conditional_scorelines(
     blended_1x2: dict[str, float] | None,
     upset_score: int = 0,
     btts_prob: float | None = None,
+    lam_shared: float = 0.0,
 ) -> dict[str, Any]:
     """
     Derive top 3-4 exact scorelines conditioned on O/U 2.5 regime, BTTS, Draw risk, and Upset risk.
     """
-    mat = build_score_matrix(lambda_home, lambda_away, max_goals=7)
+    mat = build_score_matrix(lambda_home, lambda_away, max_goals=7, lam_shared=lam_shared)
     ou25 = derive_over_under_from_matrix(mat, total_line=2.5)
     over_25 = float(ou25.get("over_prob") or 0.5)
     if btts_prob is None:
@@ -469,9 +477,11 @@ def analyze_match(
         else {"available": False, "weather_goal_mult": 1.0, "weather_flags": [], "adverse_weather": False}
     )
 
+    tempo = compute_goal_tempo_adjustments(tactical)
+    lam_shared = float(tempo.get("lam_shared") or 0.0)
     w_mult = float(weather.get("weather_goal_mult", 1.0))
-    lam_h_mult = float(dynamic.get("lam_h_mult", 1.0)) * w_mult
-    lam_a_mult = float(dynamic.get("lam_a_mult", 1.0)) * w_mult
+    lam_h_mult = float(dynamic.get("lam_h_mult", 1.0)) * w_mult * float(tempo.get("tempo_mult", 1.0)) * float(tempo.get("reg_h_mult", 1.0))
+    lam_a_mult = float(dynamic.get("lam_a_mult", 1.0)) * w_mult * float(tempo.get("tempo_mult", 1.0)) * float(tempo.get("reg_a_mult", 1.0))
 
     # 4. Dixon-Coles Base Model (Match History MLE -> Summary Stats Fallback)
     dc_pred = None
@@ -502,6 +512,7 @@ def analyze_match(
                     handicap_odds=h_odds,
                     total_line=inp.total_line,
                     total_odds=inp.total_odds,
+                    lam_shared=lam_shared,
                 )
                 dc_mode = f"history_mle({dc_model.fitted_matches}m)"
 
@@ -515,6 +526,7 @@ def analyze_match(
             handicap_odds=h_odds,
             total_line=inp.total_line,
             total_odds=inp.total_odds,
+            lam_shared=lam_shared,
         )
         dc_mode = f"summary_stats({tactical.get('source')})"
 
@@ -612,6 +624,31 @@ def analyze_match(
     )
     if no_bet_gate["triggered"] and best_bet:
         best_bet = dict(best_bet, kelly=0.0, suppressed_by_no_bet=True)
+    eff_lam_shared = float((goals_src or {}).get("lam_shared") or 0.0)
+    totals_analysis = None
+    if goals_src:
+        goals_mat = build_score_matrix(
+            float(goals_src["lambda_home"]),
+            float(goals_src["lambda_away"]),
+            rho=float(goals_src.get("rho") if goals_src.get("rho") is not None else -0.06),
+            max_goals=8,
+            lam_shared=eff_lam_shared,
+        )
+        model_dist = derive_total_goals_distribution(goals_mat)
+        totals_cmp = compare_totals_markets(
+            model_dist,
+            jqs_odds=inp.jqs_odds,
+            pm_totals=inp.pm_totals,
+        )
+        if totals_cmp:
+            totals_analysis = dict(
+                totals_cmp,
+                lam_shared=round(eff_lam_shared, 4),
+                tempo=tempo,
+                weather_goal_mult=round(w_mult, 4),
+                bf_ou_flow=inp.bf_big_trade_ou,
+                ou_lean=inp.ou_lean,
+            )
     rec_scores = (
         derive_conditional_scorelines(
             lambda_home=float(goals_src["lambda_home"]),
@@ -619,6 +656,7 @@ def analyze_match(
             blended_1x2=blended_1x2,
             upset_score=int(upset.get("score") or 0),
             btts_prob=goals_src.get("btts_prob"),
+            lam_shared=eff_lam_shared,
         )
         if goals_src
         else None
@@ -638,6 +676,7 @@ def analyze_match(
         "goals": (
             {
                 "rho": goals_src.get("rho"),
+                "lam_shared": round(eff_lam_shared, 4),
                 "lambda_home": goals_src["lambda_home"],
                 "lambda_away": goals_src["lambda_away"],
                 "expected_total": goals_src["expected_total"],
@@ -645,6 +684,7 @@ def analyze_match(
                 "over_under": goals_src["over_under"],
                 "asian_handicap": goals_src.get("asian_handicap"),
                 "recommended_scores": rec_scores,
+                "totals_analysis": totals_analysis,
             }
             if goals_src
             else None
@@ -819,6 +859,36 @@ def format_brief_for_ai(result: dict[str, Any]) -> str:
         if rs.get("picks"):
             p_str = " / ".join(f"{x['score']}({x['prob']*100:.1f}%)" for x in rs["picks"])
             lines.append(f"  条件推演比分[{rs.get('regime', '')}]: {p_str}")
+        ta = g.get("totals_analysis") or {}
+        if ta:
+            md = ta.get("model_distribution") or {}
+            curve = md.get("ou_curve") or {}
+            c_parts = [f"大{k}球{curve[k]['over_prob']*100:.0f}%" for k in ("1.5", "2.5", "3.5") if k in curve]
+            top_b = " / ".join(f"{x['bucket']}{x['prob']*100:.0f}%" for x in (ta.get("top_model_buckets") or [])[:3])
+            ls_tag = f" λ3={ta['lam_shared']:.2f}" if (ta.get("lam_shared") or 0) > 0 else ""
+            disp_tag = f" 离散D={md['dispersion']:.2f}" if md.get("dispersion") else ""
+            ta_line = f"  总进球/大小球模型: {' · '.join(c_parts)} | 高概率档 {top_b}{ls_tag}{disp_tag}"
+            jm = ta.get("jqs_market") or {}
+            if jm:
+                ta_line += f" | 竞彩Power去水均值{jm['implied_mean']:.2f}球(大2.5={jm['implied_ou']['2.5']*100:.0f}%)"
+            lines.append(ta_line)
+            if ta.get("top_value_jqs"):
+                v_str = " / ".join(f"{x['bucket']}@{x['odds']:.2f}(模型{x['model_prob']*100:.0f}% EV{x['ev']*100:+.1f}%)" for x in ta["top_value_jqs"])
+                lines.append(f"  总进球价值参考: {v_str}")
+            extra_t: list[str] = []
+            tempo_info = ta.get("tempo") or {}
+            if tempo_info.get("notes"):
+                extra_t.append("节奏:" + "；".join(tempo_info["notes"][:2]))
+            if (ta.get("weather_goal_mult") or 1.0) < 0.99:
+                extra_t.append(f"天气衰减×{ta['weather_goal_mult']:.2f}")
+            if (ta.get("ou_lean") or {}).get("text"):
+                extra_t.append(f"大小轨迹:{ta['ou_lean']['text']}")
+            if (ta.get("bf_ou_flow") or {}).get("summary_text"):
+                extra_t.append(f"BF大小大单:{ta['bf_ou_flow']['summary_text']}")
+            if ta.get("warnings"):
+                extra_t.append("；".join(ta["warnings"]))
+            if extra_t:
+                lines.append("  大小球微观与节奏: " + " | ".join(extra_t))
         if g.get("asian_handicap"):
             ah = g["asian_handicap"]
             fair_str = (

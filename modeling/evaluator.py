@@ -41,6 +41,31 @@ def log_loss_1x2(probs: dict[str, float], outcome: str, eps: float = 1e-6) -> fl
     return round(-math.log(p), 6)
 
 
+def brier_score_ou25(p_over_25: float, total_goals: int) -> float | None:
+    """Binary Brier score for Over/Under 2.5 goals (lower is better; 0.50 gives 0.2500)."""
+    try:
+        p = float(p_over_25)
+    except (TypeError, ValueError):
+        return None
+    if not (0.0 <= p <= 1.0 and math.isfinite(p)):
+        return None
+    y = 1.0 if int(total_goals) >= 3 else 0.0
+    return round((p - y) ** 2, 6)
+
+
+def log_loss_ou25(p_over_25: float, total_goals: int, eps: float = 1e-6) -> float | None:
+    """Binary log loss for Over/Under 2.5 goals (lower is better; 0.50 gives 0.6931)."""
+    try:
+        p = float(p_over_25)
+    except (TypeError, ValueError):
+        return None
+    if not (0.0 <= p <= 1.0 and math.isfinite(p)):
+        return None
+    p = max(eps, min(1.0 - eps, p))
+    y = 1 if int(total_goals) >= 3 else 0
+    return round(-math.log(p if y else (1.0 - p)), 6)
+
+
 def compute_calibration_bins(
     prob_outcome_pairs: Sequence[tuple[float, int]],
     edges: Sequence[float] = (0.0, 0.30, 0.50, 0.70, 1.01),
@@ -87,6 +112,12 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
     model_cal_pairs: list[tuple[float, int]] = []
     upset_high_total = 0
     upset_high_hits = 0
+    ou25_briers: list[float] = []
+    ou25_logs: list[float] = []
+    ou25_hits = 0
+    ou25_cal_pairs: list[tuple[float, int]] = []
+    exp_tot_abs_errs: list[float] = []
+    exp_tot_biases: list[float] = []
 
     pairs = {"euro": [], "had": []}
     if all(r.get("home") and r.get("away") and r.get("kickoff") for r in records):
@@ -176,6 +207,32 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
         except (TypeError, ValueError):
             pass
 
+        # 5. Over/Under 2.5 & Total-Goals calibration
+        sc = str(r.get("score") or "").strip()
+        if ":" in sc:
+            try:
+                hg, ag = map(int, sc.split(":", 1))
+                tot_g = hg + ag
+                raw_o25 = r.get("model_over_25")
+                if raw_o25 not in (None, ""):
+                    p_o25 = float(raw_o25)
+                    bs_ou = brier_score_ou25(p_o25, tot_g)
+                    ll_ou = log_loss_ou25(p_o25, tot_g)
+                    if bs_ou is not None and ll_ou is not None:
+                        ou25_briers.append(bs_ou)
+                        ou25_logs.append(ll_ou)
+                        actual_over = 1 if tot_g >= 3 else 0
+                        ou25_hits += int((p_o25 >= 0.5) == bool(actual_over))
+                        ou25_cal_pairs.append((p_o25, actual_over))
+                raw_exp = r.get("model_exp_total")
+                if raw_exp not in (None, ""):
+                    exp_tot = float(raw_exp)
+                    if math.isfinite(exp_tot) and 0.2 <= exp_tot <= 10.0:
+                        exp_tot_abs_errs.append(abs(exp_tot - tot_g))
+                        exp_tot_biases.append(exp_tot - tot_g)
+            except (TypeError, ValueError):
+                pass
+
     def _avg(xs: list[float]) -> float | None:
         return round(sum(xs) / len(xs), 4) if xs else None
 
@@ -202,6 +259,16 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
             round(upset_high_hits / upset_high_total, 4) if upset_high_total > 0 else None
         ),
         "calibration_bins": compute_calibration_bins(model_cal_pairs or sharp_cal_pairs),
+        "totals_eval": {
+            "ou25_n": len(ou25_briers),
+            "ou25_brier": _avg(ou25_briers),
+            "ou25_log_loss": _avg(ou25_logs),
+            "ou25_hit_rate": round(ou25_hits / len(ou25_briers), 4) if ou25_briers else None,
+            "ou25_calibration_bins": compute_calibration_bins(ou25_cal_pairs),
+            "exp_total_n": len(exp_tot_abs_errs),
+            "exp_total_mae": _avg(exp_tot_abs_errs),
+            "exp_total_bias": _avg(exp_tot_biases),
+        },
     }
 
 
@@ -287,6 +354,25 @@ def build_evaluation_html(summary: dict[str, Any]) -> str:
             f"<tr>{''.join(cells)}</tr></table>"
         )
 
+    totals_html = ""
+    te = summary.get("totals_eval") or {}
+    if te.get("ou25_n") or te.get("exp_total_n"):
+        t_parts: list[str] = []
+        if te.get("ou25_n"):
+            hit_pct = (te.get("ou25_hit_rate") or 0.0) * 100.0
+            t_parts.append(
+                f"大/小2.5球(n={te['ou25_n']}): Brier <b>{te['ou25_brier']:.4f}</b> / LogLoss <b>{te['ou25_log_loss']:.4f}</b> / 命中 <b>{hit_pct:.1f}%</b>"
+            )
+        if te.get("exp_total_n"):
+            bias = float(te.get("exp_total_bias") or 0.0)
+            t_parts.append(
+                f"预期总球(n={te['exp_total_n']}): MAE <b>{te['exp_total_mae']:.2f}球</b> / 偏差 <b>{bias:+.2f}球</b>"
+            )
+        totals_html = (
+            "<div style='margin-top:8px;padding:6px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;font-size:11.5px;color:#334155;'>"
+            "<strong>⚽ 大小球/总进球回测校准：</strong>" + " &nbsp;|&nbsp; ".join(t_parts) + "</div>"
+        )
+
     return (
         "<div style='background:#f8fafc;border:1px solid #cbd5e1;border-left:4px solid #0284c7;"
         "border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:12px;color:#334155;line-height:1.6;'>"
@@ -294,5 +380,5 @@ def build_evaluation_html(summary: dict[str, Any]) -> str:
         "<strong style='color:#0369a1;font-size:13px;'>📐 量化模型校准与 CLV 验收</strong>"
         f"<span style='color:#64748b;font-size:11.5px;margin-left:8px;'>覆盖量 · 模型 {summary['model_n']} 场 / 欧赔 {summary['sharp_n']} 场</span>"
         f"{clv_pill}{upset_pill}</div>"
-        f"{pair_table}{cal_html}</div>"
+        f"{pair_table}{totals_html}{cal_html}</div>"
     )

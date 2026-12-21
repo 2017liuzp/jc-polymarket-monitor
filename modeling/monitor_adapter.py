@@ -141,10 +141,13 @@ def run_prematch_quant(
         pm_probs, pm_asks, pm_vol = _extract_pm_signals(pm_data)
         bf_hot = _extract_bf_hot_index(jc)
         bf_bt_std = None
+        bf_bt_ou = jc.get("bf_big_trades_ou")
         if jc.get("bf_big_trades"):
             try:
-                from bfindex_csv_parser import summarize_std_big_trades
+                from bfindex_csv_parser import summarize_std_big_trades, summarize_ou_big_trades
                 bf_bt_std = summarize_std_big_trades(jc["bf_big_trades"])
+                if bf_bt_ou is None:
+                    bf_bt_ou = summarize_ou_big_trades(jc["bf_big_trades"])
             except Exception:
                 bf_bt_std = None
 
@@ -196,6 +199,10 @@ def run_prematch_quant(
             kelly_var=kelly_var,
             anchor_source=source,
             espn_event_id=espn_event_id,
+            jqs_odds=jc.get("jqs") if isinstance(jc.get("jqs"), dict) else None,
+            pm_totals=(pm_data or {}).get("totals") if isinstance(pm_data, dict) else None,
+            bf_big_trade_ou=bf_bt_ou,
+            ou_lean=jc.get("ou_lean") if isinstance(jc.get("ou_lean"), dict) else None,
         )
         result = analyze_match(inp, cache=cache, enable_network=enable_network)
         if isinstance(result, dict):
@@ -546,6 +553,54 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
     if rs.get("raw_top"):
         score_html += "<div>未加权比分前三 " + " / ".join(
             f"{x['score']} ({x['prob']:.1%})" for x in rs["raw_top"]) + "</div>"
+    ta = (g or {}).get("totals_analysis") or {}
+    totals_html = ""
+    if ta:
+        md = ta.get("model_distribution") or {}
+        curve = md.get("ou_curve") or {}
+        c_str = " · ".join(
+            f"大{k}球 <b>{curve[k]['over_prob']*100:.0f}%</b>"
+            for k in ("1.5", "2.5", "3.5")
+            if k in curve
+        )
+        top_b = " / ".join(
+            f"<b>{html_lib.escape(str(x['bucket']))}</b>({float(x['prob'])*100:.0f}%)"
+            for x in (ta.get("top_model_buckets") or [])[:3]
+        )
+        jm = ta.get("jqs_market") or {}
+        jm_str = (
+            f" &nbsp;|&nbsp; 竞彩Power去水 <b>{jm['implied_mean']:.2f}球</b>(大2.5 {jm['implied_ou']['2.5']*100:.0f}%)"
+            if jm
+            else ""
+        )
+        disp_str = f" · 离散D={md['dispersion']:.2f}" if md.get("dispersion") else ""
+        sub_parts: list[str] = []
+        if ta.get("top_value_jqs") and not (quant.get("no_bet_gate") or {}).get("triggered"):
+            v_str = " / ".join(
+                f"{html_lib.escape(str(x['bucket']))}@{x['odds']:.2f}(EV{x['ev']*100:+.1f}%)"
+                for x in ta["top_value_jqs"]
+            )
+            sub_parts.append(f"总球EV参考：{v_str}")
+        tempo_notes = ((ta.get("tempo") or {}).get("notes")) or []
+        if tempo_notes:
+            sub_parts.append("节奏：" + html_lib.escape("；".join(tempo_notes[:2])))
+        if (ta.get("ou_lean") or {}).get("text"):
+            sub_parts.append("盘口轨迹：" + html_lib.escape(str(ta["ou_lean"]["text"])))
+        if (ta.get("bf_ou_flow") or {}).get("summary_text"):
+            sub_parts.append("BF大小大单：" + html_lib.escape(str(ta["bf_ou_flow"]["summary_text"])))
+        if ta.get("warnings"):
+            sub_parts.append(f"<span style='color:#b45309;'>{html_lib.escape('；'.join(ta['warnings']))}</span>")
+        sub_line = (
+            f"<div style='font-size:11.5px;color:#475569;margin-top:2px;'>{' &nbsp;|&nbsp; '.join(sub_parts)}</div>"
+            if sub_parts
+            else ""
+        )
+        totals_html = (
+            "<div style='margin-top:4px;color:#1e293b;font-size:12px;'>"
+            f"<strong>⚽ 大小球与总进球</strong>：{c_str} &nbsp;|&nbsp; 高概率档 {top_b}{jm_str}"
+            f"<span style='color:#64748b;font-size:11px;'>{disp_str}</span>"
+            f"{sub_line}</div>"
+        )
     if not ua.get("favorite"):
         u_pill = "<span>冷门风险未评估</span>"
     pm_values = (quant.get("cross_market_ev") or {}).get("polymarket", {})
@@ -683,7 +738,7 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
         f"<div style='font-weight:700;color:#0369a1;font-size:13px;margin-bottom:4px;'>📐 赛前量化模型 "
         f"<span style='font-weight:400;color:#64748b;font-size:11.5px;'>[{mode_str}]</span>{u_pill}{ev_pill}{quad_pill}{nb_pill}</div>"
         f"<div>{row1}</div>"
-        f"{row2_html}{score_html}{coh_html}{micro_html}{lu_html}{badge_html}{legend_html}</div>"
+        f"{row2_html}{score_html}{totals_html}{coh_html}{micro_html}{lu_html}{badge_html}{legend_html}</div>"
     )
 
 
