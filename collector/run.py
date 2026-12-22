@@ -208,11 +208,20 @@ def step(label, operation, *args, **kwargs):
 
 
 def open_site(page):
-    response = step("打开登录页（60秒）", page.goto, "https://www.tycpzs.com/",
-                    wait_until="domcontentloaded", timeout=60000)
-    trusted(page)
-    if response and response.status >= 400:
-        raise Stop(f"入口 HTTP {response.status}")
+    for attempt in range(2):
+        try:
+            response = step("打开登录页（45秒）", page.goto, "https://www.tycpzs.com/",
+                            wait_until="domcontentloaded", timeout=45000)
+            trusted(page)
+            if response and response.status >= 400:
+                raise Stop(f"入口 HTTP {response.status}")
+            return
+        except Stop as exc:
+            if attempt == 0 and ("超时" in str(exc) or "HTTP 5" in str(exc)):
+                print(f"打开入口失败({exc})，3秒后重试", flush=True)
+                page.wait_for_timeout(3000)
+                continue
+            raise
 
 
 def enter(page, login):

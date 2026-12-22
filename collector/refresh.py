@@ -9,6 +9,7 @@ from collector.run import FILES, validate
 
 PREFIX = "refs/heads/bf45-request-"
 TTL = 720
+BOOKMAKERS_PATH = "bfindex_data/bookmakers_latest.json"
 
 
 def git(*args, data=None, index=None):
@@ -44,6 +45,10 @@ def respond(request, folder=None, reason="failed"):
             for market,path in FILES.items():
                 blob = git("hash-object","-w","--stdin",data=(folder/(market+".csv")).read_bytes())
                 git("update-index","--add","--cacheinfo","100644",blob,path,index=index)
+            bm_file = folder/"bookmakers.json"
+            if bm_file.is_file() and 0 < bm_file.stat().st_size <= 4000000:
+                blob = git("hash-object","-w","--stdin",data=bm_file.read_bytes())
+                git("update-index","--add","--cacheinfo","100644",blob,BOOKMAKERS_PATH,index=index)
         tree = git("write-tree",index=index)
         code = "ok" if folder else reason
         msg = f"bf45 {ref} {code} {int(time.time())}"
@@ -59,6 +64,17 @@ def verify_snapshot(rev,folder):
         if not 0 < int(git("cat-file","-s",spec)) <= 12000000:
             raise SystemExit("文件大小异常")
         (folder/(m+".csv")).write_bytes(subprocess.check_output(["git","show",spec],timeout=20))
+    bm_spec = rev + ":" + BOOKMAKERS_PATH
+    has_bm = subprocess.run(
+        ["git", "cat-file", "-e", bm_spec],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=15,
+    ).returncode == 0
+    if has_bm:
+        bm_size = int(git("cat-file", "-s", bm_spec))
+        if 0 < bm_size <= 4000000:
+            (folder/"bookmakers.json").write_bytes(subprocess.check_output(["git","show",bm_spec],timeout=20))
     if not validate(folder,time.time()):
         raise SystemExit("比赛已进入截止窗口")
 
@@ -72,7 +88,7 @@ def scheduled_handoff(base):
     meta = git("show","-s","--format=%ae%n%s",head).splitlines()
     if (meta != ["bf43@users.noreply.github.com","data: BFindex complete snapshot"]
             or git("rev-parse",head+"^") != base
-            or git("diff","--name-only",base,head,"--",".",*(":(exclude)"+p for p in FILES.values()))):
+            or git("diff","--name-only",base,head,"--",".",*(":(exclude)"+p for p in (*FILES.values(), BOOKMAKERS_PATH)))):
         raise SystemExit("主分支数据有其他变更，未确认定时采集，停止写入")
     with tempfile.TemporaryDirectory() as tmp:
         verify_snapshot(head,Path(tmp))
@@ -106,7 +122,13 @@ def receive(ref, base, started):
         for m,path in FILES.items():
             Path(path).parent.mkdir(exist_ok=True)
             Path(path).write_bytes((folder/(m+".csv")).read_bytes())
-    git("add","--",*FILES.values())
+        staged = list(FILES.values())
+        bm_file = folder/"bookmakers.json"
+        if bm_file.is_file() and 0 < bm_file.stat().st_size <= 4000000:
+            Path(BOOKMAKERS_PATH).parent.mkdir(exist_ok=True)
+            Path(BOOKMAKERS_PATH).write_bytes(bm_file.read_bytes())
+            staged.append(BOOKMAKERS_PATH)
+    git("add","--",*staged)
     if git("diff","--cached","--name-only"):
         git("-c","user.name=github-actions[bot]","-c","user.email=41898282+github-actions[bot]@users.noreply.github.com",
             "commit","-m","data: mobile BFindex refresh")
