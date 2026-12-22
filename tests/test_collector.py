@@ -24,7 +24,7 @@ class Collector(unittest.TestCase):
 
     def test_validate(self):
         self.assertEqual(len(c.validate(self.path,self.now)),1)
-        self.assertEqual(c.validate(self.path,self.now+6*3600),[])
+        self.assertEqual(c.validate(self.path,self.now+6*3600+600),[])
         with self.assertRaises(c.Stop):
             c.validate(self.path,self.now+86400)
         (self.path/'大小.csv').write_bytes((self.path/'亚盘.csv').read_bytes())
@@ -155,3 +155,16 @@ class Collector(unittest.TestCase):
         self.assertTrue(c.export_notice('足球',notice))
         self.assertFalse(c.export_notice('足球',notice.replace('继续导出当前数据','确认升级')))
         self.assertFalse(c.export_notice('足球','会员只能查看10笔交易，是否继续？'))
+
+    def test_filter_inplay_rows(self):
+        p = self.path/'大小.csv'
+        p.write_text(
+            '开赛时间,联赛,主队,客队,总成交量,市场,选项,价位,大额,占总成交,属性,纪录时间\n'
+            '"2026/12/16, 20:00",葡超,旧主,旧客,5510,大小,大,1.7,500,9%,买,"2026/12/16, 20:25"\n'
+            '"2026/12/17, 04:00",联杯,甲,乙,5510,大小,大,1.7,123,1%,买,"2026/12/16, 21:43"\n',
+            encoding='utf-8-sig',
+        )
+        trades = c.validate_export(p, '大小', self.now)
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades[0]['home'], '甲')
+        self.assertEqual(len(c.validate_export(p, '大小', self.now)), 1)

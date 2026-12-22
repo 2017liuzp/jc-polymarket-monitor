@@ -55,13 +55,39 @@ def validate_export(file, m, now):
     if not rows or len(rows[0]) != (11 if m=="足球" else 12) or any(len(r) != len(rows[0]) for r in rows):
         raise InvalidCSV(m + " 空文件或列数错误")
     if m != "足球":
-        if not {"开赛时间","主队","客队","市场","大额","纪录时间","属性","选项","价位"} <= set(rows[0]):
+        header = rows[0]
+        if not {"开赛时间","主队","客队","市场","大额","纪录时间","属性","选项","价位"} <= set(header):
             raise InvalidCSV(m + " 缺少交易列")
+        idx = {col: i for i, col in enumerate(header)}
+        kept_rows = [header]
+        dropped_inplay = 0
+        bad_reasons = []
+        for r in rows[1:]:
+            mkt = str(r[idx["市场"]] or "").strip()
+            home = str(r[idx["主队"]] or "").strip()
+            away = str(r[idx["客队"]] or "").strip()
+            opt = str(r[idx["选项"]] or "").strip()
+            ko_ts = bf._parse_bt_datetime(r[idx["开赛时间"]] or "")
+            rec_ts = bf._parse_bt_datetime(r[idx["纪录时间"]] or "")
+            price = bf._parse_float(r[idx["价位"]] or "")
+            amt = bf._parse_int(r[idx["大额"]] or "")
+            if (mkt != m or not home or not away or not opt
+                    or not ko_ts or not rec_ts or rec_ts > now + 300 or price is None):
+                bad_reasons.append(f"mkt={mkt!r},opt={opt!r},price={price},ko={r[idx['开赛时间']]!r},rec={r[idx['纪录时间']]!r}")
+                continue
+            if rec_ts > ko_ts or price <= 1.0 or amt <= 0:
+                dropped_inplay += 1
+                continue
+            kept_rows.append(r)
+        if bad_reasons:
+            print(f"{m} CSV 异常行明细: {bad_reasons[:3]}", flush=True)
+            raise InvalidCSV(m + " 交易市场、记录或时间异常")
+        if dropped_inplay:
+            with file.open("w", encoding="utf-8-sig", newline="") as out_f:
+                csv.writer(out_f).writerows(kept_rows)
+            print(f"{m} 已过滤 {dropped_inplay} 笔开赛后(滚球)/无效价位记录，保留 {len(kept_rows)-1} 笔赛前记录", flush=True)
         trades = bf.parse_bfindex_big_trades_csv(str(file))
-        if len(trades) != len(rows)-1 or any(t["market"] != m or not t["record_ts"]
-                or not t["option"] or not t["price"] or t["price"] <= 1
-                or not t["kickoff_ts"] or t["record_ts"] > now+300
-                or t["record_ts"] > t["kickoff_ts"] for t in trades):
+        if len(trades) != len(kept_rows) - 1:
             raise InvalidCSV(m + " 交易市场、记录或时间异常")
         if trades:
             stamps = [t["record_ts"] for t in trades]
