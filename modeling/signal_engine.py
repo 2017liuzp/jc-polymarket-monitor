@@ -611,7 +611,7 @@ def analyze_match(
     )
 
     # Identify best actionable value bet across 1X2 (JC/PM) and Asian Handicap
-    best_bet = _pick_best_value_bet(cross_market, dc_pred, min_ev=0.03)
+    best_bet = _pick_best_value_bet(cross_market, dc_pred, min_ev=0.03, blended_1x2=blended_1x2)
 
     # 6.5 Academic Market-Microstructure Factors (Kaunitz 2017 / Franck 2010 / Betfair LOB + Sharp-Soft + Commission Parity)
     bf_anchor = inp.anchor_source == "Betfair"
@@ -831,7 +831,13 @@ def _pick_best_value_bet(
     cross_market: dict[str, dict[str, float]],
     dc_pred: dict[str, Any] | None,
     min_ev: float = 0.03,
+    blended_1x2: dict[str, float] | None = None,
+    min_prob: float = 0.12,
 ) -> dict[str, Any] | None:
+    """
+    Pick highest-EV actionable candidate while filtering extreme-longshot tail noise
+    (e.g., p < 12% or >10x lottery prices where a 1-2% model tail error inflates into bogus +30% EV).
+    """
     candidates: list[dict[str, Any]] = []
 
     for market_name in ("polymarket", "jc"):
@@ -839,6 +845,12 @@ def _pick_best_value_bet(
         for side in ("home", "draw", "away"):
             ev = m.get(f"{side}_ev")
             if ev is not None and ev >= min_ev:
+                if blended_1x2 is not None and float(blended_1x2.get(side) or 0.0) < min_prob:
+                    continue
+                if market_name == "polymarket":
+                    ask = m.get(f"{side}_ask")
+                    if ask is not None and float(ask) < 0.10:
+                        continue
                 item: dict[str, Any] = {
                     "market": market_name,
                     "selection": side,

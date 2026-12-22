@@ -482,6 +482,20 @@ class TotalsUpgradeTests(unittest.TestCase):
         q_html = build_quant_html(res)
         self.assertIn("机构Shin防内幕z=0.045", q_html)
 
+    def test_extreme_longshot_tail_noise_filtered_from_value_bet(self):
+        # Rio Ave vs Benfica case: 4.6% home prob vs 3.4% PM ask (~29.4x odds) inflated +36% bogus EV
+        res = analyze_match(
+            MatchInput(
+                league="葡超", home="里奥阿维", away="本菲卡",
+                euro_odds=(21.0, 10.0, 1.09),
+                pm_probs={"home": 0.034, "draw": 0.08, "away": 0.886},
+                pm_asks={"home": 0.034, "draw": 0.085, "away": 0.895},
+                pm_vol=15000.0,
+            ),
+            enable_network=False,
+        )
+        self.assertIsNone(res["best_value_bet"])
+
 
 if __name__ == "__main__":
     unittest.main()
