@@ -13,6 +13,7 @@ class DevigResult:
     probs: tuple[float, ...]
     overround: float
     method: str
+    shin_z: float | None = None
 
 
 def _validate_odds(odds: Sequence[float]) -> list[float]:
@@ -95,7 +96,7 @@ def devig_shin(odds: Sequence[float], tol: float = 1e-10, max_iter: int = 100) -
     z = 0.5 * (lo + hi)
     probs = _shin_probs(z)
     norm = sum(probs)
-    return DevigResult(probs=tuple(p / norm for p in probs), overround=s - 1.0, method="shin")
+    return DevigResult(probs=tuple(p / norm for p in probs), overround=s - 1.0, method="shin", shin_z=z)
 
 
 def devig_1x2(
@@ -104,19 +105,22 @@ def devig_1x2(
     away_odds: float,
     method: str = "shin",
 ) -> dict[str, float]:
-    """Devig a 3-way 1X2 market into fair probabilities."""
+    """Devig a 3-way 1X2 market into fair probabilities (exposing Shin insider fraction z when method='shin')."""
     fn = {
         "shin": devig_shin,
         "power": devig_power,
         "multiplicative": devig_multiplicative,
     }.get(method.lower(), devig_shin)
     res = fn([home_odds, draw_odds, away_odds])
-    return {
+    out = {
         "home": round(res.probs[0], 6),
         "draw": round(res.probs[1], 6),
         "away": round(res.probs[2], 6),
         "overround": round(res.overround, 6),
     }
+    if res.shin_z is not None:
+        out["shin_z"] = round(res.shin_z, 5)
+    return out
 
 
 def devig_two_way(odds_a: float, odds_b: float, method: str = "power") -> dict[str, float]:
@@ -231,6 +235,52 @@ def calc_kelly(
     return min(full_kelly * fraction, max_stake)
 
 
+def calc_kelly_baker_mchale(
+    true_prob: float,
+    decimal_odds: float,
+    prob_std: float = 0.0,
+    fraction: float = 0.25,
+    max_stake: float = 0.03,
+) -> tuple[float, float]:
+    """
+    Baker & McHale (2013) parameter-uncertainty Kelly shrinkage:
+      k = EV^2 / (EV^2 + (prob_std * odds)^2)
+    Dynamically scales down stake when cross-book / model probability uncertainty is high.
+    Returns (shrunk_stake, shrinkage_factor). Reduces identically to calc_kelly when prob_std <= 0.
+    """
+    base = calc_kelly(true_prob, decimal_odds, fraction=fraction, max_stake=max_stake)
+    if base <= 0.0:
+        return 0.0, 1.0
+    std = max(0.0, float(prob_std or 0.0))
+    if std <= 1e-9:
+        return base, 1.0
+    ev = calc_ev(true_prob, decimal_odds)
+    if ev <= 0.0:
+        return 0.0, 1.0
+    noise = std * float(decimal_odds)
+    shrink = (ev * ev) / (ev * ev + noise * noise)
+    return min(base * shrink, max_stake), round(shrink, 4)
+
+
+def pm_liquidity_weight(
+    pm_vol: float,
+    min_vol: float = 2000.0,
+    full_vol: float = 50000.0,
+) -> float:
+    """
+    Continuous log-liquidity confidence weight for prediction markets (2024-2026 arXiv findings):
+    thin low-volume contracts carry wide spreads and statistical artifacts; weight rises smoothly
+    from 0 below min_vol to 1.0 at full_vol.
+    """
+    v = float(pm_vol or 0.0)
+    if v < min_vol or not math.isfinite(v):
+        return 0.0
+    denom = math.log1p(max(1.0, full_vol / 1000.0))
+    if denom <= 0.0:
+        return 1.0
+    return round(min(1.0, max(0.0, math.log1p(v / 1000.0) / denom)), 4)
+
+
 def calc_clv(entry_odds: float, closing_fair_prob: float) -> float:
     """Closing Line Value: (entry_odds * closing_fair_prob) - 1."""
     if entry_odds <= 1.0 or closing_fair_prob <= 0.0:
@@ -243,24 +293,35 @@ def compare_cross_market_1x2(
     jc_odds: tuple[float, float, float] | None = None,
     pm_probs: dict[str, float] | None = None,
     pm_asks: dict[str, float] | None = None,
+    prob_std_map: dict[str, float] | None = None,
+    pm_vol: float | None = None,
 ) -> dict[str, dict[str, float]]:
     """
     Compare a fair reference probability distribution (model or sharp devigged)
     against Jingcai (JC) odds and/or Polymarket implied probabilities.
+    Applies Baker-McHale Kelly shrinkage when prob_std_map is supplied, and continuous
+    log-liquidity weighting when pm_vol is supplied.
     """
     report: dict[str, dict[str, float]] = {}
 
     if jc_odds and all(o and o > 1.0 for o in jc_odds):
         jc_map = {"home": jc_odds[0], "draw": jc_odds[1], "away": jc_odds[2]}
-        jc_ev = {}
+        jc_ev: dict[str, float] = {}
         for side, odds in jc_map.items():
             p = reference_probs.get(side, 0.0)
             jc_ev[f"{side}_ev"] = round(calc_ev(p, odds), 4)
-            jc_ev[f"{side}_kelly"] = round(calc_kelly(p, odds), 4)
+            std = float((prob_std_map or {}).get(side) or 0.0)
+            stake, shrink = calc_kelly_baker_mchale(p, odds, prob_std=std)
+            jc_ev[f"{side}_kelly"] = round(stake, 4)
+            if std > 0.0 and stake > 0.0:
+                jc_ev[f"{side}_kelly_shrink"] = shrink
         report["jc"] = jc_ev
 
     if pm_probs:
-        pm_edge = {}
+        pm_edge: dict[str, float] = {}
+        liq_w = pm_liquidity_weight(pm_vol, min_vol=500.0) if (pm_vol is not None and pm_vol > 0) else 1.0
+        if pm_vol is not None and pm_vol > 0:
+            pm_edge["pm_liq_weight"] = liq_w
         for side in ("home", "draw", "away"):
             p_pm = pm_probs.get(side)
             p_ref = reference_probs.get(side)
@@ -273,7 +334,12 @@ def compare_cross_market_1x2(
                 pm_odds = 1.0 / ask
                 pm_edge[f"{side}_ask"] = ask
                 pm_edge[f"{side}_ev"] = round(calc_ev(p_ref, pm_odds), 4)
-                pm_edge[f"{side}_kelly"] = round(calc_kelly(p_ref, pm_odds), 4)
+                std = float((prob_std_map or {}).get(side) or 0.0)
+                stake, shrink = calc_kelly_baker_mchale(p_ref, pm_odds, prob_std=std)
+                stake *= liq_w
+                pm_edge[f"{side}_kelly"] = round(stake, 4)
+                if std > 0.0 and stake > 0.0:
+                    pm_edge[f"{side}_kelly_shrink"] = shrink
         if pm_edge:
             report["polymarket"] = pm_edge
 

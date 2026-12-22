@@ -2,6 +2,7 @@ import math
 import unittest
 
 from bfindex_csv_parser import (
+    analyze_ah_trajectory,
     analyze_ou_trajectory,
     build_bf_bookmakers_html,
     build_bf_top10_html,
@@ -13,16 +14,24 @@ from bfindex_csv_parser import (
     summarize_match_top10,
     summarize_ou_big_trades,
 )
+from modeling.devig import (
+    calc_kelly,
+    calc_kelly_baker_mchale,
+    devig_1x2,
+    pm_liquidity_weight,
+)
 from modeling.dixon_coles import (
     build_score_matrix,
     compare_totals_markets,
     compute_goal_tempo_adjustments,
     derive_total_goals_distribution,
     devig_jqs_odds,
+    fit_dixon_coles_from_history,
 )
 from modeling.evaluator import (
     brier_score_ou25,
     build_evaluation_html,
+    compute_ece,
     evaluate_settled_records,
     log_loss_ou25,
 )
@@ -376,6 +385,102 @@ class TotalsUpgradeTests(unittest.TestCase):
         self.assertIn("必发单场十大成交(完整无截断)", brief)
         self.assertIn("标盘十大(4笔)", brief["必发单场十大成交(完整无截断)"])
         self.assertIn("大小十大(2笔)", brief["必发单场十大成交(完整无截断)"])
+
+    def test_p0_shin_z_and_baker_mchale_kelly_shrinkage(self):
+        dv = devig_1x2(1.85, 3.60, 4.10, method="shin")
+        self.assertIn("shin_z", dv)
+        self.assertGreater(dv["shin_z"], 0.0)
+        self.assertAlmostEqual(dv["home"] + dv["draw"] + dv["away"], 1.0, places=4)
+
+        # Baker-McHale Kelly matches base calc_kelly when prob_std == 0, shrinks strictly as prob_std rises
+        base_k = calc_kelly(0.58, 2.00)
+        k0, sh0 = calc_kelly_baker_mchale(0.58, 2.00, prob_std=0.0)
+        k_low, sh_low = calc_kelly_baker_mchale(0.58, 2.00, prob_std=0.02)
+        k_hi, sh_hi = calc_kelly_baker_mchale(0.58, 2.00, prob_std=0.08)
+        self.assertAlmostEqual(k0, base_k, places=6)
+        self.assertEqual(sh0, 1.0)
+        self.assertGreater(k0, k_low)
+        self.assertGreater(k_low, k_hi)
+        self.assertGreater(sh_low, sh_hi)
+
+    def test_p1_ah_trajectory_and_walsh_joshi_ece_calibration(self):
+        # Favorite deepens from 0.5 -> 0.75 into high water (1.04) => 升盘高水 + quarter-ball
+        tr_trap = analyze_ah_trajectory(
+            {"time": "2026-12-20 10:00", "v1": 0.90, "line": 0.5, "v3": 0.96},
+            {"time": "2026-12-22 10:00", "v1": 1.04, "line": 0.75, "v3": 0.84},
+            euro_cons=[1.75, 3.60, 4.50],
+            changes=7,
+            company="皇*",
+        )
+        self.assertIsNotNone(tr_trap)
+        self.assertIn("升盘高水", tr_trap["signal"])
+        self.assertTrue(tr_trap["is_quarter_ball"])
+        self.assertIn("1/4球", tr_trap["text"])
+
+        # Walsh & Joshi (2024) ECE overconfidence detection & HTML pill
+        overconf_pairs = [(0.75, 1)] * 8 + [(0.75, 0)] * 12  # predicts 75%, realizes 40%
+        ece_over = compute_ece(overconf_pairs)
+        self.assertEqual(ece_over["status"], "overconfident")
+        self.assertAlmostEqual(ece_over["ece"], 0.35, places=3)
+
+        records = [
+            {
+                "status": "settled", "result": "主胜" if i < 6 else "客胜",
+                "euro_h": 1.60, "euro_d": 3.80, "euro_a": 5.50,
+                "model_h": 0.75, "model_d": 0.15, "model_a": 0.10,
+            }
+            for i in range(15)
+        ]
+        ev = evaluate_settled_records(records)
+        self.assertIsNotNone(ev["ece_1x2"]["ece"])
+        html = build_evaluation_html(ev)
+        self.assertIn("校准ECE", html)
+
+    def test_p2_dynamic_form_decay_and_pm_liquidity_weight(self):
+        from datetime import datetime
+        # Build synthetic 24-match history where team_a surges in the most recent 20 days
+        matches = []
+        for idx in range(18):
+            matches.append({"home_key": "team_a", "away_key": "team_b", "home_goals": 1, "away_goals": 1, "match_date": f"2026-09-{(idx%20)+1:02d}"})
+            matches.append({"home_key": "team_c", "away_key": "team_d", "home_goals": 1, "away_goals": 1, "match_date": f"2026-09-{(idx%20)+1:02d}"})
+        for idx in range(6):
+            matches.append({"home_key": "team_a", "away_key": "team_c", "home_goals": 4, "away_goals": 0, "match_date": f"2026-12-{10+idx:02d}"})
+            matches.append({"home_key": "team_b", "away_key": "team_d", "home_goals": 1, "away_goals": 1, "match_date": f"2026-12-{10+idx:02d}"})
+        ref = datetime(2026, 12, 22)
+        m_static = fit_dixon_coles_from_history(matches, ref_date=ref, dynamic_form_xi=0.0)
+        m_dyn = fit_dixon_coles_from_history(matches, ref_date=ref, dynamic_form_xi=0.028)
+        self.assertGreater(m_dyn.attack["team_a"], m_static.attack["team_a"])
+
+        # Polymarket continuous log-liquidity weight
+        self.assertEqual(pm_liquidity_weight(500.0, min_vol=2000.0), 0.0)
+        w_mid = pm_liquidity_weight(5000.0, min_vol=2000.0, full_vol=50000.0)
+        w_full = pm_liquidity_weight(60000.0, min_vol=2000.0, full_vol=50000.0)
+        self.assertTrue(0.0 < w_mid < 1.0)
+        self.assertEqual(w_full, 1.0)
+
+        # End-to-end analyze_match wires Shin z, AH lean, Baker-McHale shrinkage and PM liq weight
+        res = analyze_match(
+            MatchInput(
+                league="英超", home="阿森纳", away="伯恩茅斯",
+                euro_odds=(1.65, 3.90, 5.20),
+                jc_odds=(1.75, 3.60, 4.30),
+                pm_probs={"home": 0.50, "draw": 0.24, "away": 0.26},
+                pm_asks={"home": 0.51, "draw": 0.25, "away": 0.27},
+                pm_vol=3000.0,
+                bookmaker_prob_std={"home": 0.03, "draw": 0.015, "away": 0.02},
+                bookmaker_shin_z=0.045,
+                ah_lean={"fav_side": "home", "signal": "升盘高水(防诱上/分歧)", "text": "皇*亚盘真初(0.5 -> 0.75)"},
+            ),
+            enable_network=False,
+        )
+        self.assertAlmostEqual(res["context"]["shin_z"], 0.045, places=4)
+        self.assertIsNotNone(res["context"]["pm_liq_weight"])
+        self.assertTrue(any("Shin防内幕" in r for r in res["upset_alert"]["reasons"]))
+        self.assertTrue(any("亚盘真初警示" in r for r in res["upset_alert"]["reasons"]))
+        brief = format_brief_for_ai(res)
+        self.assertIn("Shin防内幕z=0.045", brief)
+        q_html = build_quant_html(res)
+        self.assertIn("机构Shin防内幕z=0.045", q_html)
 
 
 if __name__ == "__main__":

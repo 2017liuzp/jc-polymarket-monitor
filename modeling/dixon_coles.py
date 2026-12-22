@@ -351,6 +351,7 @@ def fit_dixon_coles_from_history(
     shrinkage: float = 2.5,
     max_iter: int = 40,
     ref_date: datetime | None = None,
+    dynamic_form_xi: float = 0.028,
 ) -> DixonColesModel:
     """
     Fit time-decayed xG-Dixon-Coles attack/defense ratings using stabilized iterative MLE
@@ -397,7 +398,7 @@ def fit_dixon_coles_from_history(
     for hk, ak, eh, ea, hg, ag, dt in valid:
         days = max(0.0, (anchor - dt).days) if dt else 30.0
         w = math.exp(-xi * days)
-        weighted.append((hk, ak, eh, ea, hg, ag, w))
+        weighted.append((hk, ak, eh, ea, hg, ag, w, days))
         teams.add(hk)
         teams.add(ak)
         sum_w += w
@@ -417,7 +418,7 @@ def fit_dixon_coles_from_history(
         num_def = {t: shrinkage * base_rate for t in teams}
         den_def = {t: shrinkage * base_rate for t in teams}
 
-        for hk, ak, eh, ea, _hg, _ag, w in weighted:
+        for hk, ak, eh, ea, _hg, _ag, w, _days in weighted:
             num_att[hk] += w * eh
             den_att[hk] += w * base_rate * home_adv * defense[ak]
             num_att[ak] += w * ea
@@ -439,13 +440,52 @@ def fit_dixon_coles_from_history(
             attack[t] /= mean_att
             defense[t] /= mean_def
 
+    # Koopman & Lit (2015) inspired dual-horizon dynamic form drift (recent ~25-day half-life residual,
+    # Empirical-Bayes shrunk and bounded strictly to [0.92, 1.08] to track recent tactical surge/slump)
+    if dynamic_form_xi and dynamic_form_xi > 0:
+        f_att_obs = {t: 0.0 for t in teams}
+        f_att_exp = {t: 0.0 for t in teams}
+        f_def_obs = {t: 0.0 for t in teams}
+        f_def_exp = {t: 0.0 for t in teams}
+        f_wsum = {t: 0.0 for t in teams}
+        for hk, ak, eh, ea, _hg, _ag, _w, days in weighted:
+            if days > 45.0:
+                continue
+            wf = math.exp(-dynamic_form_xi * days)
+            lh_fit = max(0.15, base_rate * home_adv * attack[hk] * defense[ak])
+            la_fit = max(0.15, base_rate * attack[ak] * defense[hk])
+            f_att_obs[hk] += wf * eh
+            f_att_exp[hk] += wf * lh_fit
+            f_def_obs[hk] += wf * ea
+            f_def_exp[hk] += wf * la_fit
+            f_wsum[hk] += wf
+
+            f_att_obs[ak] += wf * ea
+            f_att_exp[ak] += wf * la_fit
+            f_def_obs[ak] += wf * eh
+            f_def_exp[ak] += wf * lh_fit
+            f_wsum[ak] += wf
+
+        prior_k = 4.0
+        for t in teams:
+            if f_wsum[t] >= 1.5 and f_att_exp[t] > 0.2 and f_def_exp[t] > 0.2:
+                att_ratio = (f_att_obs[t] + prior_k * base_rate) / (f_att_exp[t] + prior_k * base_rate)
+                def_ratio = (f_def_obs[t] + prior_k * base_rate) / (f_def_exp[t] + prior_k * base_rate)
+                attack[t] *= max(0.92, min(1.08, att_ratio))
+                defense[t] *= max(0.92, min(1.08, def_ratio))
+        mean_att = sum(attack.values()) / len(attack)
+        mean_def = sum(defense.values()) / len(defense)
+        for t in teams:
+            attack[t] /= mean_att
+            defense[t] /= mean_def
+
     # Estimate rho on actual integer scores via 1D grid search over [-0.15, 0.04]
     best_rho = -0.06
     best_ll = -1e18
     for step in range(-15, 5):
         cand_rho = step * 0.01
         ll = 0.0
-        for hk, ak, _eh, _ea, hg, ag, w in weighted:
+        for hk, ak, _eh, _ea, hg, ag, w, _days in weighted:
             if hg is None or ag is None:
                 continue
             lh = max(0.10, base_rate * home_adv * attack[hk] * defense[ak])
@@ -991,13 +1031,16 @@ def compare_totals_markets(
             if not (0.01 < pm_ov < 0.99):
                 continue
             mod_ov = float(ou_curve[line_key]["over_prob"])
+            vol_f = float(v.get("vol") or 0.0)
+            from modeling.devig import pm_liquidity_weight as _pm_liq_w
             pm_curve.append(
                 {
                     "line": float(line_key),
                     "model_over": round(mod_ov, 4),
                     "pm_over": round(pm_ov, 4),
                     "gap": round(mod_ov - pm_ov, 4),
-                    "vol": float(v.get("vol") or 0.0),
+                    "vol": vol_f,
+                    "liq_weight": _pm_liq_w(vol_f),
                 }
             )
         pm_curve.sort(key=lambda x: x["line"])

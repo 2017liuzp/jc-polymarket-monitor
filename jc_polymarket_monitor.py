@@ -2556,6 +2556,11 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
     bm_traj = (bf_bm.get("ou_trajectory") if bf_bm else None) or {}
     if abs(float(bm_traj.get("line_delta") or 0.0)) >= 0.25:
         reasons.append(f"机构大小{'升盘' if bm_traj['line_delta'] > 0 else '降盘'}{bm_traj.get('init_line','')}→{bm_traj.get('line','')}")
+    bm_ah_traj = (bf_bm.get("ah_trajectory") if bf_bm else None) or {}
+    if abs(float(bm_ah_traj.get("line_delta") or 0.0)) >= 0.25:
+        reasons.append(f"机构亚盘{'升盘' if bm_ah_traj['line_delta'] > 0 else '退盘'}{bm_ah_traj.get('init_line','')}→{bm_ah_traj.get('live_line','')}")
+    if bf_bm and bf_bm.get("shin_z_alert"):
+        reasons.append(f"机构Shin防内幕偏高(z={float(bf_bm['shin_z_median']):.3f})")
     bf_ch = jc.get("bf_changes") if isinstance(jc.get("bf_changes"), dict) else None
     std_ch = ((bf_ch.get("vs_prev") or {}).get("std") if bf_ch else None) or {}
     for k, cn in (("主", "主胜"), ("平", "平局"), ("客", "客胜")):

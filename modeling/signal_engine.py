@@ -17,9 +17,11 @@ from modeling.data_fetchers.tactical_fetcher import (
 from modeling.devig import (
     calc_ev,
     calc_kelly,
+    calc_kelly_baker_mchale,
     compare_cross_market_1x2,
     devig_1x2,
     parse_asian_line_str,
+    pm_liquidity_weight,
 )
 from modeling.dixon_coles import (
     build_score_matrix,
@@ -67,6 +69,9 @@ class MatchInput:
     pm_totals: dict[str, dict[str, Any]] | None = None
     bf_big_trade_ou: dict[str, Any] | None = None
     ou_lean: dict[str, Any] | None = None
+    ah_lean: dict[str, Any] | None = None
+    bookmaker_prob_std: dict[str, float] | None = None
+    bookmaker_shin_z: float | None = None
 
 
 def log_opinion_pool(
@@ -219,6 +224,9 @@ def compute_upset_score(
     kelly_var: tuple[float, float, float] | None = None,
     bf_net_loss_ratio: float | None = None,
     tier: int = 2,
+    pm_vol: float = 0.0,
+    bookmaker_shin_z: float | None = None,
+    ah_lean: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Directional risk index, not a probability. Require a unique favorite
@@ -239,10 +247,13 @@ def compute_upset_score(
     groups = {}
     thin = ((microstructure or {}).get("liquidity_guard") or {}).get("is_thin_market")
     bf_mult = 0.5 if thin else 1.0
+    pm_mult = pm_liquidity_weight(pm_vol, min_vol=500.0) if (pm_vol and pm_vol > 0) else 1.0
 
     def add(group, points):
         if group == "exchange":
             points *= bf_mult
+        elif group == "pm":
+            points *= pm_mult
         groups[group] = max(groups.get(group, 0.0), points)
 
     reasons: list[str] = []
@@ -299,7 +310,8 @@ def compute_upset_score(
     if pm_gap is not None and pm_gap >= 0.03:
         pts = min(12.0, (pm_gap / 0.08) * 12.0)
         add("pm", pts)
-        reasons.append(f"PM定价低于欧赔({pm_probs[fav_side]*100:.1f}% vs {fav_prob*100:.1f}%)")
+        pm_tag = "(薄盘降权)" if pm_mult < 0.70 else ""
+        reasons.append(f"PM定价低于欧赔({pm_probs[fav_side]*100:.1f}% vs {fav_prob*100:.1f}%){pm_tag}")
     if bf_fav_hot_index is not None and bf_fav_hot_index >= 70.0:
         add("exchange", 10.0)
         reasons.append(f"必发热门过热(指数{bf_fav_hot_index:.0f})")
@@ -359,6 +371,17 @@ def compute_upset_score(
             side_lbl = ("主", "平", "客")[max_idx]
             add("odds", min(9.0, (max(max_kv, spread_kv) / 0.30) * 9.0))
             reasons.append(f"三项凯利分歧({side_lbl}项方差{max_kv:.2f}/极差{spread_kv:.2f})")
+
+    # 6. Shin (1993) insider-trading vig alert & AH true-opening trap signal (correlated inside 'odds' group)
+    if bookmaker_shin_z is not None and float(bookmaker_shin_z) >= 0.035:
+        sz = float(bookmaker_shin_z)
+        add("odds", min(10.0, (sz / 0.06) * 10.0))
+        reasons.append(f"机构Shin防内幕系数偏高(z={sz:.3f})")
+    if isinstance(ah_lean, dict) and ah_lean.get("fav_side") == fav_side:
+        ah_sig = str(ah_lean.get("signal") or "")
+        if "升盘高水" in ah_sig or "退盘低水" in ah_sig:
+            add("odds", 8.0)
+            reasons.append(f"亚盘真初警示({ah_sig})")
 
     # Keep the largest existing contribution per correlated group.
     # Log every observation, but never sum repeated views of the same market.
@@ -561,9 +584,28 @@ def analyze_match(
     else:
         blended_1x2 = None
 
-    # 6. Cross-Market EV & Kelly
+    # 6. Cross-Market EV & Baker-McHale (2013) Uncertainty-Shrunk Kelly
+    prob_std_map: dict[str, float] | None = None
+    if inp.bookmaker_prob_std or (fund_1x2 and sharp_1x2):
+        prob_std_map = {}
+        for k in ("home", "draw", "away"):
+            bm_s = float((inp.bookmaker_prob_std or {}).get(k) or 0.0)
+            mod_s = 0.35 * abs(float(fund_1x2[k]) - float(sharp_1x2[k])) if (fund_1x2 and sharp_1x2) else 0.0
+            comb_s = math.hypot(bm_s, mod_s)
+            if comb_s > 1e-5:
+                prob_std_map[k] = round(comb_s, 5)
+    eff_shin_z = inp.bookmaker_shin_z if inp.bookmaker_shin_z is not None else (
+        float(sharp_1x2["shin_z"]) if (sharp_1x2 and sharp_1x2.get("shin_z") is not None) else None
+    )
     cross_market = (
-        compare_cross_market_1x2(blended_1x2, jc_odds=inp.jc_odds, pm_probs=inp.pm_probs, pm_asks=inp.pm_asks)
+        compare_cross_market_1x2(
+            blended_1x2,
+            jc_odds=inp.jc_odds,
+            pm_probs=inp.pm_probs,
+            pm_asks=inp.pm_asks,
+            prob_std_map=prob_std_map,
+            pm_vol=float(inp.pm_vol or 0.0) if (inp.pm_vol and inp.pm_vol > 0) else None,
+        )
         if blended_1x2
         else {}
     )
@@ -613,6 +655,9 @@ def analyze_match(
         kelly_var=inp.kelly_var,
         bf_net_loss_ratio=inp.bf_net_loss_ratio,
         tier=tier,
+        pm_vol=float(inp.pm_vol or 0.0),
+        bookmaker_shin_z=eff_shin_z,
+        ah_lean=inp.ah_lean,
     )
 
     goals_src = dc_pred or market_implied
@@ -704,6 +749,10 @@ def analyze_match(
             "lam_a_mult": round(lam_a_mult, 4),
             "weather_flags": weather.get("weather_flags") or [],
             "lineup_injury": dynamic.get("lineup_injury"),
+            "shin_z": round(eff_shin_z, 5) if eff_shin_z is not None else None,
+            "prob_std_map": prob_std_map,
+            "pm_liq_weight": pm_liquidity_weight(float(inp.pm_vol or 0.0), min_vol=500.0) if (inp.pm_vol and inp.pm_vol > 0) else None,
+            "ah_lean": inp.ah_lean,
         },
     }
 
@@ -790,14 +839,15 @@ def _pick_best_value_bet(
         for side in ("home", "draw", "away"):
             ev = m.get(f"{side}_ev")
             if ev is not None and ev >= min_ev:
-                candidates.append(
-                    {
-                        "market": market_name,
-                        "selection": side,
-                        "ev": ev,
-                        "kelly": m.get(f"{side}_kelly", 0.0),
-                    }
-                )
+                item: dict[str, Any] = {
+                    "market": market_name,
+                    "selection": side,
+                    "ev": ev,
+                    "kelly": m.get(f"{side}_kelly", 0.0),
+                }
+                if m.get(f"{side}_kelly_shrink") is not None:
+                    item["kelly_shrink"] = m[f"{side}_kelly_shrink"]
+                candidates.append(item)
 
     if dc_pred and dc_pred.get("asian_handicap"):
         ah = dc_pred["asian_handicap"]
@@ -919,7 +969,18 @@ def format_brief_for_ai(result: dict[str, Any]) -> str:
     if result.get("best_value_bet"):
         vb = result["best_value_bet"]
         sup = " [No-Bet已抑制仓位]" if vb.get("suppressed_by_no_bet") else ""
-        lines.append(f"  价值信号: {vb['market']} {vb['selection']} (EV={vb['ev']*100:+.1f}%, 建议仓位={vb['kelly']*100:.1f}%){sup}")
+        sh_tag = f", BM收缩×{vb['kelly_shrink']:.2f}" if (vb.get("kelly_shrink") is not None and vb["kelly_shrink"] < 0.95) else ""
+        lines.append(f"  价值信号: {vb['market']} {vb['selection']} (EV={vb['ev']*100:+.1f}%, 建议仓位={vb['kelly']*100:.1f}%{sh_tag}){sup}")
+    ctx_info = result.get("context") or {}
+    q_extra: list[str] = []
+    if ctx_info.get("shin_z") is not None and float(ctx_info["shin_z"]) >= 0.035:
+        q_extra.append(f"Shin防内幕z={float(ctx_info['shin_z']):.3f}")
+    if isinstance(ctx_info.get("ah_lean"), dict) and ctx_info["ah_lean"].get("text"):
+        q_extra.append(f"亚盘真初:{ctx_info['ah_lean']['text']}")
+    if ctx_info.get("pm_liq_weight") is not None and float(ctx_info["pm_liq_weight"]) < 0.70:
+        q_extra.append(f"PM流动性权重={float(ctx_info['pm_liq_weight']):.2f}(薄盘谨慎)")
+    if q_extra:
+        lines.append("  机构微观与风控参数: " + " | ".join(q_extra))
     micro = result.get("microstructure") or {}
     if micro.get("highlights"):
         lines.append(f"  微观因子: {'；'.join(micro['highlights'])}")

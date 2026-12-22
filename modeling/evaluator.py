@@ -95,6 +95,42 @@ def compute_calibration_bins(
     return bins
 
 
+def compute_ece(
+    prob_outcome_pairs: Sequence[tuple[float, int]],
+    edges: Sequence[float] = (0.0, 0.25, 0.40, 0.55, 0.70, 1.01),
+) -> dict[str, Any]:
+    """
+    Walsh & Joshi (2024) Expected Calibration Error (ECE) & overconfidence diagnostics.
+    ECE = sum((n_b / N) * |avg_pred_b - actual_rate_b|).
+    Positive signed bias (pred - actual > 0) flags overconfidence, which harms Kelly staking.
+    """
+    total = len(prob_outcome_pairs)
+    if total == 0:
+        return {"n": 0, "ece": None, "bias": None, "status": "insufficient", "worst_bucket": None}
+    bins = compute_calibration_bins(prob_outcome_pairs, edges=edges)
+    ece = sum((b["n"] / total) * abs(b["pred_avg"] - b["actual_rate"]) for b in bins)
+    # Signed bias: positive means predicted probabilities exceed realized frequency (overconfident)
+    avg_p = sum(p for p, _ in prob_outcome_pairs) / total
+    avg_y = sum(y for _, y in prob_outcome_pairs) / total
+    bias = avg_p - avg_y
+    worst = max(bins, key=lambda b: abs(b["pred_avg"] - b["actual_rate"])) if bins else None
+    if total < 15:
+        status = "small_sample"
+    elif bias >= 0.03 or (worst and worst["n"] >= 5 and (worst["pred_avg"] - worst["actual_rate"]) >= 0.08):
+        status = "overconfident"
+    elif bias <= -0.03:
+        status = "underconfident"
+    else:
+        status = "well_calibrated"
+    return {
+        "n": total,
+        "ece": round(ece, 4),
+        "bias": round(bias, 4),
+        "status": status,
+        "worst_bucket": worst,
+    }
+
+
 def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """
     Evaluate settled match records for:
@@ -243,6 +279,9 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
             scores[source + "_brier"] = _avg([brier_score_1x2(row[i], row[0]) for row in sample])
             scores[source + "_log_loss"] = _avg([log_loss_1x2(row[i], row[0]) for row in sample])
         comparisons[key] = scores
+    cal_1x2_ece = compute_ece(model_cal_pairs or sharp_cal_pairs)
+    sharp_1x2_ece = compute_ece(sharp_cal_pairs)
+    ou25_ece = compute_ece(ou25_cal_pairs)
     return {
         "paired": comparisons,
         "sharp_n": len(sharp_briers),
@@ -259,12 +298,15 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
             round(upset_high_hits / upset_high_total, 4) if upset_high_total > 0 else None
         ),
         "calibration_bins": compute_calibration_bins(model_cal_pairs or sharp_cal_pairs),
+        "ece_1x2": cal_1x2_ece,
+        "ece_sharp_1x2": sharp_1x2_ece,
         "totals_eval": {
             "ou25_n": len(ou25_briers),
             "ou25_brier": _avg(ou25_briers),
             "ou25_log_loss": _avg(ou25_logs),
             "ou25_hit_rate": round(ou25_hits / len(ou25_briers), 4) if ou25_briers else None,
             "ou25_calibration_bins": compute_calibration_bins(ou25_cal_pairs),
+            "ou25_ece": ou25_ece,
             "exp_total_n": len(exp_tot_abs_errs),
             "exp_total_mae": _avg(exp_tot_abs_errs),
             "exp_total_bias": _avg(exp_tot_biases),
@@ -373,12 +415,31 @@ def build_evaluation_html(summary: dict[str, Any]) -> str:
             "<strong>⚽ 大小球/总进球回测校准：</strong>" + " &nbsp;|&nbsp; ".join(t_parts) + "</div>"
         )
 
+    ece_pill = ""
+    ece_info = summary.get("ece_1x2") if isinstance(summary.get("ece_1x2"), dict) else None
+    if ece_info and ece_info.get("ece") is not None:
+        ece_pct = float(ece_info["ece"]) * 100.0
+        st = ece_info.get("status")
+        if st == "overconfident":
+            ebg, efg, ebd, elbl = "#fee2e2", "#b91c1c", "#fca5a5", "⚠偏过度自信"
+        elif st == "well_calibrated":
+            ebg, efg, ebd, elbl = "#dcfce7", "#15803d", "#86efac", "校准良好"
+        elif st == "underconfident":
+            ebg, efg, ebd, elbl = "#e0f2fe", "#0369a1", "#7dd3fc", "偏保守"
+        else:
+            ebg, efg, ebd, elbl = "#f1f5f9", "#475569", "#cbd5e1", "小样本观察"
+        ece_pill = (
+            f"<span style='display:inline-block;background:{ebg};color:{efg};border:1px solid {ebd};"
+            f"padding:1px 7px;border-radius:10px;font-size:11px;font-weight:700;margin-left:6px;'>"
+            f"校准ECE {ece_pct:.1f}% · {elbl}</span>"
+        )
+
     return (
         "<div style='background:#f8fafc;border:1px solid #cbd5e1;border-left:4px solid #0284c7;"
         "border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:12px;color:#334155;line-height:1.6;'>"
         "<div style='margin-bottom:4px;'>"
         "<strong style='color:#0369a1;font-size:13px;'>📐 量化模型校准与 CLV 验收</strong>"
         f"<span style='color:#64748b;font-size:11.5px;margin-left:8px;'>覆盖量 · 模型 {summary['model_n']} 场 / 欧赔 {summary['sharp_n']} 场</span>"
-        f"{clv_pill}{upset_pill}</div>"
+        f"{clv_pill}{ece_pill}{upset_pill}</div>"
         f"{pair_table}{totals_html}{cal_html}</div>"
     )

@@ -186,6 +186,7 @@ def run_prematch_quant(
             fav = "home" if euro_odds[0] <= euro_odds[2] else "away"
             if fav in pm_probs:
                 pm_fav_obi = pm_data["by_side"][fav].get("obi")
+        bf_bm = jc.get("bf_bookmakers") if isinstance(jc.get("bf_bookmakers"), dict) else {}
         ts = jc.get("kickoff_ts")
         inp = MatchInput(
             kickoff_utc=datetime.fromtimestamp(float(ts), timezone.utc) if ts else None,
@@ -215,6 +216,9 @@ def run_prematch_quant(
             pm_totals=(pm_data or {}).get("totals") if isinstance(pm_data, dict) else None,
             bf_big_trade_ou=bf_bt_ou,
             ou_lean=jc.get("ou_lean") if isinstance(jc.get("ou_lean"), dict) else None,
+            ah_lean=bf_bm.get("ah_trajectory") if isinstance(bf_bm.get("ah_trajectory"), dict) else None,
+            bookmaker_prob_std=bf_bm.get("euro_prob_std") if isinstance(bf_bm.get("euro_prob_std"), dict) else None,
+            bookmaker_shin_z=float(bf_bm["shin_z_median"]) if bf_bm.get("shin_z_median") is not None else None,
         )
         result = analyze_match(inp, cache=cache, enable_network=enable_network)
         if isinstance(result, dict):
@@ -650,7 +654,12 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
     )
 
     micro = quant.get("microstructure") or {}
-    micro_hl = micro.get("highlights") or []
+    micro_hl = list(micro.get("highlights") or [])
+    ctx_q = quant.get("context") or {}
+    if ctx_q.get("shin_z") is not None and float(ctx_q["shin_z"]) >= 0.035:
+        micro_hl.append(f"机构Shin防内幕z={float(ctx_q['shin_z']):.3f}")
+    if isinstance(ctx_q.get("ah_lean"), dict) and ctx_q["ah_lean"].get("signal") not in (None, "", "平盘稳水"):
+        micro_hl.append(f"亚盘真初:{ctx_q['ah_lean']['signal']}")
     micro_html = (
         "<div style='margin-top:4px;color:#0369a1;font-size:12px;'>"
         f"<strong>📊 微观因子：</strong>{html_lib.escape(' · '.join(micro_hl))}</div>"
@@ -724,9 +733,14 @@ def build_quant_html(quant: dict[str, Any] | None, web_injury_note: str | None =
                 f"⚠️ 价值与资金背离：{vb_cn} EV {vb['ev']*100:+.1f}%（{conf_txt}，慎盲信底模）</span>"
             )
         else:
+            sh_s = (
+                f" · BM收缩×{float(vb['kelly_shrink']):.2f}"
+                if (vb.get("kelly_shrink") is not None and float(vb["kelly_shrink"]) < 0.95)
+                else ""
+            )
             badges.append(
                 f"<span style='display:inline-block;background:#dcfce7;color:#166534;border:1px solid #86efac;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;margin:2px 6px 2px 0;'>"
-                f"💎 价值信号：{vb_cn} EV {vb['ev']*100:+.1f}%（建议仓位 {vb['kelly']*100:.1f}%）</span>"
+                f"💎 价值信号：{vb_cn} EV {vb['ev']*100:+.1f}%（建议仓位 {vb['kelly']*100:.1f}%{sh_s}）</span>"
             )
     if u_score >= 30 and ua.get("reasons"):
         is_high = u_level == "HIGH"

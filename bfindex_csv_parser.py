@@ -1362,6 +1362,69 @@ def summarize_match_top10(
     }
 
 
+def analyze_ah_trajectory(
+    init_a: dict[str, Any] | None,
+    live_a: dict[str, Any] | None,
+    euro_cons: list[float] | None = None,
+    changes: int = 0,
+    company: str = "",
+) -> dict[str, Any] | None:
+    """
+    结构化解析机构亚盘真初 -> 即盘的盘口与水位变化（Constantinou 2020 / Hegarty & Whelan 复杂盘口框架）：
+    分离盘口线位变动（升盘/退盘）与水位变动（稳水/高水防诱），并标注四分之一球（±0.25/±0.75）赢半/输半结构。
+    """
+    if not isinstance(init_a, dict) or not isinstance(live_a, dict):
+        return None
+    try:
+        il, ll = float(init_a["line"]), float(live_a["line"])
+        ih, ia = float(init_a["v1"]), float(init_a["v3"])
+        lh, la = float(live_a["v1"]), float(live_a["v3"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+    fav_side = "home"
+    if isinstance(euro_cons, (list, tuple)) and len(euro_cons) == 3 and float(euro_cons[2]) < float(euro_cons[0]):
+        fav_side = "away"
+    line_d = round(ll - il, 2)
+    fav_w_live = lh if fav_side == "home" else la
+    dog_w_live = la if fav_side == "home" else lh
+    fav_w_delta = round((lh - ih) if fav_side == "home" else (la - ia), 2)
+    is_quarter = abs((abs(ll * 4.0) % 2.0) - 1.0) < 1e-6
+
+    if line_d >= 0.25:
+        signal = "升盘高水(防诱上/分歧)" if fav_w_live >= 1.00 else "升盘稳水(上盘预期走强)"
+    elif line_d <= -0.25:
+        signal = "退盘低水(下盘预期走强)" if dog_w_live <= 0.94 else "退盘高水(分歧观察)"
+    else:
+        if fav_w_delta <= -0.06:
+            signal = "平盘上盘降水(上盘走热)"
+        elif fav_w_delta >= 0.06:
+            signal = "平盘下盘降水(下盘走热)"
+        else:
+            signal = "平盘稳水"
+
+    init_t = str(init_a.get("time") or "")[5:16]
+    q_tag = "·1/4球" if is_quarter else ""
+    text = (
+        f"{company}亚盘真初({init_t} {il:g}|{ih:.2f}/{ia:.2f}) -> "
+        f"即({ll:g}|{lh:.2f}/{la:.2f}) [{signal}{q_tag} · {int(changes)}次变动]"
+    )
+    return {
+        "company": company,
+        "init_time": init_t,
+        "init_line": il,
+        "live_line": ll,
+        "line_delta": line_d,
+        "fav_side": fav_side,
+        "fav_water_live": round(fav_w_live, 2),
+        "fav_water_delta": fav_w_delta,
+        "is_quarter_ball": is_quarter,
+        "changes": int(changes),
+        "signal": signal,
+        "text": text,
+    }
+
+
 def summarize_bf_bookmakers(
     entry: dict[str, Any] | None,
     prev_snap: dict[str, Any] | None = None,
@@ -1446,12 +1509,31 @@ def summarize_bf_bookmakers(
         }
 
     eu_cons = None
+    euro_prob_std = None
+    shin_z_med = None
     if eu_rows:
         eu_cons = [
             round(_median([r[0] for r in eu_rows]), 2),
             round(_median([r[1] for r in eu_rows]), 2),
             round(_median([r[2] for r in eu_rows]), 2),
         ]
+        try:
+            from modeling.devig import devig_1x2 as _devig_1x2
+            shin_rows = [_devig_1x2(r[0], r[1], r[2], method="shin") for r in eu_rows]
+            z_vals = [float(x["shin_z"]) for x in shin_rows if x.get("shin_z") is not None]
+            if z_vals:
+                shin_z_med = round(_median(z_vals), 5)
+            if len(shin_rows) >= 3:
+                def _std(vals: list[float]) -> float:
+                    mu = sum(vals) / len(vals)
+                    return round((sum((v - mu) ** 2 for v in vals) / len(vals)) ** 0.5, 5)
+                euro_prob_std = {
+                    "home": _std([float(x["home"]) for x in shin_rows]),
+                    "draw": _std([float(x["draw"]) for x in shin_rows]),
+                    "away": _std([float(x["away"]) for x in shin_rows]),
+                }
+        except Exception:
+            pass
 
     if not ou_cons and not ah_cons and not eu_cons:
         return None
@@ -1500,19 +1582,18 @@ def summarize_bf_bookmakers(
         )
         ou_traj = analyze_ou_trajectory(cur_ou_obj, base_ou_obj)
 
+    ah_traj = None
     if isinstance((anchor_hist or {}).get("ah"), dict):
         ah_h = anchor_hist["ah"]
-        init_a, live_a = ah_h.get("init"), ah_h.get("live")
-        if isinstance(init_a, dict) and isinstance(live_a, dict):
-            init_t = str(init_a.get("time") or "")[5:16]
-            chg_n = int(ah_h.get("changes") or 0)
-            il, ll = float(init_a["line"]), float(live_a["line"])
-            ih, ia = float(init_a["v1"]), float(init_a["v3"])
-            lh, la = float(live_a["v1"]), float(live_a["v3"])
-            ah_traj_text = (
-                f"{anchor_co}亚盘真初({init_t} {il:g}|{ih:.2f}/{ia:.2f}) -> "
-                f"即({ll:g}|{lh:.2f}/{la:.2f}) [{chg_n}次变动]"
-            )
+        ah_traj = analyze_ah_trajectory(
+            ah_h.get("init"),
+            ah_h.get("live"),
+            euro_cons=eu_cons,
+            changes=int(ah_h.get("changes") or 0),
+            company=anchor_co,
+        )
+        if ah_traj:
+            ah_traj_text = ah_traj["text"]
 
     parts = []
     if ou_cons:
@@ -1522,6 +1603,8 @@ def summarize_bf_bookmakers(
         parts.append(f"主流亚盘主({hl_s})({ah_cons['home_water']:.2f}/{ah_cons['away_water']:.2f})")
     if eu_cons:
         parts.append(f"机构均欧{eu_cons[0]:.2f}/{eu_cons[1]:.2f}/{eu_cons[2]:.2f}")
+    if shin_z_med is not None and shin_z_med >= 0.035:
+        parts.append(f"Shin内幕系数z={shin_z_med:.3f}(机构防信息不对称偏高)")
     if ou_traj and ou_traj.get("signal") != "单时点报价":
         parts.append(f"大小变盘:{ou_traj['text']}")
     if ah_traj_text:
@@ -1535,7 +1618,11 @@ def summarize_bf_bookmakers(
         "ou": ou_cons,
         "ah": ah_cons,
         "euro": eu_cons,
+        "euro_prob_std": euro_prob_std,
+        "shin_z_median": shin_z_med,
+        "shin_z_alert": bool(shin_z_med is not None and shin_z_med >= 0.035),
         "ou_trajectory": ou_traj,
+        "ah_trajectory": ah_traj,
         "ah_trajectory_text": ah_traj_text,
         "top10": top10_sum,
         "snap": snap,
