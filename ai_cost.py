@@ -9,6 +9,10 @@ RATES = {"qwen4-max": (10,30), "qwen3.8-max": (12,36),
          "qwen3.8-flash": (0.8,2.7), "qwen3.7-plus": (2,8),
          "MiniMax-M2.5": (2.1,8.4),
          "deepseek-v4-pro": (9,27),
+         "deepseek/deepseek-v4-pro-0813": (9,27),
+         "deepseek-v4-pro-0813": (9,27),
+         "deepseek/deepseek-v4.1-flash-1214": (2,6),
+         "deepseek-v4.1-flash-1214": (2,6),
          "gemini-3.1-pro-preview": (14.4,86.4),
          "gemini-3-flash-preview": (3.6,21.6)}
 

@@ -70,9 +70,24 @@ class Channels:
                     self.errors.append("MINIMAX模型名无效")
         elif key:
             self.errors.append("百炼空间 ID 格式有误")
-        default_primary = "GEMINI" if "GEMINI" in self.routes else "DEEPSEEK"
+        qiniu_key = env("QINIU_API_KEY")
+        if qiniu_key:
+            qiniu_base = env("QINIU_BASE_URL", "https://api.qnaigc.com/v1").rstrip("/")
+            qiniu_model = env("QINIU_MODEL", "deepseek/deepseek-v4-pro-0813")
+            try:
+                dest = urlsplit(qiniu_base)
+                if dest.scheme != "https" or not dest.hostname or dest.username or dest.password or dest.query or dest.fragment:
+                    raise ValueError
+            except ValueError:
+                self.errors.append("QINIU地址格式有误")
+            else:
+                if re.fullmatch(r"[A-Za-z0-9_./:-]{1,100}", qiniu_model):
+                    self.routes["QINIU"] = (qiniu_base, qiniu_key, qiniu_model, False)
+                else:
+                    self.errors.append("QINIU模型名无效")
+        default_primary = "GEMINI" if "GEMINI" in self.routes else ("DEEPSEEK" if "DEEPSEEK" in self.routes else "QINIU")
         primary = env("AI_PRIMARY", default_primary).upper()
-        self.order = [k for k in dict.fromkeys([primary, "GEMINI", "DEEPSEEK", "MINIMAX", "QWEN", "OPENAI"]) if k in self.routes]
+        self.order = [k for k in dict.fromkeys([primary, "GEMINI", "QINIU", "DEEPSEEK", "MINIMAX", "QWEN", "OPENAI"]) if k in self.routes]
 
     def check_direct_balance(self):
         """Read only the boolean; never include balances, credentials or raw replies."""
@@ -91,8 +106,8 @@ class Channels:
             pass  # A failed balance check must not disable an available model.
 
     def review_order(self, models):
-        pref = {"GEMINI": 0, "MINIMAX": 1, "QWEN": 2, "OPENAI": 3, "DEEPSEEK": 4}
-        return sorted(models, key=lambda k: (k == models[0], pref.get(k, 5)))
+        pref = {"GEMINI": 0, "QINIU": 1, "MINIMAX": 2, "QWEN": 3, "OPENAI": 4, "DEEPSEEK": 5}
+        return sorted(models, key=lambda k: (k == models[0], pref.get(k, 6)))
 
     def qwen_search(self, group, prompt, model="qwen3.7-plus"):
         body = dict(model=model, input={"messages":[{"role":"user","content":[{"text":prompt}]}]},
@@ -132,8 +147,8 @@ class Channels:
         model = body.get("model")
         if name in ("QWEN", "MINIMAX") and self.cooldown.get(model, 0) > time.time():
             return None, "免费额度已尽，暂跳过"
-        if name == "GEMINI" and self.cooldown.get(model, 0) > time.time():
-            return None, f"GEMINI 限流冷却中({model})，暂跳过"
+        if name in ("GEMINI", "QINIU") and self.cooldown.get(model, 0) > time.time():
+            return None, f"{name} 限流冷却中({model})，暂跳过"
         left = min(self.deadline, deadline) - time.monotonic()
         if left < 2 or not self.remaining or not self.tokens:
             return None, "达到调用上限"
@@ -154,9 +169,9 @@ class Channels:
                     if code and any(k in str(code) for k in ("Unpurchased", "Model.AccessDenied", "ModelNotAllowed")):
                         self.cooldown[model] = time.time() + 86400
                         return None, f"模型未开通或无权访问（{code}），暂跳过"
-                if name == "GEMINI" and response.status_code == 429:
+                if name in ("GEMINI", "QINIU") and response.status_code == 429:
                     self.cooldown[model] = time.time() + 300
-                    return None, f"GEMINI 限流({model})，尝试备选模型"
+                    return None, f"{name} 限流({model})，尝试备选模型"
                 if response.status_code in (401, 402, 403, 429):
                     self.disabled.add(name)
                 if name in ("QWEN", "MINIMAX") and response.status_code == 403 and code:
@@ -184,7 +199,7 @@ class Channels:
             if parser:
                 spec += " 只输出符合用户指定字段的合法 JSON 对象，不加注释或代码围栏。"
             body = dict(model=model, messages=[dict(role="system", content=spec+retry_hint), dict(role="user", content=prompt)])
-            if parser and name != "MINIMAX":
+            if parser and name not in ("MINIMAX", "QINIU"):
                 body["response_format"] = {"type": "json_object"}
             if name == "QWEN":
                 body["enable_thinking"] = False
@@ -198,6 +213,8 @@ class Channels:
                 body["reasoning_effort"] = "low" if system else "medium"
             elif name == "MINIMAX":
                 body["max_tokens"] = self.tokens
+            elif name == "QINIU":
+                body["max_tokens"] = self.tokens
             elif name == "DEEPSEEK":
                 body["max_tokens"] = self.tokens
                 if not relay:
@@ -208,6 +225,10 @@ class Channels:
             candidates = [model]
             if name == "GEMINI":
                 fb = env("GEMINI_FALLBACK_MODEL", "gemini-3-flash-preview")
+                if fb and fb != model and re.fullmatch(r"[A-Za-z0-9_./:-]{1,100}", fb):
+                    candidates.append(fb)
+            if name == "QINIU":
+                fb = env("QINIU_FALLBACK_MODEL", "deepseek/deepseek-v4.1-flash-1214")
                 if fb and fb != model and re.fullmatch(r"[A-Za-z0-9_./:-]{1,100}", fb):
                     candidates.append(fb)
             if name == "QWEN" and system and self.routes[name][2] != model:
@@ -227,8 +248,11 @@ class Channels:
                     break
                 if retry_hint:
                     body["messages"][0] = dict(role="system",content=spec+" "+retry_hint)
-                data, err = self.post(name, path, dict(body, model=candidate), deadline)
-                if name == "GEMINI" and err.startswith("GEMINI 限流(") and candidate != candidates[-1]:
+                req_body = dict(body, model=candidate)
+                if parser and name == "QINIU" and "flash" in candidate.lower():
+                    req_body["response_format"] = {"type": "json_object"}
+                data, err = self.post(name, path, req_body, deadline)
+                if name in ("GEMINI", "QINIU") and err.startswith(f"{name} 限流(") and candidate != candidates[-1]:
                     wait = min(1.5, max(0.0, min(self.deadline, deadline) - time.monotonic() - 2))
                     if wait > 0:
                         time.sleep(wait)

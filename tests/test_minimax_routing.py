@@ -111,3 +111,31 @@ class MiniMaxRoutingTests(unittest.TestCase):
             c = Channels()
         self.assertIn("ws-ti6fn9pneexxu7ah.cn-beijing.maas.aliyuncs.com", c.routes["QWEN"][0])
         self.assertIn("ws-ti6fn9pneexxu7ah.cn-beijing.maas.aliyuncs.com", c.routes["MINIMAX"][0])
+
+    @patch("ai_channels.time.sleep")
+    @patch("requests.post")
+    def test_qiniu_red_team_priority_and_flash_fallback(self, post, sleep):
+        post.side_effect = [reply({}, 429), reply('{"revised_verdicts":{},"revised_strategies":{}}')]
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "g", "QINIU_API_KEY": "qn", "DASHSCOPE_API_KEY": "q"}, clear=True):
+            c = Channels()
+            self.assertEqual(c.order, ["GEMINI", "QINIU", "MINIMAX", "QWEN"])
+            self.assertEqual(c.review_order(c.order), ["QINIU", "MINIMAX", "QWEN", "GEMINI"])
+            self.assertEqual(c.routes["QINIU"][0], "https://api.qnaigc.com/v1")
+            self.assertEqual(c.routes["QINIU"][2], "deepseek/deepseek-v4-pro-0813")
+            val, label, err = c.ask("review", ["QINIU"], c.deadline, system="critic", parser=json.loads)
+        self.assertEqual(err, "")
+        self.assertEqual(label, "QINIU/deepseek/deepseek-v4.1-flash-1214")
+        self.assertEqual(val, {"revised_verdicts": {}, "revised_strategies": {}})
+        self.assertEqual([call.kwargs["json"]["model"] for call in post.call_args_list],
+                         ["deepseek/deepseek-v4-pro-0813", "deepseek/deepseek-v4.1-flash-1214"])
+        self.assertNotIn("response_format", post.call_args_list[0].kwargs["json"])
+        self.assertEqual(post.call_args_list[1].kwargs["json"].get("response_format"), {"type": "json_object"})
+        self.assertEqual(post.call_args_list[0].args[0], "https://api.qnaigc.com/v1/chat/completions")
+        sleep.assert_called_once()
+
+    def test_qiniu_cost_rates(self):
+        meter = ai_cost.Meter()
+        meter.record({"usage": {"prompt_tokens": 10000, "completion_tokens": 2000}}, "deepseek/deepseek-v4-pro-0813", False)
+        meter.record({"usage": {"prompt_tokens": 10000, "completion_tokens": 2000}}, "deepseek/deepseek-v4.1-flash-1214", False)
+        self.assertEqual(meter.unpriced, 0)
+        self.assertAlmostEqual(meter.estimated, (10000 * 9 + 2000 * 27 + 10000 * 2 + 2000 * 6) / 1e6)
