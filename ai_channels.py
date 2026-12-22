@@ -185,6 +185,8 @@ class Channels:
             data = response.json()
             self.meter.record(data,model,relay,"tools" in body or "parameters" in body)
             return data, ""
+        except requests.Timeout:
+            return None, name + "请求超时"
         except (requests.RequestException, ValueError, TypeError):
             return None, name + "网络或响应异常"
 
@@ -249,8 +251,11 @@ class Channels:
                 if retry_hint:
                     body["messages"][0] = dict(role="system",content=spec+" "+retry_hint)
                 req_body = dict(body, model=candidate)
-                if parser and name == "QINIU" and "flash" in candidate.lower():
-                    req_body["response_format"] = {"type": "json_object"}
+                if name == "QINIU":
+                    if "deepseek" in candidate.lower():
+                        req_body["thinking"] = {"type": "disabled"}
+                    if parser and "flash" in candidate.lower():
+                        req_body["response_format"] = {"type": "json_object"}
                 data, err = self.post(name, path, req_body, deadline)
                 if name in ("GEMINI", "QINIU") and err.startswith(f"{name} 限流(") and candidate != candidates[-1]:
                     wait = min(1.5, max(0.0, min(self.deadline, deadline) - time.monotonic() - 2))

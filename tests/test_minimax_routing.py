@@ -128,6 +128,8 @@ class MiniMaxRoutingTests(unittest.TestCase):
         self.assertEqual(val, {"revised_verdicts": {}, "revised_strategies": {}})
         self.assertEqual([call.kwargs["json"]["model"] for call in post.call_args_list],
                          ["deepseek/deepseek-v4-pro-0813", "deepseek/deepseek-v4.1-flash-1214"])
+        self.assertEqual(post.call_args_list[0].kwargs["json"].get("thinking"), {"type": "disabled"})
+        self.assertEqual(post.call_args_list[1].kwargs["json"].get("thinking"), {"type": "disabled"})
         self.assertNotIn("response_format", post.call_args_list[0].kwargs["json"])
         self.assertEqual(post.call_args_list[1].kwargs["json"].get("response_format"), {"type": "json_object"})
         self.assertEqual(post.call_args_list[0].args[0], "https://api.qnaigc.com/v1/chat/completions")
