@@ -4992,11 +4992,18 @@ def main():
             if jc.get("away_logo") else ""
         )
 
-        details = "".join([
-            it["jc_dist_html"] or "", it["cross_html"] or "", it["charts_html"] or "", it["bf500_html"] or "",
-            window_html(jc.get("bf_big_trades") or [],trade_now),
-            it.get("quant_html") or "", pm_html,
-        ])
+        # Card layer order: 1(Header+KPI) -> 2(AI) -> 8(Quant) -> 7(Window) -> 9(PM) -> 6(BFindex) -> 3(Odds) -> 5(Cross) -> 4(JC dist)
+        details_top = _mail_panel("".join([
+            it.get("quant_html") or "",
+            window_html(jc.get("bf_big_trades") or [], trade_now),
+            pm_html,
+            it["bf500_html"] or "",
+            it["charts_html"] or "",
+        ]))
+        details_bottom = _mail_panel("".join([
+            it["cross_html"] or "",
+            it["jc_dist_html"] or "",
+        ]))
         cards.append(f"""
         <div style="background:#ffffff;color:#37352f;border:1px solid #e9e7e4;border-top:3px solid {border_color};border-radius:4px;margin:0 0 20px;">
           <div style="padding:10px 14px;background:#f7f6f3;border-bottom:1px solid #e9e7e4;line-height:1.45;">
@@ -5014,11 +5021,12 @@ def main():
               <div style="font-size:13px;font-weight:600;color:#1b7ea8;margin-bottom:6px;">AI 智能体深度研判</div>
               {_mail_panel(evo_html)}{ai_html}
             </div>
+            {details_top}
             <div style="font-size:13.5px;font-weight:600;color:#37352f;margin:12px 0 6px;">竞彩与欧亚盘口明细</div>
             <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;">
               {_mail_panel(''.join(odds_rows))}
             </table>
-            {_mail_panel(details)}
+            {details_bottom}
           </div>
         </div>""")
 
