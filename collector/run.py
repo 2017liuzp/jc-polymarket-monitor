@@ -370,21 +370,27 @@ def download_market(page, market):
     page.on("dialog", handle_dialog)
     try:
         labels = ["导出数据","導出數據","匯出資料"]
-        panels = page.locator('[role=tabpanel]:visible,.q-tab-panel:visible')
-        dock = page.locator('.filter-actions-dock .filter-btn:visible')
-        controls = 'button:visible,[role=button]:visible,a:visible'
-        for group in (dock,panels.locator(controls),page.locator(controls)):
-            buttons = group.filter(
-                has_text=re.compile("导出数据|導出數據|匯出資料"))
-            if buttons.count()==1:
-                trusted(page)
-                step("点击导出数据",buttons.click,timeout=6000)
-                break
-            if buttons.count()>1:
-                raise ExportMismatch(market+" 多个导出按钮无法区分")
-        else:
+
+        def _trigger_export():
+            tab_panels = page.locator('[role=tabpanel]:visible,.q-tab-panel:visible')
+            dock = page.locator('.filter-actions-dock .filter-btn:visible')
+            controls = 'button:visible,[role=button]:visible,a:visible'
+            for group in (dock, tab_panels.locator(controls), page.locator(controls)):
+                buttons = group.filter(
+                    has_text=re.compile("导出数据|導出數據|匯出資料"))
+                if buttons.count()==1:
+                    trusted(page)
+                    step("点击导出数据",buttons.click,timeout=6000)
+                    return
+                if buttons.count()>1:
+                    raise ExportMismatch(market+" 多个导出按钮无法区分")
             click(page,labels)
-        deadline = time.monotonic()+40
+
+        _trigger_export()
+        started = time.monotonic()
+        retry_at = started + 12
+        retried = False
+        deadline = started + 40
         while time.monotonic()<deadline:
             trusted(page)
             if rejected:
@@ -414,6 +420,10 @@ def download_market(page, market):
                         print(market, "会籍限制：仅导出最早10笔数据")
                     confirmed = True
                     step(market+" 确认会籍限量导出",button.click)
+                elif not retried and time.monotonic() >= retry_at:
+                    retried = True
+                    print(market, "12秒未见导出弹窗，补点一次导出数据", flush=True)
+                    _trigger_export()
             page.wait_for_timeout(200)
         raise Stop(market+(" 已确认会籍限量导出但下载超时" if confirmed else " 未检测到已知弹窗或下载"))
     finally:
