@@ -4992,15 +4992,13 @@ def main():
             if jc.get("away_logo") else ""
         )
 
-        # Card layer order: 1(Header+KPI) -> 2(AI) -> 8(Quant) -> 7(Window) -> 9(PM) -> 6(BFindex) -> 3(Odds) -> 5(Cross) -> 4(JC dist)
-        details_top = _mail_panel("".join([
+        # Card layer order: 1(Header+KPI) -> 2(AI) -> 3(Odds) -> 8(Quant) -> 7(Window) -> 9(PM) -> 6(BFindex) -> 5(Cross) -> 4(JC dist)
+        details = _mail_panel("".join([
             it.get("quant_html") or "",
             window_html(jc.get("bf_big_trades") or [], trade_now),
             pm_html,
             it["bf500_html"] or "",
             it["charts_html"] or "",
-        ]))
-        details_bottom = _mail_panel("".join([
             it["cross_html"] or "",
             it["jc_dist_html"] or "",
         ]))
@@ -5021,12 +5019,11 @@ def main():
               <div style="font-size:13px;font-weight:600;color:#1b7ea8;margin-bottom:6px;">AI 智能体深度研判</div>
               {_mail_panel(evo_html)}{ai_html}
             </div>
-            {details_top}
             <div style="font-size:13.5px;font-weight:600;color:#37352f;margin:12px 0 6px;">竞彩与欧亚盘口明细</div>
             <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;">
               {_mail_panel(''.join(odds_rows))}
             </table>
-            {details_bottom}
+            {details}
           </div>
         </div>""")
 
