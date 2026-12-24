@@ -193,7 +193,7 @@ class Channels:
     def ask(self, prompt, order, deadline, system="", parser=None, validate=None):
         retry_hint = ""
         review_errors = []
-        for name in order:
+        for route_idx, name in enumerate(order):
             if name in self.disabled:
                 continue
             _, _, model, relay = self.routes[name]
@@ -241,13 +241,17 @@ class Channels:
                 if env("AI_QWEN_PLUS_FALLBACK").lower() == "true" and "qwen3.7-plus" not in candidates:
                     candidates.insert(1, "qwen3.7-plus")
             quota_seen = False
-            for candidate in candidates:
+            cand_idx = 0
+            while cand_idx < len(candidates):
+                candidate = candidates[cand_idx]
+                cand_idx += 1
                 if (name == "QWEN" and candidate == "qwen3.7-plus"
                         and candidate != model and candidate != self.routes[name][2]
                         and not quota_seen):
                     continue
                 if name in self.disabled:
                     break
+                had_retry_hint = bool(retry_hint)
                 if retry_hint:
                     body["messages"][0] = dict(role="system",content=spec+" "+retry_hint)
                 req_body = dict(body, model=candidate)
@@ -257,7 +261,7 @@ class Channels:
                     if parser and "flash" in candidate.lower():
                         req_body["response_format"] = {"type": "json_object"}
                 data, err = self.post(name, path, req_body, deadline)
-                if name in ("GEMINI", "QINIU") and err.startswith(f"{name} 限流(") and candidate != candidates[-1]:
+                if name in ("GEMINI", "QINIU") and err.startswith(f"{name} 限流(") and cand_idx < len(candidates):
                     wait = min(1.5, max(0.0, min(self.deadline, deadline) - time.monotonic() - 2))
                     if wait > 0:
                         time.sleep(wait)
@@ -293,10 +297,11 @@ class Channels:
                                 return value, label, ""
                     except (LookupError, TypeError, AttributeError, ValueError):
                         err = "响应结构异常"
-                if system and err in ("输出截断", "JSON解析失败", "字段或比赛标识不合格"):
+                recoverable_fmt = bool(system and err in ("输出截断", "JSON解析失败", "字段或比赛标识不合格"))
+                if recoverable_fmt:
                     if name == "QWEN" and candidate == "qwen4-max":
                         self.prefer_review_backup = True
-                    # Keep the configured hard limit and retry only via existing fallback routes.
+                    # Retry via existing fallback routes first; if none exist, allow 1 in-place retry within budget.
                     retry_hint = {
                         "输出截断": "省略未改判比赛，text压缩至80字以内，保留结构字段。",
                         "JSON解析失败": "只返回单行JSON对象，不用围栏、注释或尾随逗号，字符串内双引号必须转义。",
@@ -308,6 +313,15 @@ class Channels:
                 if system:
                     review_errors.append(len(self.errors))
                 self.errors.append(reason)
+                if recoverable_fmt and not had_retry_hint and name not in self.disabled and self.remaining > 0:
+                    has_more_cand = any(
+                        not (name == "QWEN" and c == "qwen3.7-plus"
+                             and c != model and c != self.routes[name][2] and not quota_seen)
+                        for c in candidates[cand_idx:]
+                    )
+                    has_more_route = any(r not in self.disabled for r in order[route_idx + 1:])
+                    if not has_more_cand and not has_more_route:
+                        candidates.append(candidate)
         return None, "", self.errors[-1] if self.errors else "无可用通道"
 
     def status(self):

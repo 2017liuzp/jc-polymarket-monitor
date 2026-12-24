@@ -2,7 +2,10 @@
 import unicodedata
 import argparse
 import csv
-import fcntl
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 import getpass
 import json
 import os
@@ -1087,11 +1090,12 @@ def main():
 
 
 def run_locked(mode,lock):
-    try:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    except BlockingIOError:
-        print("正在采集，本次跳过")
-        return
+    if fcntl is not None:
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("正在采集，本次跳过")
+            return
     pause=STATE/"paused"
     status=STATE/"status"
     if mode=="status":

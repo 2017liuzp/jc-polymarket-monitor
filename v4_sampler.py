@@ -31,6 +31,8 @@ def collect(root=Path(".")):
         event = audit.event_key(dict(jc, biz_date=day))
         history = [p for p in previous.get(event, []) if p["ko"] == jc["kickoff_ts"]]
         minutes = market.interval(jc["kickoff_ts"] - now)
+        if minutes is None:
+            continue
         if not history or now - history[-1]["t"] >= minutes * 60 - 30:
             due[event] = (jc, history)
     print(f"V4: {closes} closing references, {len(due)} fixtures due")

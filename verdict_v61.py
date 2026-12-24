@@ -23,7 +23,9 @@ def handicap(model, line):
         return None
     if type(r) not in (float,int) or not -.2<=r<=.15:
         return None
-    matrix = build_score_matrix(h,a,rho=r,max_goals=24)
+    ls_raw = goals.get("lam_shared")
+    ls = float(ls_raw) if type(ls_raw) in (int,float) and 0.0 <= float(ls_raw) <= 1.0 else 0.0
+    matrix = build_score_matrix(h,a,rho=r,max_goals=24,lam_shared=ls)
     out = dict(home=0.,draw=0.,away=0.)
     for i,row in enumerate(matrix):
         for j,p in enumerate(row):
@@ -110,13 +112,24 @@ def guard(item, text, decision):
     jc.setdefault("price_quality",{})["verdict"] = audit
     odds = triple(jc.get("had"))
     ev = None
+    anchor_evs = (jc.get("pin_factor") or {}).get("jc_evs") or []
+    anchor = None
     if side in SINGLE and valid(model) and odds:
         i = SINGLE.index(side)
         ev = model[i]/100*odds[i]-1
         notes.append(f"{SIDES[side]}模型EV {ev:+.2%}")
+        if len(anchor_evs)==3:
+            anchor = anchor_evs[i]
+    elif side in ("HOME_DRAW","DRAW_AWAY") and valid(model) and odds:
+        idxs = [i for i,k in enumerate(SINGLE) if k in OUTCOMES[side]]
+        inv_sum = sum(1.0/odds[i] for i in idxs if odds[i]>1.0)
+        if len(idxs)==2 and inv_sum>0:
+            dc_odds = 1.0/inv_sum
+            ev = (sum(model[i] for i in idxs)/100.0)*dc_odds-1.0
+            notes.append(f"{SIDES[side]}合成EV {ev:+.2%}(折合@{dc_odds:.2f})")
+            if valid(price):
+                anchor = ((sum(price[i] for i in idxs)/100.0)*dc_odds-1.0)*100.0
     audit["ev"] = ev
-    anchor_evs = (jc.get("pin_factor") or {}).get("jc_evs") or []
-    anchor = anchor_evs[SINGLE.index(side)] if side in SINGLE and len(anchor_evs)==3 else None
     conflict = ev is not None and ev>0 and isinstance(anchor,(int,float)) and anchor<=0
     if conflict:
         notes.append(f"价格锚EV {anchor:+.1f}%，估值分歧，仅观察")
@@ -134,9 +147,29 @@ def guard(item, text, decision):
         decision = {k:v for k,v in decision.items() if k in ("primary_1x2","confidence","risk_level")}
         direction = SIDES.get(decision.get("primary_1x2"),"未判定")
         stars_text = "" if item["direction_blocked"] else "★"*stars
+        raw_draft = str(text or "")
         text = f"【评级与倾向】{stars_text}{direction}（观察）"
         if blocked:
             text += f" · 拟调整为{SIDES[side]}，未采纳"
+        elif not item["direction_blocked"]:
+            body_m = re.search(
+                r"(?:\n+|\s*)(?=【(?!评级与倾向|观点延续|观点微调|临场反转|方向反转|评级调整|风险升级)[^】]{2,14}】)",
+                raw_draft,
+            )
+            if body_m:
+                preserved = raw_draft[body_m.start():].strip()
+                preserved = re.sub(r"★+", "", preserved)
+                for src_w, dst_w in (
+                    ("可博", "留意"),
+                    ("直博", "关注"),
+                    ("单博", "关注"),
+                    ("重注", "观察"),
+                    ("建议投注", "仅供观察"),
+                    ("建议出手", "仅供观察"),
+                ):
+                    preserved = preserved.replace(src_w, dst_w)
+                if preserved:
+                    text += "\n" + preserved
         facts = [str(x) for x in item.get("anomalies",[]) if "EV" not in x][:3]
         if valid(price):
             facts.append("参考概率主/平/客 "+" / ".join(f"{x:.1f}%" for x in price))

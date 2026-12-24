@@ -277,3 +277,23 @@ class ModelingCache:
         with self._connect() as conn:
             rows = conn.execute(sql, params).fetchall()
             return [dict(row) for row in rows]
+
+    def get_team_match_history(
+        self,
+        team_keys: list[str] | tuple[str, ...],
+        season: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Query cached match history across ALL competitions (domestic league + UCL/UEL/cups) for given team keys."""
+        keys = [str(k).strip() for k in (team_keys or []) if str(k or "").strip()]
+        if not keys:
+            return []
+        placeholders = ", ".join("?" for _ in keys)
+        clauses = [f"(home_key IN ({placeholders}) OR away_key IN ({placeholders}))"]
+        params: list[Any] = list(keys) + list(keys)
+        if season is not None:
+            clauses.append("season = ?")
+            params.append(str(season))
+        sql = f"SELECT * FROM tactical_match_history WHERE {' AND '.join(clauses)} ORDER BY match_date ASC"
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+            return [dict(row) for row in rows]

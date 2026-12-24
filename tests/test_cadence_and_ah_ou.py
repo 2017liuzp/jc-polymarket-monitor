@@ -70,6 +70,26 @@ class AhOuCrossSignalTests(unittest.TestCase):
     def test_empty_returns_none(self):
         self.assertIsNone(m.build_ah_ou_cross_signal({}))
 
+    def test_1xbet_prefix_nowscore_and_no_jc_goalline_false_deep_ah(self):
+        # '1xBet' digit '1' must NOT pollute -0.25 into +1.0
+        self.assertEqual(m._parse_signed_ah_line("1xBet：主(-0.25) 1.90 | 客 1.95"), -0.25)
+        # Nowscore positive Chinese line 1/1.5 means home -1.25
+        self.assertEqual(m._parse_signed_ah_line("初(1/1.5 | 0.90/0.95) -> 即(1/1.5 | 1.03/0.83)"), -1.25)
+        # Pick'em match with only Jingcai integer goal_line=-1 must NOT be misclassified as 强队深让
+        jc_shallow = {
+            "goal_line": "-1",
+            "ns_asian": "初(0/0.5 | 0.92/0.96) -> 即(0/0.5 | 0.95/0.93)",
+        }
+        quant = {"goals": {"expected_total": 2.15, "over_under": {"total_line": 2.25}}}
+        sig = m.build_ah_ou_cross_signal(jc_shallow, quant)
+        self.assertEqual(sig["ah_line"], -0.25)
+        self.assertEqual(sig["quadrant"], "平手浅让×低总进球")
+        # BFindex ah_top fallback works when asian/ns_asian are absent
+        jc_bfi = {"goal_line": "-1", "bfindex": {"ah_top": [{"line": "0"}]}}
+        sig2 = m.build_ah_ou_cross_signal(jc_bfi, quant)
+        self.assertEqual(sig2["ah_line"], 0.0)
+        self.assertEqual(sig2["quadrant"], "平手浅让×低总进球")
+
     def test_trade_rule_includes_causal_boundary(self):
         self.assertIn("价格重定价", m.TRADE_RULE)
         self.assertIn("ah_ou_cross", m.TRADE_RULE)

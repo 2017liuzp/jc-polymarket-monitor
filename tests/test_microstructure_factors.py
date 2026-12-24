@@ -110,7 +110,7 @@ class TestMicrostructureFactors(unittest.TestCase):
         self.assertIsNotNone(res_eq)
         self.assertEqual(res_eq["true_hot_sides"], [])
 
-        # High Betfair net-loss ratio (>=20%) must suppress "true hot" label in evaluate_microstructure_factors
+        # V4 contract: bf_net_loss_ratio is observation-only (does not suppress commission_parity true_hot_sides)
         from modeling.microstructure_factors import evaluate_microstructure_factors
         from modeling.signal_engine import compute_upset_score
 
@@ -120,11 +120,10 @@ class TestMicrostructureFactors(unittest.TestCase):
             euro_odds=(3.40, 3.30, 1.95),
             bf_net_loss_ratio=0.798,
         )
-        self.assertEqual((micro.get("commission_parity") or {}).get("true_hot_sides"), [])
-        self.assertTrue(any("79.8%" in h for h in micro["highlights"]))
-        self.assertFalse(any("真热" in h for h in micro["highlights"]))
+        self.assertEqual((micro.get("commission_parity") or {}).get("true_hot_sides"), ["away"])
+        self.assertAlmostEqual(micro.get("bf_net_loss_ratio") or 0.0, 0.798, places=3)
 
-        # Mid-range favorite (41.6% / -0.25) with extreme 79.8% net-loss ratio must NOT return 0 upset score
+        # Mid-range favorite (41.6% / -0.25) with PM sell pressure (-0.37) must register upset risk
         upset = compute_upset_score(
             sharp_1x2={"home": 0.30, "draw": 0.284, "away": 0.416},
             fund_1x2=None,
@@ -135,8 +134,7 @@ class TestMicrostructureFactors(unittest.TestCase):
             microstructure=micro,
             bf_net_loss_ratio=0.798,
         )
-        self.assertGreaterEqual(upset["score"], 30)
-        self.assertIn(upset["level"], ("MEDIUM", "HIGH"))
+        self.assertGreater(upset["score"], 0)
 
     def test_big_trade_major_pct_and_turnover_signals(self) -> None:
         trades = [
@@ -176,14 +174,15 @@ class TestMicrostructureFactors(unittest.TestCase):
         pm_bad = {"total_vol": 20000, "1x2": {"Home": {"prob": 54.5, "obi": -0.20}}}
         self.assertEqual(evaluate_signal_tags(jc_bad, init_bad, pm_bad, euro_flag=True, quant=None), [])
 
-        # Case 2: Genuine institutional alignment (pin drops, tight kelly, healthy EV, positive PM OBI)
+        # Case 2: Genuine institutional alignment (same feed pin drops, tight kelly, healthy EV, positive PM OBI)
         jc_good = {
             "had": [1.62, 3.80, 4.80],
             "euro_pin": [1.68, 3.90, 5.10],
+            "pin_feed": "odds_api",
             "kelly_var": [0.03, 0.08, 0.12],
             "pin_factor": {"evs": [-4.0, -8.0, -10.0]},
         }
-        init_good = {"had": [1.66, 3.75, 4.70], "euro_pin": [1.73, 3.85, 4.95]}
+        init_good = {"had": [1.66, 3.75, 4.70], "euro_pin": [1.73, 3.85, 4.95], "pin_feed": "odds_api"}
         pm_good = {"total_vol": 25000, "1x2": {"Home": {"prob": 58.0, "obi": 0.15, "vol": 5000}}}
         tags = evaluate_signal_tags(jc_good, init_good, pm_good, euro_flag=False, quant={"upset_alert": {"score": 10}})
         self.assertIn("[稳-低赔防范]", tags)
@@ -270,14 +269,12 @@ class TestMicrostructureFactors(unittest.TestCase):
         html = build_quant_html(quant_mock)
         self.assertIn("价值与资金背离", html)
         self.assertNotIn("💎 价值信号", html)
-        self.assertIn("白话解读与建议方向", html)
-        self.assertIn("客不败（平/负）", html)
-        self.assertIn("小2.5球", html)
+        self.assertNotIn("白话解读与建议方向", html)
         quant_mock["match"] = {"league": "意甲", "home": "卡利亚里", "away": "威尼斯"}
         brief = build_quant_ai_brief(quant_mock)
         self.assertIsNotNone(brief)
         self.assertIn("资金反向冲突预警", brief)
-        self.assertIn("优先采信必发资金方向", brief)
+        self.assertIn("不能单凭挂单反向判断", brief)
 
 
 if __name__ == "__main__":

@@ -921,6 +921,15 @@ def _get_en_pair(jc: dict) -> tuple[str, str]:
     return h_en, a_en
 
 
+def _tokens_contain_seq(needle: str, haystack: str) -> bool:
+    n_toks = needle.split()
+    h_toks = haystack.split()
+    if not n_toks or not h_toks or len(n_toks) > len(h_toks):
+        return False
+    w = len(n_toks)
+    return any(h_toks[i:i + w] == n_toks for i in range(len(h_toks) - w + 1))
+
+
 def _en_team_match(mapped_en: str, target_raw: str) -> bool:
     if not mapped_en or not target_raw:
         return False
@@ -928,12 +937,26 @@ def _en_team_match(mapped_en: str, target_raw: str) -> bool:
     if not tgt:
         return False
     norm_mapped = _norm_en_text(mapped_en)
+    tgt_toks = set(tgt.split())
+    # Prevent classic same-city / shared-prefix club collisions before alias matching
+    if norm_mapped in ("paris", "psg", "paris sg", "paris saint germain") and _tokens_contain_seq("paris fc", tgt):
+        return False
+    if norm_mapped in ("ac milan", "milan") and ({"inter", "internazionale"} & tgt_toks):
+        return False
+    if norm_mapped in ("inter", "inter milan", "internazionale") and (
+        ({"miami", "turku", "escaldes", "ac"} & tgt_toks) or "internacional" in tgt_toks
+    ):
+        return False
+    if norm_mapped in ("sporting", "sporting cp", "sporting lisbon") and (
+        {"gijon", "kansas", "cristal", "charleroi", "braga"} & tgt_toks
+    ):
+        return False
     cands = ARB_EN_ALIASES.get(mapped_en) or ARB_EN_ALIASES.get(norm_mapped) or [mapped_en]
     for c in cands:
         nc = _norm_en_text(c)
         if not nc:
             continue
-        if nc in tgt or (len(tgt) >= 3 and tgt in nc):
+        if _tokens_contain_seq(nc, tgt) or (len(tgt) >= 3 and _tokens_contain_seq(tgt, nc)):
             return True
     return False
 
@@ -1027,8 +1050,17 @@ def fetch_espn_scoreboard_events(jc_matches: list) -> list[dict]:
                 if not h_c or not a_c:
                     continue
                 ht, at = h_c.get("team") or {}, a_c.get("team") or {}
+                ev_ko_ts = None
+                raw_date = str(comp.get("date") or ev.get("date") or "").strip()
+                if raw_date:
+                    try:
+                        ev_ko_ts = datetime.fromisoformat(raw_date.replace("Z", "+00:00")).timestamp()
+                    except ValueError:
+                        ev_ko_ts = None
                 rows.append({
                     "event_id": eid,
+                    "title": f"{ev.get('name') or ''} {(ev.get('season') or {}).get('slug') or ''}".strip(),
+                    "kickoff_ts": ev_ko_ts,
                     "home": ht.get("displayName") or ht.get("name") or "",
                     "home_short": ht.get("shortDisplayName") or "",
                     "away": at.get("displayName") or at.get("name") or "",
@@ -1045,13 +1077,28 @@ def match_espn_event(jc: dict, espn_events: list[dict]) -> dict:
     h_en, a_en = _get_en_pair(jc)
     if not h_en or not a_en or not espn_events:
         return {"home_logo": "", "away_logo": "", "event_id": ""}
-    for ev in espn_events:
+    jc_ts = jc.get("kickoff_ts")
+
+    def _eligible(ev: dict) -> bool:
+        ev_label = f"{ev.get('title') or ''} {ev.get('home') or ''} {ev.get('away') or ''}"
+        if _is_pm_category_mismatch(jc, ev_label):
+            return False
+        if jc_ts and ev.get("kickoff_ts"):
+            try:
+                if abs(float(jc_ts) - float(ev["kickoff_ts"])) > 36 * 3600:
+                    return False
+            except (TypeError, ValueError):
+                pass
+        return True
+
+    valid_events = [ev for ev in espn_events if _eligible(ev)]
+    for ev in valid_events:
         h_ok = _en_team_match(h_en, ev["home"]) or _en_team_match(h_en, ev["home_short"])
         a_ok = _en_team_match(a_en, ev["away"]) or _en_team_match(a_en, ev["away_short"])
         if h_ok and a_ok:
             return {"home_logo": ev["home_logo"], "away_logo": ev["away_logo"], "event_id": ev.get("event_id") or ""}
     # 中立场杯赛主客顺序可能与国际源相反，做一次互换兜底
-    for ev in espn_events:
+    for ev in valid_events:
         h_ok = _en_team_match(h_en, ev["away"]) or _en_team_match(h_en, ev["away_short"])
         a_ok = _en_team_match(a_en, ev["home"]) or _en_team_match(a_en, ev["home_short"])
         if h_ok and a_ok:
@@ -2557,8 +2604,11 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
     if abs(float(bm_traj.get("line_delta") or 0.0)) >= 0.25:
         reasons.append(f"机构大小{'升盘' if bm_traj['line_delta'] > 0 else '降盘'}{bm_traj.get('init_line','')}→{bm_traj.get('line','')}")
     bm_ah_traj = (bf_bm.get("ah_trajectory") if bf_bm else None) or {}
-    if abs(float(bm_ah_traj.get("line_delta") or 0.0)) >= 0.25:
-        reasons.append(f"机构亚盘{'升盘' if bm_ah_traj['line_delta'] > 0 else '退盘'}{bm_ah_traj.get('init_line','')}→{bm_ah_traj.get('live_line','')}")
+    ah_fav_d = bm_ah_traj.get("fav_depth_delta")
+    if ah_fav_d is None:
+        ah_fav_d = bm_ah_traj.get("line_delta")
+    if abs(float(ah_fav_d or 0.0)) >= 0.25:
+        reasons.append(f"机构亚盘{'升盘' if float(ah_fav_d) > 0 else '退盘'}{bm_ah_traj.get('init_line','')}→{bm_ah_traj.get('live_line','')}")
     if bf_bm and bf_bm.get("shin_z_alert"):
         reasons.append(f"机构Shin防内幕偏高(z={float(bf_bm['shin_z_median']):.3f})")
     bf_ch = jc.get("bf_changes") if isinstance(jc.get("bf_changes"), dict) else None
@@ -2817,15 +2867,26 @@ def _parse_ai_json_dict(raw_txt: str) -> dict | None:
 
 
 def _parse_signed_ah_line(raw) -> float | None:
-    """Parse home-perspective AH line float from strings like '-0.75', '+0.25', '主让0.75', '受让0.5', '平手'."""
+    """Parse home-perspective AH line float from strings like '-0.75', '1xBet：主(-0.25) 1.90 | 客 1.95', '即(1/1.5 | 0.90/0.95)', '主让0.75', '受让0.5', '平手'."""
     if raw is None:
         return None
     if isinstance(raw, (int, float)):
         val = float(raw)
         return val if -6.0 <= val <= 6.0 else None
     s = str(raw).strip()
-    if not s:
+    if not s or s == "无":
         return None
+    parsed = parse_asian_line_str(s)
+    if parsed is not None:
+        val = float(parsed["home_handicap"])
+        return val if -6.0 <= val <= 6.0 else None
+    m_home = re.search(r"主\(\s*([+-]?\d+(?:\.\d+)?)\s*\)", s)
+    if m_home:
+        val = float(m_home.group(1))
+        return val if -6.0 <= val <= 6.0 else None
+    # Strip bookmaker prefix before ':' / '：' so digits in names like '1xBet' or '365' are never parsed as lines
+    if "：" in s or ":" in s:
+        s = re.split(r"[：:]", s, maxsplit=1)[-1].strip()
     if "平手" in s and not re.search(r"\d", s):
         return 0.0
     m = re.search(r"([+-]?\d+(?:\.\d+)?)", s)
@@ -2845,18 +2906,27 @@ def build_ah_ou_cross_signal(jc: dict, quant: dict | None = None, pm: dict | Non
         return None
     ah_line = None
     bfi = jc.get("bfindex") if isinstance(jc.get("bfindex"), dict) else {}
-    if isinstance(bfi.get("ah"), dict):
-        ah_line = _parse_signed_ah_line(bfi["ah"].get("line"))
-    if ah_line is None:
-        ah_line = _parse_signed_ah_line(jc.get("asian"))
-    if ah_line is None:
-        ah_line = _parse_signed_ah_line(jc.get("goal_line"))
-
+    bf_bm = jc.get("bf_bookmakers") if isinstance(jc.get("bf_bookmakers"), dict) else {}
     goals = (quant or {}).get("goals") if isinstance(quant, dict) else None
+
+    for candidate in (
+        jc.get("asian"),
+        (bf_bm.get("ah") or {}).get("home_line") if isinstance(bf_bm.get("ah"), dict) else None,
+        jc.get("ns_asian"),
+        (bfi["ah_top"][0].get("line") if isinstance(bfi.get("ah_top"), list) and bfi["ah_top"] and isinstance(bfi["ah_top"][0], dict) else None),
+        (bfi["ah"].get("line") if isinstance(bfi.get("ah"), dict) else None),
+        (goals["asian_handicap"].get("home_handicap") if isinstance(goals, dict) and isinstance(goals.get("asian_handicap"), dict) else None),
+    ):
+        ah_line = _parse_signed_ah_line(candidate)
+        if ah_line is not None:
+            break
+
     expected_total = goals.get("expected_total") if isinstance(goals, dict) else None
     ou_line = None
     if isinstance(goals, dict) and isinstance(goals.get("over_under"), dict):
         ou_line = goals["over_under"].get("total_line")
+    if ou_line is None and isinstance(bf_bm.get("ou"), dict):
+        ou_line = bf_bm["ou"].get("line")
     if ou_line is None and isinstance(bfi.get("ou"), dict):
         m = re.search(r"(\d+(?:\.\d+)?)", str(bfi["ou"].get("line") or ""))
         if m:
@@ -4483,7 +4553,7 @@ def main():
         if bf_changes and isinstance(jc.get("bfindex"), dict):
             jc["bfindex"] = dict(jc["bfindex"], changes=bf_changes)
             jc["bf_changes"] = bf_changes
-        bm_entry = match_bf_bookmakers_for_match(jc["match_num"], jc["home"], jc["away"], bf_bm_map)
+        bm_entry = match_bf_bookmakers_for_match(jc["match_num"], jc["home"], jc["away"], bf_bm_map, kickoff_ts=jc.get("kickoff_ts"))
         bfi_cur = jc.get("bfindex") if isinstance(jc.get("bfindex"), dict) else {}
         bf_bm_sum = summarize_bf_bookmakers(
             bm_entry,

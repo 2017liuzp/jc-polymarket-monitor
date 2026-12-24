@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from datetime import datetime
-from audit_records import unique_rows
+from audit_records import has_frozen_benchmark, unique_rows
 from typing import Any, Sequence
 
 from modeling.devig import calc_clv, devig_1x2
@@ -98,23 +98,27 @@ def compute_calibration_bins(
 def compute_ece(
     prob_outcome_pairs: Sequence[tuple[float, int]],
     edges: Sequence[float] = (0.0, 0.25, 0.40, 0.55, 0.70, 1.01),
+    bias_pairs: Sequence[tuple[float, int]] | None = None,
 ) -> dict[str, Any]:
     """
     Walsh & Joshi (2024) Expected Calibration Error (ECE) & overconfidence diagnostics.
     ECE = sum((n_b / N) * |avg_pred_b - actual_rate_b|).
-    Positive signed bias (pred - actual > 0) flags overconfidence, which harms Kelly staking.
+    For normalized 3-way 1X2 distributions, summing all 3 outcomes forces avg_p == avg_y == 1/3;
+    pass Top-1 favorite pairs via `bias_pairs` so signed bias (pred - actual) measures true over/underconfidence.
     """
     total = len(prob_outcome_pairs)
     if total == 0:
         return {"n": 0, "ece": None, "bias": None, "status": "insufficient", "worst_bucket": None}
     bins = compute_calibration_bins(prob_outcome_pairs, edges=edges)
     ece = sum((b["n"] / total) * abs(b["pred_avg"] - b["actual_rate"]) for b in bins)
-    # Signed bias: positive means predicted probabilities exceed realized frequency (overconfident)
-    avg_p = sum(p for p, _ in prob_outcome_pairs) / total
-    avg_y = sum(y for _, y in prob_outcome_pairs) / total
+    b_src = bias_pairs if (bias_pairs is not None and len(bias_pairs) > 0) else prob_outcome_pairs
+    b_total = len(b_src)
+    avg_p = sum(p for p, _ in b_src) / b_total
+    avg_y = sum(y for _, y in b_src) / b_total
     bias = avg_p - avg_y
     worst = max(bins, key=lambda b: abs(b["pred_avg"] - b["actual_rate"])) if bins else None
-    if total < 15:
+    is_small = (b_total < 10 or total < 15) if bias_pairs is not None else (total < 15)
+    if is_small:
         status = "small_sample"
     elif bias >= 0.03 or (worst and worst["n"] >= 5 and (worst["pred_avg"] - worst["actual_rate"]) >= 0.08):
         status = "overconfident"
@@ -145,7 +149,9 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
     model_logs: list[float] = []
     clv_values: list[float] = []
     sharp_cal_pairs: list[tuple[float, int]] = []
+    sharp_top1_pairs: list[tuple[float, int]] = []
     model_cal_pairs: list[tuple[float, int]] = []
+    model_top1_pairs: list[tuple[float, int]] = []
     upset_high_total = 0
     upset_high_hits = 0
     ou25_briers: list[float] = []
@@ -180,6 +186,8 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
                 actual_side = RESULT_TO_SIDE[res]
                 for side in ("home", "draw", "away"):
                     sharp_cal_pairs.append((sharp_probs[side], 1 if side == actual_side else 0))
+                s_top = max(("home", "draw", "away"), key=lambda k: sharp_probs[k])
+                sharp_top1_pairs.append((sharp_probs[s_top], 1 if s_top == actual_side else 0))
         except (TypeError, ValueError):
             pass
 
@@ -209,6 +217,8 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
                 actual_side = RESULT_TO_SIDE[res]
                 for side in ("home", "draw", "away"):
                     model_cal_pairs.append((m_probs[side], 1 if side == actual_side else 0))
+                m_top = max(("home", "draw", "away"), key=lambda k: m_probs[k])
+                model_top1_pairs.append((m_probs[m_top], 1 if m_top == actual_side else 0))
         except (TypeError, ValueError):
             pass
 
@@ -231,7 +241,7 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
         try:
             u_score = float(r.get("upset_score") or 0)
             if u_score >= 55:
-                if r.get("model_version") in ("v4", "v4.1", "v4.2"):
+                if has_frozen_benchmark(r):
                     # Settlement is against the actual frozen benchmark, not JC's shortest price.
                     favorite = str(r.get("risk_favorite") or "").lower()
                     if favorite in ("home", "away"):
@@ -279,8 +289,12 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
             scores[source + "_brier"] = _avg([brier_score_1x2(row[i], row[0]) for row in sample])
             scores[source + "_log_loss"] = _avg([log_loss_1x2(row[i], row[0]) for row in sample])
         comparisons[key] = scores
-    cal_1x2_ece = compute_ece(model_cal_pairs or sharp_cal_pairs)
-    sharp_1x2_ece = compute_ece(sharp_cal_pairs)
+    use_model_cal = bool(model_cal_pairs)
+    cal_1x2_ece = compute_ece(
+        model_cal_pairs if use_model_cal else sharp_cal_pairs,
+        bias_pairs=model_top1_pairs if use_model_cal else sharp_top1_pairs,
+    )
+    sharp_1x2_ece = compute_ece(sharp_cal_pairs, bias_pairs=sharp_top1_pairs)
     ou25_ece = compute_ece(ou25_cal_pairs)
     return {
         "paired": comparisons,

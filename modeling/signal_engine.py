@@ -861,17 +861,28 @@ def _pick_best_value_bet(
                     item["kelly_shrink"] = m[f"{side}_kelly_shrink"]
                 candidates.append(item)
 
+    def _asian_quarter_kelly(ev_val: float, w_prob: float | None, l_prob: float | None) -> float:
+        if ev_val <= 0.0:
+            return 0.0
+        if w_prob is not None and l_prob is not None and float(w_prob) > 1e-6 and (ev_val + float(l_prob)) > 1e-6:
+            full_k = (ev_val * float(w_prob)) / (ev_val + float(l_prob))
+        else:
+            full_k = ev_val
+        return round(min(0.03, max(0.0, full_k * 0.25)), 4)
+
     if dc_pred and dc_pred.get("asian_handicap"):
         ah = dc_pred["asian_handicap"]
         for side in ("home", "away"):
             ev = ah.get(f"{side}_ev")
             if ev is not None and ev >= min_ev:
+                w_p = ah.get("home_win_prob" if side == "home" else "away_win_prob")
+                l_p = ah.get("away_win_prob" if side == "home" else "home_win_prob")
                 candidates.append(
                     {
                         "market": "asian_handicap",
                         "selection": f"{side}({ah['home_handicap']:+g})",
                         "ev": ev,
-                        "kelly": round(min(0.03, max(0.0, ev * 0.25)), 4),
+                        "kelly": _asian_quarter_kelly(float(ev), w_p, l_p),
                     }
                 )
 
@@ -880,12 +891,14 @@ def _pick_best_value_bet(
         for side in ("over", "under"):
             ev = ou.get(f"{side}_ev")
             if ev is not None and ev >= min_ev:
+                w_p = ou.get("over_prob" if side == "over" else "under_prob")
+                l_p = ou.get("under_prob" if side == "over" else "over_prob")
                 candidates.append(
                     {
                         "market": "over_under",
                         "selection": f"{side}({ou['total_line']:g})",
                         "ev": ev,
-                        "kelly": round(min(0.03, max(0.0, ev * 0.25)), 4),
+                        "kelly": _asian_quarter_kelly(float(ev), w_p, l_p),
                     }
                 )
 

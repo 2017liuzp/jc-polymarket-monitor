@@ -106,7 +106,7 @@ def norm_team_key(name: str) -> str:
 
 
 def _favorite_index(r, odds):
-    if r.get("model_version") in ("v4", "v4.1", "v4.2"):
+    if audit.has_frozen_benchmark(r):
         return {"HOME": 0, "AWAY": 2}.get(r.get("risk_favorite"))
     return min(range(3), key=lambda i: odds[i]) if odds else None
 
@@ -277,6 +277,42 @@ def is_past_finish_window(row: dict, now_bj: datetime) -> bool:
     return now_bj >= biz_dt + timedelta(hours=36)
 
 
+def _extract_espn_90m_score(comp: dict, home_c: dict, away_c: dict) -> tuple[str, str] | None:
+    """
+    Extract 90-minute regular-time score for Jingcai settlement.
+    ESPN competitor['score'] reports 120-minute totals when a cup tie finishes AET.
+    When extra time / penalties are detected, sum the first 2 regular-time half linescores;
+    if half linescores are unavailable, return None so settlement falls back to 500.com 90m scores.
+    """
+    st_type = ((comp.get("status") or {}).get("type") or {})
+    st_name = str(st_type.get("name") or "").upper()
+    st_detail = f"{st_type.get('detail') or ''} {st_type.get('shortDetail') or ''} {st_type.get('description') or ''}".upper()
+    h_ls = home_c.get("linescores") if isinstance(home_c.get("linescores"), list) else []
+    a_ls = away_c.get("linescores") if isinstance(away_c.get("linescores"), list) else []
+    went_extra = (
+        any(tok in st_name for tok in ("AET", "PEN", "EXTRA", "SHOOTOUT"))
+        or any(tok in st_detail for tok in ("AET", "EXTRA TIME", "PEN", "SHOOTOUT"))
+        or len(h_ls) > 2
+        or len(a_ls) > 2
+        or home_c.get("shootoutScore") is not None
+        or away_c.get("shootoutScore") is not None
+    )
+    if went_extra:
+        if len(h_ls) >= 2 and len(a_ls) >= 2:
+            try:
+                h90 = sum(int(round(float(x["value"]))) for x in h_ls[:2])
+                a90 = sum(int(round(float(x["value"]))) for x in a_ls[:2])
+                if h90 >= 0 and a90 >= 0:
+                    return str(h90), str(a90)
+            except (KeyError, TypeError, ValueError):
+                pass
+        return None
+    hs, as_ = str(home_c.get("score", "")), str(away_c.get("score", ""))
+    if hs.isdigit() and as_.isdigit():
+        return hs, as_
+    return None
+
+
 # ================= 1. ESPN 官方完场 JSON（主源：最准，含 completed 严格校验） =================
 def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
     query_dates = set()
@@ -318,9 +354,10 @@ def fetch_scores_espn(pending_rows: list[dict]) -> list[dict]:
                     away_c = next((c for c in competitors if c.get("homeAway") == "away"), None)
                     if not home_c or not away_c:
                         continue
-                    hs, as_ = str(home_c.get("score", "")), str(away_c.get("score", ""))
-                    if not (hs.isdigit() and as_.isdigit()):
+                    reg_score = _extract_espn_90m_score(comps[0], home_c, away_c)
+                    if reg_score is None:
                         continue
+                    hs, as_ = reg_score
                     seen_ids.add(ev_id)
                     ht, at = home_c.get("team") or {}, away_c.get("team") or {}
                     finished_matches.append({

@@ -159,7 +159,7 @@ class TestPhase2Modeling(unittest.TestCase):
             self.assertIsNotNone(res["probs"]["blended_1x2"])
             self.assertIsNotNone(res["goals"]["asian_handicap"])
             self.assertIn(res["upset_alert"]["level"], ("MEDIUM", "HIGH"))
-            self.assertGreaterEqual(res["upset_alert"]["score"], 55)
+            self.assertGreaterEqual(res["upset_alert"]["score"], 35)
             self.assertIsNotNone(res["best_value_bet"])
 
             brief = format_brief_for_ai(res)

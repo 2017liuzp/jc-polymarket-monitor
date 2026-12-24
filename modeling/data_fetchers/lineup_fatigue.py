@@ -105,14 +105,25 @@ def fetch_espn_standings(
     return rows
 
 
+_CUP_LEAGUE_CODES = {
+    "UCL", "UEL", "UECL", "EFL_CUP", "FA_CUP",
+    "COPA_DEL_REY", "DFB_POKAL", "COPPA_ITALIA", "COUPE_DE_FRANCE",
+}
+
+
 def estimate_motivation(
     standings: list[dict[str, Any]],
     team_name: str,
+    league_code: str | None = None,
 ) -> dict[str, Any]:
     """
     Estimate team motivation (0.0 to 1.0) based on standings pressure:
     high when fighting for title/top-4/relegation late in season; lower for mid-table dead-rubber.
+    Cup / continental competitions skip domestic 38-round / relegation-zone assumptions.
     """
+    code = str(league_code or "").upper()
+    if code in _CUP_LEAGUE_CODES:
+        return {"motivation": 0.5, "zone": "cup_competition", "rank": None}
     if not standings or len(standings) < 6:
         return {"motivation": 0.5, "zone": "unknown", "rank": None}
 
@@ -127,8 +138,8 @@ def estimate_motivation(
     played = row["played"]
     pts = row["points"]
 
-    # Season progress (assume ~38 matches for 20-team leagues, ~34 for 18-team)
-    est_total = max(2 * (n_teams - 1), 20)
+    # Season progress (MLS plays 34 regular-season games across two conferences with no relegation)
+    est_total = 34 if code == "MLS" else max(2 * (n_teams - 1), 20)
     progress = min(1.0, played / est_total)
 
     sorted_s = sorted(standings, key=lambda x: x["rank"])
@@ -136,7 +147,7 @@ def estimate_motivation(
     ucl_pts = sorted_s[min(3, n_teams - 1)]["points"]
     releg_pts = sorted_s[max(0, n_teams - 4)]["points"]
 
-    if abs(pts - releg_pts) <= 6 and rank >= n_teams - 6:
+    if code != "MLS" and abs(pts - releg_pts) <= 6 and rank >= n_teams - 6:
         zone = "relegation_battle"
         base_mot = 0.65 + 0.30 * progress
     elif abs(top_pts - pts) <= 6 and rank <= 3:
@@ -351,16 +362,29 @@ def build_dynamic_context(
     info = resolve_league(league_name)
     store = cache or ModelingCache()
 
-    history = store.get_match_history(info.code) if info else []
+    league_hist = store.get_match_history(info.code) if info else []
     h_key = cn_to_en_key(home_name)
     a_key = cn_to_en_key(away_name)
+    cross_hist = store.get_team_match_history([h_key, a_key]) if hasattr(store, "get_team_match_history") else []
+    seen_matches: set[tuple[str, str, str]] = set()
+    history: list[dict[str, Any]] = []
+    for row in list(league_hist) + list(cross_hist):
+        dedup_k = (
+            str(row.get("match_date") or "")[:10],
+            str(row.get("home_key") or ""),
+            str(row.get("away_key") or ""),
+        )
+        if dedup_k not in seen_matches:
+            seen_matches.add(dedup_k)
+            history.append(row)
 
     h_fat = compute_rest_days_from_history(history, h_key, dt)
     a_fat = compute_rest_days_from_history(history, a_key, dt)
 
-    standings = fetch_espn_standings(league_name, cache=store) if (fetch_standings and info) else []
-    h_mot = estimate_motivation(standings, home_name)
-    a_mot = estimate_motivation(standings, away_name)
+    is_cup = bool(info and info.code in _CUP_LEAGUE_CODES)
+    standings = fetch_espn_standings(league_name, cache=store) if (fetch_standings and info and not is_cup) else []
+    h_mot = estimate_motivation(standings, home_name, league_code=info.code if info else None)
+    a_mot = estimate_motivation(standings, away_name, league_code=info.code if info else None)
 
     lineup_info = (
         fetch_espn_match_injuries_and_lineups(

@@ -67,8 +67,21 @@ def legacy_pick(text, home="", away=""):
             "主负": "客胜", "客赢": "客胜"}.get(pick, pick)
 
 
+FREEZE_LEAD_SECONDS = 600
+
+
 def open_for_prediction(jc, now=None):
-    return float(jc.get("kickoff_ts") or 0) > (time.time() if now is None else now) + 600
+    return float(jc.get("kickoff_ts") or 0) > (time.time() if now is None else now) + FREEZE_LEAD_SECONDS
+
+
+def has_frozen_benchmark(row) -> bool:
+    ver = str((row or {}).get("model_version") or "").strip().lower()
+    return ver.startswith(("v4", "v5", "v6", "v7"))
+
+
+def freeze_lead_seconds(row) -> int:
+    ver = str((row or {}).get("model_version") or "").strip().lower()
+    return 1800 if ver in ("v4", "v4.1", "v4.2") else FREEZE_LEAD_SECONDS
 
 
 def event_key(row):

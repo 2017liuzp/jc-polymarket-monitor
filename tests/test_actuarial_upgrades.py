@@ -56,7 +56,7 @@ class TestActuarialUpgrades(unittest.TestCase):
             bf_big_trade_std=s,
             tier=1,
         )
-        self.assertTrue(any("临场3h实锤" in r for r in ua["reasons"]))
+        self.assertTrue(any("距开赛3h内" in r for r in ua["reasons"]))
 
         # Verify evaluator computes both model calibration and CLV from new CSV schema
         rows = [
@@ -71,7 +71,7 @@ class TestActuarialUpgrades(unittest.TestCase):
                 "model_a": "0.20",
                 "signal_side": "主胜",
                 "signal_entry_odds": "1.95",
-                "entry_source": "JC", "close_source": "Pinnacle",
+                "entry_source": "Pinnacle", "close_source": "Pinnacle",
                 "entry_at": "2025-01-01T08:00:00+00:00", "close_at": "2025-01-01T11:59:00+00:00",
                 "kickoff_ts": 1735732800, "close_h": 1.80, "close_d": 3.60, "close_a": 4.50,
                 "upset_score": "15",
@@ -247,7 +247,9 @@ class TestActuarialUpgrades(unittest.TestCase):
         self.assertNotIn("稳胆", strat2)
 
     def test_three_way_kelly_dispersion_and_net_loss_ratio(self) -> None:
-        from jc_polymarket_monitor import evaluate_signal_tags, fetch_gemini_injury_intel
+        import ai_cost
+        from ai_channels import Channels
+        from jc_polymarket_monitor import evaluate_signal_tags
         from modeling.microstructure_factors import evaluate_microstructure_factors
         from modeling.monitor_adapter import calc_bf_net_loss_ratio
         from modeling.signal_engine import compute_upset_score
@@ -255,6 +257,7 @@ class TestActuarialUpgrades(unittest.TestCase):
         # 1. Away Kelly variance = 0.23 (std ~0.048) with low fav variance (0.04) must trigger [冷-凯利分歧]
         jc = {
             "had": [1.38, 4.35, 6.20],
+            "euro": [1.45, 4.40, 6.50],
             "kelly_var": [0.04, 0.08, 0.23],
             "bf500": {
                 "total_vol": 100000,
@@ -272,7 +275,7 @@ class TestActuarialUpgrades(unittest.TestCase):
             sharp_1x2={"home": 0.68, "draw": 0.20, "away": 0.12},
             bf_net_loss_ratio=nlr,
         )
-        self.assertTrue(any("20%下盘警报" in h for h in micro["highlights"]))
+        self.assertAlmostEqual(micro.get("bf_net_loss_ratio") or 0.0, 0.28, places=3)
 
         upset = compute_upset_score(
             sharp_1x2={"home": 0.68, "draw": 0.20, "away": 0.12},
@@ -285,14 +288,15 @@ class TestActuarialUpgrades(unittest.TestCase):
             bf_net_loss_ratio=nlr,
         )
         self.assertTrue(any("三项凯利分歧" in r for r in upset["reasons"]))
-        self.assertTrue(any("必发庄家净亏占比28.0%" in r for r in upset["reasons"]))
 
         tags = evaluate_signal_tags(jc, {}, None, False, quant={"microstructure": micro})
         self.assertIn("[冷-凯利分歧]", tags)
-        self.assertIn("[冷-庄家承压]", tags)
 
-        # 2. Offline / empty API key safety for Gemini Search injury fallback + bf_arb + quant HTML rendering
-        self.assertEqual(fetch_gemini_injury_intel([{"jc": {"key": "k1", "home": "A", "away": "B"}}], api_key=""), 0)
+        # 2. Offline / empty API key safety for web injury search fallback + bf_arb + quant HTML rendering
+        with unittest.mock.patch.dict("os.environ", {}, clear=True):
+            note, cached = ai_cost.injuries(Channels(), [{"key": "k1", "home": "A", "away": "B"}], {})
+            self.assertIn("未联网", note)
+            self.assertFalse(cached)
         arb_jc = {
             "bf_arb": {
                 "total_vol": 10000,
@@ -389,24 +393,34 @@ class TestActuarialUpgrades(unittest.TestCase):
         }
         fake_resp = MagicMock(status_code=200)
         fake_resp.json.return_value = {
-            "candidates": [{"content": {"parts": [{"text": "[k_machida] 町田主力前锋伤缺(日职官网)"}]}}]
+            "output": {
+                "search_info": {"search_results": [{"index": 1, "url": "https://jleague.jp/news/1"}]},
+                "choices": [{"finish_reason": "stop", "message": {"content": [{"text": "[1] 町田主力前锋伤缺[ref_1]"}]}}],
+            }
         }
-        with patch.object(mon.requests, "post", return_value=fake_resp) as mock_post:
-            filled = mon.fetch_gemini_injury_intel([item_lineup_only, item_with_espn_inj], api_key="test-key")
-        self.assertEqual(filled, 1)
-        sent_prompt = mock_post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"]
-        self.assertIn("k_machida", sent_prompt)
-        self.assertNotIn("k_arsenal", sent_prompt)
-        self.assertEqual(item_lineup_only["jc"].get("web_injury_note"), "町田主力前锋伤缺(日职官网)")
+        draft_resp = MagicMock(status_code=200)
+        draft_resp.json.return_value = {
+            "choices": [{"finish_reason": "stop", "message": {"content": '{"k_machida":{"text":"【评级与倾向】客胜","primary_1x2":"AWAY"},"k_arsenal":{"text":"【评级与倾向】主胜","primary_1x2":"HOME"}}'}}]
+        }
+        with patch.dict("os.environ", {"DASHSCOPE_API_KEY": "test-key", "AI_ENABLE_MINIMAX": "false"}, clear=True), \
+             patch("requests.post", side_effect=[fake_resp, draft_resp]) as mock_post, \
+             patch.object(mon, "_build_match_brief", side_effect=lambda it: {"key": it["jc"]["key"]}):
+            mon.fetch_batch_analysis([item_lineup_only, item_with_espn_inj])
+        sent_search_prompt = mock_post.call_args_list[0].kwargs["json"]["input"]["messages"][0]["content"][0]["text"]
+        self.assertIn("町田泽维亚", sent_search_prompt)
+        self.assertNotIn("阿森纳", sent_search_prompt)
+        self.assertIn("jleague.jp", item_lineup_only["jc"].get("web_injury_note", ""))
+        self.assertEqual((item_lineup_only["jc"].get("web_injury_detail") or {}).get("text"), "町田主力前锋伤缺")
 
-        # 2. Both ESPN lineup summary_note and web_injury_note must render together
+        # 2. Both ESPN lineup summary_note and web_injury_detail must render together
         html = build_quant_html(
             item_lineup_only["quant"],
             web_injury_note=item_lineup_only["jc"]["web_injury_note"],
+            web_injury_detail=item_lineup_only["jc"].get("web_injury_detail"),
         )
         self.assertIn("双方首发已公布(4-2-3-1 vs 3-4-2-1)", html)
-        self.assertIn("联网伤停/大名单风险", html)
-        self.assertIn("町田主力前锋伤缺(日职官网)", html)
+        self.assertIn("联网伤停检索", html)
+        self.assertIn("町田主力前锋伤缺", html)
 
 
 if __name__ == "__main__":

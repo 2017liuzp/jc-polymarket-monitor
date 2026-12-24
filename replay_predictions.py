@@ -9,7 +9,7 @@ from pathlib import Path
 from verdict_v61 import reversal_report
 from market_audit_v62 import calibration
 from quality_v60 import quality_report
-from audit_records import cohort, event_key, read_rows, strategy_report
+from audit_records import cohort, event_key, freeze_lead_seconds, read_rows, strategy_report
 from modeling.evaluator import evaluate_settled_records
 
 
@@ -29,7 +29,7 @@ def replay(root, database):
                     row = record.pop("prediction")
                     event, stamp = row["event_id"], row["predicted_at"]
                     dt = datetime.fromisoformat(stamp)
-                    if not dt.tzinfo or float(row["kickoff_ts"]) - dt.timestamp() <= 1800:
+                    if not dt.tzinfo or float(row["kickoff_ts"]) - dt.timestamp() <= freeze_lead_seconds(row):
                         raise ValueError(f"invalid freeze {event} {stamp}")
                     phase = row["phase"]
                     db.execute("INSERT OR IGNORE INTO snapshots VALUES(?,?,?)",

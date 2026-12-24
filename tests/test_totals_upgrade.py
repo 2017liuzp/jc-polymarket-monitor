@@ -332,7 +332,7 @@ class TotalsUpgradeTests(unittest.TestCase):
             "home": "切尔西",
             "away": "阿斯顿维拉",
             "companies": [
-                {"name": "皇*", "ah": {"home_water": 0.90, "line": 0.5, "away_water": 0.96}, "euro": [2.05, 3.60, 3.40], "ou": {"over_water": 0.88, "line": 3.0, "under_water": 0.98}},
+                {"name": "皇*", "ah": {"home_water": 0.90, "line": -0.5, "away_water": 0.96}, "euro": [2.05, 3.60, 3.40], "ou": {"over_water": 0.88, "line": 3.0, "under_water": 0.98}},
             ],
             "top10_std": {
                 "home": [
@@ -404,18 +404,43 @@ class TotalsUpgradeTests(unittest.TestCase):
         self.assertGreater(sh_low, sh_hi)
 
     def test_p1_ah_trajectory_and_walsh_joshi_ece_calibration(self):
-        # Favorite deepens from 0.5 -> 0.75 into high water (1.04) => 升盘高水 + quarter-ball
+        # Home favorite deepens from -0.5 -> -0.75 into high water (1.04) => 升盘高水 + quarter-ball
         tr_trap = analyze_ah_trajectory(
-            {"time": "2026-12-20 10:00", "v1": 0.90, "line": 0.5, "v3": 0.96},
-            {"time": "2026-12-22 10:00", "v1": 1.04, "line": 0.75, "v3": 0.84},
+            {"time": "2026-12-20 10:00", "v1": 0.90, "line": -0.5, "v3": 0.96},
+            {"time": "2026-12-22 10:00", "v1": 1.04, "line": -0.75, "v3": 0.84},
             euro_cons=[1.75, 3.60, 4.50],
             changes=7,
             company="皇*",
         )
         self.assertIsNotNone(tr_trap)
+        self.assertEqual(tr_trap["fav_side"], "home")
+        self.assertEqual(tr_trap["fav_depth_delta"], 0.25)
         self.assertIn("升盘高水", tr_trap["signal"])
         self.assertTrue(tr_trap["is_quarter_ball"])
         self.assertIn("1/4球", tr_trap["text"])
+
+        # Home favorite backs off from -1.0 -> -0.75 with low away water (0.86) => 退盘低水
+        tr_drop = analyze_ah_trajectory(
+            {"time": "2026-12-20 10:00", "v1": 0.95, "line": -1.0, "v3": 0.91},
+            {"time": "2026-12-22 10:00", "v1": 1.00, "line": -0.75, "v3": 0.86},
+            euro_cons=[1.62, 3.80, 4.90],
+            changes=5,
+            company="皇*",
+        )
+        self.assertEqual(tr_drop["fav_depth_delta"], -0.25)
+        self.assertIn("退盘低水", tr_drop["signal"])
+
+        # Away favorite deepens from +2.5 -> +2.75 => 升盘稳水
+        tr_away_up = analyze_ah_trajectory(
+            {"time": "2026-12-20 10:00", "v1": 0.90, "line": 2.5, "v3": 0.98},
+            {"time": "2026-12-22 10:00", "v1": 0.97, "line": 2.75, "v3": 0.92},
+            euro_cons=[18.0, 9.0, 1.08],
+            changes=4,
+            company="皇*",
+        )
+        self.assertEqual(tr_away_up["fav_side"], "away")
+        self.assertEqual(tr_away_up["fav_depth_delta"], 0.25)
+        self.assertIn("升盘稳水", tr_away_up["signal"])
 
         # Walsh & Joshi (2024) ECE overconfidence detection & HTML pill
         overconf_pairs = [(0.75, 1)] * 8 + [(0.75, 0)] * 12  # predicts 75%, realizes 40%

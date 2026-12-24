@@ -77,7 +77,7 @@ class Analysis(unittest.TestCase):
         self.assertEqual(review_reason(draft,dict(draft,confidence=2)),"评级或风险变化")
         self.assertEqual(review_reason(draft,dict(draft,primary_1x2="DRAW")),"方向变化")
 
-    @patch.dict(os.environ,{"DASHSCOPE_API_KEY":"fake"},clear=True)
+    @patch.dict(os.environ,{"DASHSCOPE_API_KEY":"fake","QWEN_REVIEW_MODEL":"qwen4-max"},clear=True)
     def test_review_fallback(self):
         client = Channels()
         def reply(raw):

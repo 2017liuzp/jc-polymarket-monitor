@@ -21,7 +21,7 @@ def rate(values):
 def frozen(row):
     try:
         at = datetime.fromisoformat(row["predicted_at"])
-        return bool(at.tzinfo and float(row["kickoff_ts"]) - at.timestamp() > 1800)
+        return bool(at.tzinfo and float(row["kickoff_ts"]) - at.timestamp() > audit.freeze_lead_seconds(row))
     except (KeyError, TypeError, ValueError):
         return False
 
@@ -108,6 +108,10 @@ def report(records, today, version="v4"):
 if __name__ == "__main__":
     rows, today = audit.read_rows(Path("records.csv")), datetime.now(BJ).date()
     result = report(rows, today)
-    result["v4.1"] = report(rows, today, "v4.1")
-    result["v4.2"] = report(rows, today, "v4.2")
+    extra_versions = ["v4.1", "v4.2"]
+    for ver in sorted({str(r.get("model_version") or "").strip() for r in rows if audit.has_frozen_benchmark(r)}):
+        if ver and ver != "v4" and ver not in extra_versions:
+            extra_versions.append(ver)
+    for ver in extra_versions:
+        result[ver] = report(rows, today, ver)
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))

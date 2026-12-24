@@ -1210,12 +1210,24 @@ def match_bf_bookmakers_for_match(
     home: str,
     away: str,
     bm_map: dict[str, dict] | None,
+    kickoff_ts: float | None = None,
 ) -> dict | None:
     if not bm_map:
         return None
-    if match_num and match_num in bm_map:
+
+    def _time_ok(entry: dict) -> bool:
+        if kickoff_ts is None or entry.get("kickoff_ts") is None:
+            return True
+        try:
+            return abs(float(kickoff_ts) - float(entry["kickoff_ts"])) <= 36 * 3600
+        except (TypeError, ValueError):
+            return True
+
+    if match_num and match_num in bm_map and _time_ok(bm_map[match_num]):
         return bm_map[match_num]
     for entry in bm_map.values():
+        if not _time_ok(entry):
+            continue
         if _cn_fuzzy_eq(home, entry.get("home", "")) and _cn_fuzzy_eq(away, entry.get("away", "")):
             return entry
     return None
@@ -1382,18 +1394,31 @@ def analyze_ah_trajectory(
     except (KeyError, TypeError, ValueError):
         return None
 
-    fav_side = "home"
-    if isinstance(euro_cons, (list, tuple)) and len(euro_cons) == 3 and float(euro_cons[2]) < float(euro_cons[0]):
+    if il < 0 and ll <= 0:
+        fav_side = "home"
+    elif il > 0 and ll >= 0:
         fav_side = "away"
+    elif ll < 0 and il == 0:
+        fav_side = "home"
+    elif ll > 0 and il == 0:
+        fav_side = "away"
+    elif isinstance(euro_cons, (list, tuple)) and len(euro_cons) == 3 and float(euro_cons[2]) < float(euro_cons[0]):
+        fav_side = "away"
+    else:
+        fav_side = "home"
+
+    # BFindex AH lines are home-perspective signed (negative = home gives goals, positive = away gives goals).
+    # Favorite handicap depth delta > 0 means favorite gives MORE goals (升盘), < 0 means FEWER goals (退盘).
     line_d = round(ll - il, 2)
+    fav_depth_d = round((il - ll) if fav_side == "home" else (ll - il), 2)
     fav_w_live = lh if fav_side == "home" else la
     dog_w_live = la if fav_side == "home" else lh
     fav_w_delta = round((lh - ih) if fav_side == "home" else (la - ia), 2)
     is_quarter = abs((abs(ll * 4.0) % 2.0) - 1.0) < 1e-6
 
-    if line_d >= 0.25:
+    if fav_depth_d >= 0.25:
         signal = "升盘高水(防诱上/分歧)" if fav_w_live >= 1.00 else "升盘稳水(上盘预期走强)"
-    elif line_d <= -0.25:
+    elif fav_depth_d <= -0.25:
         signal = "退盘低水(下盘预期走强)" if dog_w_live <= 0.94 else "退盘高水(分歧观察)"
     else:
         if fav_w_delta <= -0.06:
@@ -1415,6 +1440,7 @@ def analyze_ah_trajectory(
         "init_line": il,
         "live_line": ll,
         "line_delta": line_d,
+        "fav_depth_delta": fav_depth_d,
         "fav_side": fav_side,
         "fav_water_live": round(fav_w_live, 2),
         "fav_water_delta": fav_w_delta,
@@ -1466,11 +1492,8 @@ def summarize_bf_bookmakers(
                 al = float(ah["line"])
                 hw, aw = float(ah["home_water"]), float(ah["away_water"])
                 if abs(al) <= 6.0 and hw > 0 and aw > 0:
-                    # Infer home perspective sign using the same bookmaker's 1X2 odds when available
-                    signed_line = al
-                    if al > 0 and isinstance(eu, (list, tuple)) and len(eu) == 3:
-                        signed_line = -al if float(eu[0]) <= float(eu[2]) else al
-                    ah_rows.append((signed_line, hw, aw, cname))
+                    # BFindex #/bookmaker/<id> already uses home-perspective signed lines (<0 home fav, >0 away fav).
+                    ah_rows.append((al, hw, aw, cname))
             except (KeyError, TypeError, ValueError):
                 pass
 

@@ -115,3 +115,74 @@ class Decisions(unittest.TestCase):
             with patch.object(m,"_build_match_brief",return_value=dict(key="a",signal_tags=["test"])):
                 m.fetch_batch_analysis([it])
             self.assertEqual(it["cross_review"],bool(confirmed))
+
+    def test_double_chance_ev_and_observation_preserves_analysis_body(self):
+        it = fixture()
+        it["ai_history"] = []
+        it["jc"]["had"] = [1.85, 3.40, 3.80]
+        it["quant"]["probs"]["blended_1x2"] = dict(home=0.46, draw=0.28, away=0.26)
+        rich_draft = (
+            "【评级与倾向】★★★★主不败正路可博\n"
+            "【筹码与资金博弈】必发主胜挂单承接良好，平博水位稳定，无机构诱上迹象。\n"
+            "【实战策略与比分】建议单博防平双选，倾向小2.5球，参考比分1:0、1:1。"
+        )
+        text, dec = v.guard(it, rich_draft, dict(primary_1x2="HOME_DRAW", confidence=4, risk_level="MEDIUM"))
+        self.assertEqual(dec["primary_1x2"], "HOME_DRAW")
+        self.assertIn("主不败合成EV", text)
+        self.assertNotIn("无可核算的单项EV", text)
+        self.assertIn("【筹码与资金博弈】必发主胜挂单承接良好", text)
+        self.assertIn("【实战策略与比分】", text)
+        self.assertNotIn("可博", text)
+        self.assertNotIn("单博", text)
+
+    def test_handicap_respects_bivariate_lam_shared(self):
+        q0 = dict(model_mode="summary_stats(espn)", goals=dict(lambda_home=1.6, lambda_away=1.2, rho=-0.05, lam_shared=0.0))
+        q1 = dict(model_mode="summary_stats(espn)", goals=dict(lambda_home=1.6, lambda_away=1.2, rho=-0.05, lam_shared=0.14))
+        hc0, hc1 = v.handicap(q0, "-1"), v.handicap(q1, "-1")
+        # Positive shared tempo reduces Var(X - Y), increasing 0/1-goal margins and lowering 2+-goal cover rate
+        self.assertLess(hc1["home"], hc0["home"])
+
+    def test_audit_regressions_90m_aet_v67_bias_and_team_matching(self):
+        import daily_review as dr
+        from modeling.evaluator import evaluate_settled_records
+        from modeling.data_fetchers.lineup_fatigue import estimate_motivation
+
+        # 1. Cup AET 120m 2:1 with 90m halves (1+0) vs (0+1) must settle as 1:1 draw, never 2:1
+        comp_aet = {"status": {"type": {"name": "STATUS_FINAL_AET", "detail": "Final/AET", "completed": True}}}
+        hc_aet = {"score": "2", "linescores": [{"value": 1.0}, {"value": 0.0}, {"value": 1.0}, {"value": 0.0}]}
+        ac_aet = {"score": "1", "linescores": [{"value": 0.0}, {"value": 1.0}, {"value": 0.0}, {"value": 0.0}]}
+        self.assertEqual(dr._extract_espn_90m_score(comp_aet, hc_aet, ac_aet), ("1", "1"))
+        # AET without half linescores must return None so 500.com 90m fallback is used
+        self.assertIsNone(dr._extract_espn_90m_score(comp_aet, {"score": "2"}, {"score": "1"}))
+
+        # 2. v6.7 uses frozen risk_favorite in daily_review & evaluator, and Top-1 calibration bias != 0
+        self.assertEqual(dr._favorite_index({"model_version": "v6.7", "risk_favorite": "AWAY"}, [2.0, 3.2, 3.5]), 2)
+        rows = [
+            {"status": "settled", "result": "主胜" if i < 5 else "客胜", "model_version": "v6.7",
+             "risk_favorite": "HOME", "upset_score": "60", "model_h": "0.75", "model_d": "0.15", "model_a": "0.10"}
+            for i in range(15)
+        ]
+        ev = evaluate_settled_records(rows)
+        self.assertEqual(ev["upset_high_total"], 15)
+        self.assertEqual(ev["upset_high_hits"], 10)
+        self.assertGreater(ev["ece_1x2"]["bias"], 0.30)
+        self.assertEqual(ev["ece_1x2"]["status"], "overconfident")
+
+        # 3. Token-boundary team matching & ESPN Women/U21 rejection
+        self.assertFalse(m._en_team_match("nice", "Venice"))
+        self.assertFalse(m._en_team_match("paris", "Paris FC"))
+        self.assertTrue(m._en_team_match("paris", "Paris Saint-Germain"))
+        self.assertFalse(m._en_team_match("inter", "Inter Miami CF"))
+        self.assertFalse(m._en_team_match("ac milan", "Inter Milan"))
+        espn_evs = [
+            {"event_id": "w1", "title": "UEFA Women's Champions League", "home": "Arsenal Women", "home_short": "Arsenal W",
+             "away": "Chelsea Women", "away_short": "Chelsea W", "home_logo": "w_h", "away_logo": "w_a"},
+            {"event_id": "m1", "title": "English Premier League", "home": "Arsenal", "home_short": "Arsenal",
+             "away": "Chelsea", "away_short": "Chelsea", "home_logo": "m_h", "away_logo": "m_a"},
+        ]
+        matched = m.match_espn_event({"league": "英超", "home": "阿森纳", "away": "切尔西", "en_home": "Arsenal", "en_away": "Chelsea"}, espn_evs)
+        self.assertEqual(matched["event_id"], "m1")
+
+        # 4. UCL Swiss table must not trigger domestic relegation_battle motivation
+        fake_ucl_table = [{"team_name": f"Club{i}", "rank": i, "played": 6, "points": float(18 - i // 2), "gd": 0.0} for i in range(1, 37)]
+        self.assertEqual(estimate_motivation(fake_ucl_table, "Club35", league_code="UCL")["zone"], "cup_competition")
