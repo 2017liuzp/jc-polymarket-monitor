@@ -18,6 +18,7 @@ An open-source Python quantitative football market-microstructure & cross-market
 
 ```text
 .
+├── prematch_model_research.py    # Offline pre-match model comparison and walk-forward blend
 ├── jc_polymarket_monitor.py      # Main pre-match aggregation, signal & multi-agent briefing pipeline
 ├── daily_review.py               # Automated post-match settlement, calibration & ROI review
 ├── bfindex_csv_parser.py         # Betfair / BFindex order-book & big-trade CSV parser
@@ -58,6 +59,15 @@ All sensitive credentials are injected via environment variables (or GitHub Acti
 | `ODDS_API_KEY` | Optional Odds API key for European/Pinnacle odds & Kelly variance |
 | `QQ_EMAIL` / `QQ_AUTH_CODE` / `TO_EMAIL` | Optional SMTP email delivery |
 | `GOOGLE_SHEETS_CREDENTIALS` / `GOOGLE_SHEET_ID` | Optional Google Sheets strategy tracking |
+
+### 4. Pre-match model research
+
+```bash
+python prematch_model_research.py
+python prematch_model_research.py --out research/prematch_model_report.json
+```
+
+`prematch_model_research.py` compares frozen pre-match probabilities only: Shin-devigged Jingcai HAD, the stored Euro book, the recorded quantitative model, a fixed 25% Jingcai blend, and a walk-forward blend whose weight is chosen from earlier business dates. It also checks whether Jingcai prices the external favorite shorter than the Euro book. That is a descriptive look at the "external flow backs a side, Jingcai flow is defensive" observation. It does not retrain anything, rewrite predictions, send mail, or recommend stakes.
 
 ## License
 
