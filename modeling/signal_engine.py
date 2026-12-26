@@ -11,6 +11,7 @@ from modeling.cache import ModelingCache
 from modeling.data_fetchers.context_fetcher import fetch_kickoff_weather
 from modeling.data_fetchers.lineup_fatigue import build_dynamic_context
 from modeling.data_fetchers.tactical_fetcher import (
+    _compute_league_averages,
     fetch_espn_league_match_history,
     get_match_tactical_profile,
 )
@@ -27,6 +28,8 @@ from modeling.dixon_coles import (
     build_score_matrix,
     compare_totals_markets,
     compute_goal_tempo_adjustments,
+    derive_asian_handicap_from_matrix,
+    derive_btts_from_matrix,
     derive_over_under_from_matrix,
     derive_total_goals_distribution,
     diagnose_market_coherence,
@@ -476,12 +479,18 @@ def analyze_match(
 
     asian_parsed = parse_asian_line_str(inp.asian_str) if inp.asian_str else None
 
-    # 2. Tactical Data (Layer 1 input)
+    # 2. Tactical Data (Layer 1 input) & pre-load match history before dynamic rest-day context
     tactical = (
         get_match_tactical_profile(inp.league, inp.home, inp.away, cache=store, force_refresh=False)
         if enable_network
         else _offline_tactical_profile(inp.league, inp.home, inp.away, store)
     )
+    history: list[dict[str, Any]] = []
+    if league_info:
+        history = store.get_match_history(league_info.code)
+        if len(history) < 20 and enable_network and league_info.espn_slug:
+            fetch_espn_league_match_history(league_info, cache=store)
+            history = store.get_match_history(league_info.code)
 
     # 3. Dynamic Fatigue/Motivation/Lineups & Weather Context (Layer 2 adjustments)
     dynamic = build_dynamic_context(
@@ -513,10 +522,6 @@ def analyze_match(
     h_odds = (asian_parsed["home_odds"], asian_parsed["away_odds"]) if asian_parsed else None
 
     if league_info:
-        history = store.get_match_history(league_info.code)
-        if len(history) < 20 and enable_network and league_info.espn_slug:
-            fetch_espn_league_match_history(league_info, cache=store)
-            history = store.get_match_history(league_info.code)
         h_key = cn_to_en_key(inp.home)
         a_key = cn_to_en_key(inp.away)
         if len(history) >= 20:
@@ -543,6 +548,8 @@ def analyze_match(
         dc_pred = predict_from_summary_stats(
             tactical["home"],
             tactical["away"],
+            league_avg_goals=float(tactical.get("league_avg_goals") or 1.32),
+            league_avg_metric=tactical.get("league_avg_metric"),
             lam_h_mult=lam_h_mult,
             lam_a_mult=lam_a_mult,
             handicap_line=h_line,
@@ -610,8 +617,21 @@ def analyze_match(
         else {}
     )
 
-    # Identify best actionable value bet across 1X2 (JC/PM) and Asian Handicap
-    best_bet = _pick_best_value_bet(cross_market, dc_pred, min_ev=0.03, blended_1x2=blended_1x2)
+    # Blended goal distribution for non-1X2 markets (keeps dc_pred pure for fundamental_1x2 / coherence / upset_score)
+    goals_src = _blend_goal_distributions(
+        dc_pred,
+        market_implied,
+        dc_mode=dc_mode,
+        tier=tier,
+        h_line=h_line,
+        h_odds=h_odds,
+        total_line=inp.total_line,
+        total_odds=inp.total_odds,
+        lam_shared=lam_shared,
+    )
+
+    # Identify best actionable value bet across 1X2 (JC/PM) and Asian Handicap / Over-Under
+    best_bet = _pick_best_value_bet(cross_market, goals_src, min_ev=0.03, blended_1x2=blended_1x2)
 
     # 6.5 Academic Market-Microstructure Factors (Kaunitz 2017 / Franck 2010 / Betfair LOB + Sharp-Soft + Commission Parity)
     bf_anchor = inp.anchor_source == "Betfair"
@@ -660,7 +680,6 @@ def analyze_match(
         ah_lean=inp.ah_lean,
     )
 
-    goals_src = dc_pred or market_implied
     no_bet_gate = evaluate_no_bet_gate(
         evidence=evidence,
         coherence=coherence,
@@ -773,27 +792,101 @@ def _offline_tactical_profile(league: str, home: str, away: str, store: Modeling
     if not hm or not am:
         return {"available": False}
     h, a = by_name[hm], by_name[am]
+    lg_goals, lg_metric = _compute_league_averages(rows)
     return {
         "available": True,
         "source": h.get("source"),
+        "league_avg_goals": lg_goals,
+        "league_avg_metric": lg_metric,
         "home": {
             "matched_name": hm,
+            "matches_played": h.get("matches_played"),
             "npxg_for": h.get("npxg_for"),
             "npxg_against": h.get("npxg_against"),
+            "xg_for": h.get("xg_for"),
+            "xg_against": h.get("xg_against"),
             "goals_for": h.get("goals_for"),
             "goals_against": h.get("goals_against"),
             "regression_risk": round((h.get("finishing_luck") or 0.0) + (h.get("gk_luck") or 0.0), 4),
         },
         "away": {
             "matched_name": am,
+            "matches_played": a.get("matches_played"),
             "npxg_for": a.get("npxg_for"),
             "npxg_against": a.get("npxg_against"),
+            "xg_for": a.get("xg_for"),
+            "xg_against": a.get("xg_against"),
             "goals_for": a.get("goals_for"),
             "goals_against": a.get("goals_against"),
             "regression_risk": round((a.get("finishing_luck") or 0.0) + (a.get("gk_luck") or 0.0), 4),
         },
         "matchup": None,
     }
+
+
+def _blend_goal_distributions(
+    dc_pred: dict[str, Any] | None,
+    market_implied: dict[str, Any] | None,
+    *,
+    dc_mode: str,
+    tier: int,
+    h_line: float | None,
+    h_odds: tuple[float, float] | None,
+    total_line: float,
+    total_odds: tuple[float, float] | None,
+    lam_shared: float,
+) -> dict[str, Any] | None:
+    """
+    Geometrically blend fundamental and market-implied (lambda_home, lambda_away)
+    for non-1X2 markets (AH, O/U, JQS totals, conditional scorelines, integer handicap).
+    Keeps dc_pred intact for independent fundamental_1x2, coherence, and upset_score.
+    """
+    if not (dc_pred and market_implied):
+        return dc_pred or market_implied
+
+    base_w = (0.35 if tier == 1 else 0.45) if dc_mode.startswith("history_mle(") else (0.25 if tier == 1 else 0.35)
+    if market_implied.get("sources") == ["1X2"]:
+        w_g = min(0.50, base_w + 0.15)
+    else:
+        w_g = base_w
+
+    dc_lh = max(0.15, float(dc_pred["lambda_home"]))
+    dc_la = max(0.15, float(dc_pred["lambda_away"]))
+    mk_lh = max(0.15, float(market_implied["lambda_home"]))
+    mk_la = max(0.15, float(market_implied["lambda_away"]))
+
+    lam_h = max(0.15, (dc_lh ** w_g) * (mk_lh ** (1.0 - w_g)))
+    lam_a = max(0.15, (dc_la ** w_g) * (mk_la ** (1.0 - w_g)))
+    rho = float(dc_pred.get("rho") if dc_pred.get("rho") is not None else -0.06)
+    ls = float(lam_shared or 0.0)
+    mat = build_score_matrix(lam_h, lam_a, rho=rho, lam_shared=ls)
+
+    out: dict[str, Any] = {
+        "lambda_home": round(lam_h, 4),
+        "lambda_away": round(lam_a, 4),
+        "expected_total": round(lam_h + lam_a, 4),
+        "rho": rho,
+        "lam_shared": round(ls, 4),
+        "btts_prob": derive_btts_from_matrix(mat),
+        "over_under": derive_over_under_from_matrix(
+            mat,
+            total_line=total_line,
+            over_odds=total_odds[0] if total_odds else None,
+            under_odds=total_odds[1] if total_odds else None,
+        ),
+        "asian_handicap": (
+            derive_asian_handicap_from_matrix(
+                mat,
+                home_handicap=h_line,
+                home_odds=h_odds[0] if h_odds else None,
+                away_odds=h_odds[1] if h_odds else None,
+            )
+            if h_line is not None
+            else None
+        ),
+        "blend_w_fund": round(w_g, 2),
+    }
+    return out
 
 
 def evaluate_no_bet_gate(

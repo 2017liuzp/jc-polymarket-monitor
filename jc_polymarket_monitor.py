@@ -39,6 +39,7 @@ from bfindex_csv_parser import (
     load_latest_bfindex_bookmakers,
     match_bf_bookmakers_for_match,
     summarize_bf_bookmakers,
+    format_bf_bm_asian,
 )
 try:
     from modeling.monitor_adapter import (
@@ -173,14 +174,31 @@ def analyze_asian_lean(ns_asian: str, intl_asian: str) -> dict:
         w0 = [float(x) for x in re.findall(r"\b(0\.\d{2}|1\.\d{2})\b", p0_w)]
         w1 = [float(x) for x in re.findall(r"\b(0\.\d{2}|1\.\d{2})\b", p1_w)]
         if l0 is not None and l1 is not None:
-            upper = "主队(上盘)" if l1 > 0 else ("客队(上盘)" if l1 < 0 else "平手盘")
+            # _parse_cn_handicap uses home-perspective give-positive (>0 home gives, <0 away gives, 0 pick'em).
+            if l0 * l1 < 0:
+                if l1 > 0:
+                    return {"lean": "上盘", "side": "home", "label": "利好主队(转盘升盘)", "detail": f"盘口反转 客让{abs(l0):g}→主让{abs(l1):g}"}
+                return {"lean": "上盘", "side": "away", "label": "利好客队(转盘升盘)", "detail": f"盘口反转 主让{abs(l0):g}→客让{abs(l1):g}"}
+            if l1 == 0:
+                if l0 > 0:
+                    return {"lean": "客队", "side": "away", "label": "利好客队(退至平手)", "detail": f"主让{abs(l0):g}退至平手盘"}
+                if l0 < 0:
+                    return {"lean": "主队", "side": "home", "label": "利好主队(退至平手)", "detail": f"客让{abs(l0):g}退至平手盘"}
+                if w0 and w1:
+                    dw = w1[0] - w0[0]
+                    if dw <= -0.05:
+                        return {"lean": "主队", "side": "home", "label": "利好主队(平手降水)", "detail": f"平手盘 主队水位下降 {w0[0]:.2f}→{w1[0]:.2f}"}
+                    if dw >= 0.05:
+                        return {"lean": "客队", "side": "away", "label": "利好客队(平手升水)", "detail": f"平手盘 主队水位抬升 {w0[0]:.2f}→{w1[0]:.2f}"}
+                return {"lean": "平稳", "label": "盘口平稳", "detail": "平手盘 水位无显著异动"}
+            upper = "主队(上盘)" if l1 > 0 else "客队(上盘)"
             diff_l = abs(l1) - abs(l0)
             if diff_l >= 0.25:
                 return {"lean": "上盘", "label": "利好上盘(升盘)", "detail": f"{upper} 盘口加深 {abs(l0)}→{abs(l1)}"}
             if diff_l <= -0.25:
                 return {"lean": "下盘", "label": "防下盘(退盘)", "detail": f"{upper} 盘口退浅 {abs(l0)}→{abs(l1)}"}
             if w0 and w1:
-                idx = 0 if l1 >= 0 else -1
+                idx = 0 if l1 > 0 else -1
                 dw = w1[idx] - w0[idx]
                 if dw <= -0.05:
                     return {"lean": "上盘", "label": "利好上盘(降水)", "detail": f"{upper} 水位下降 {w0[idx]:.2f}→{w1[idx]:.2f}"}
@@ -199,6 +217,11 @@ def analyze_asian_lean(ns_asian: str, intl_asian: str) -> dict:
                 lean = "上盘" if a_o <= 1.85 else ("下盘" if a_o >= 2.05 else "平稳")
                 lbl = "利好上盘(低水)" if lean == "上盘" else ("防下盘(高水)" if lean == "下盘" else "盘口平稳")
                 return {"lean": lean, "label": lbl, "detail": f"客让(-{pt:g}) 欧水 {a_o:.2f}/{h_o:.2f}"}
+            if h_o <= 1.85:
+                return {"lean": "主队", "side": "home", "label": "利好主队(平手低水)", "detail": f"平手(0) 欧水 {h_o:.2f}/{a_o:.2f}"}
+            if a_o <= 1.85:
+                return {"lean": "客队", "side": "away", "label": "利好客队(平手低水)", "detail": f"平手(0) 欧水 {h_o:.2f}/{a_o:.2f}"}
+            return {"lean": "平稳", "label": "盘口平稳", "detail": f"平手(0) 欧水 {h_o:.2f}/{a_o:.2f}"}
     return {"lean": "", "label": "", "detail": ""}
 
 
@@ -446,20 +469,30 @@ def norm_probs(odds: list | None) -> list | None:
 
 
 def calc_kelly_variance(h_list: list, d_list: list, a_list: list) -> list | None:
+    """Compute payout-rate normalized, longshot-damped Kelly variance across >=3 bookmakers."""
     n = len(h_list)
     if n < 3 or len(d_list) != n or len(a_list) != n:
         return None
-    avg_odds = [sum(h_list) / n, sum(d_list) / n, sum(a_list) / n]
-    if any(o <= 0 for o in avg_odds):
+    triples = list(zip(h_list, d_list, a_list))
+    if any((o is None or o <= 1.0) for row in triples for o in row):
         return None
-    inv = [1.0 / o for o in avg_odds]
-    s = sum(inv)
-    probs = [x / s for x in inv]
+    return_rates = [1.0 / (1.0 / h + 1.0 / d + 1.0 / a) for h, d, a in triples]
+    mean_r = sum(return_rates) / n
+    probs = [
+        sum(r / o for o, r in zip(o_list, return_rates)) / n
+        for o_list in (h_list, d_list, a_list)
+    ]
+    p_sum = sum(probs)
+    if p_sum <= 0:
+        return None
+    probs = [p / p_sum for p in probs]
     res = []
     for o_list, p in zip((h_list, d_list, a_list), probs):
-        k_vals = [o * p for o in o_list]
-        mu = sum(k_vals) / len(k_vals)
-        var = sum((k - mu) ** 2 for k in k_vals) / len(k_vals) * 100.0
+        norm_o = [o * (mean_r / r) for o, r in zip(o_list, return_rates)]
+        scale = min(1.0, p / 0.25)
+        k_vals = [mean_r + (no * p - mean_r) * scale for no in norm_o]
+        mu = sum(k_vals) / n
+        var = sum((k - mu) ** 2 for k in k_vals) / n * 100.0
         res.append(round(var, 2))
     return res
 
@@ -477,6 +510,17 @@ def _parse_ns_live_euro(ns_euro: str) -> list[float] | None:
         return None
 
 
+def _devig_anchor_probs(odds: list) -> list[float]:
+    try:
+        from modeling.devig import devig_1x2
+        dv = devig_1x2(float(odds[0]), float(odds[1]), float(odds[2]), method="shin")
+        return [float(dv["home"]), float(dv["draw"]), float(dv["away"])]
+    except Exception:
+        inv = [1.0 / float(x) for x in odds[:3]]
+        overround = sum(inv)
+        return [v / overround for v in inv]
+
+
 def calc_pinnacle_price_discovery(
     pin_odds: list | None,
     jc_odds: list | None,
@@ -486,15 +530,13 @@ def calc_pinnacle_price_discovery(
 ) -> dict | None:
     """
     平博/参考价格发现因子：
-    1. 静态层 (Pin-EV): 价格锚去水真实概率 × 竞彩赔率 - 1
+    1. 静态层 (Pin-EV): 价格锚去水真实概率(Shin) × 竞彩赔率 - 1
     2. 动态层 (Steam): 对比初赔/上期赔率，捕捉锐利资金移线方向
     """
     if not pin_odds or len(pin_odds) < 3 or any((x or 0) <= 1.0 for x in pin_odds[:3]):
         return None
 
-    inv = [1.0 / x for x in pin_odds[:3]]
-    overround = sum(inv)
-    probs_raw = [v / overround for v in inv]
+    probs_raw = _devig_anchor_probs(pin_odds[:3])
     pin_probs = [round(p * 100.0, 1) for p in probs_raw]
 
     labels = ["主胜", "平局", "客胜"]
@@ -504,9 +546,7 @@ def calc_pinnacle_price_discovery(
     # 动态层：捕捉锐利资金移线（优先比对首次记录的赔率）
     base_pin = init_pin_odds if (init_pin_odds and len(init_pin_odds) >= 3) else prev_pin_odds
     if base_pin and len(base_pin) >= 3 and all((x or 0) > 1.0 for x in base_pin[:3]):
-        b_inv = [1.0 / x for x in base_pin[:3]]
-        b_sum = sum(b_inv)
-        b_probs = [v / b_sum for v in b_inv]
+        b_probs = _devig_anchor_probs(base_pin[:3])
         deltas = [round((probs_raw[i] - b_probs[i]) * 100.0, 1) for i in range(3)]
         max_i = max(range(3), key=lambda i: deltas[i])
         if deltas[max_i] >= 3.0:
@@ -1339,7 +1379,8 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
         fav_name = ["主胜", "平局", "客胜"][fav_i]
         d_eu = (jc_p[fav_i] - eu_p[fav_i]) if eu_p else 0.0
         d_pm = (jc_p[fav_i] - pm_p[fav_i]) if pm_p[fav_i] is not None else 0.0
-        fav_obi = pm_hda[fav_i]["obi"] if pm_hda[fav_i] else None
+        fav_obi_raw = pm_hda[fav_i]["obi"] if pm_hda[fav_i] else None
+        fav_obi = market.pm_adjusted_obi(pm_hda[fav_i], pm_hda) if pm_hda[fav_i] else None
         fav_kv = kv[fav_i] if kv else None
 
         if d_eu >= 2.0 and (d_pm >= 2.0 or (fav_obi is not None and fav_obi <= -0.20)):
@@ -1349,7 +1390,8 @@ def build_cross_validation(jc: dict, pm: dict | None) -> tuple[str, dict]:
         elif eu_p and pm_p[fav_i] is not None and abs(d_eu) <= 1.5 and abs(d_pm) <= 2.5 and (fav_obi is None or fav_obi >= 0):
             verdict = f"✅ <strong style='color:#15803d;'>三方共振</strong>：竞彩({jc_p[fav_i]}%)、欧赔({eu_p[fav_i]}%)、PM({pm_p[fav_i]}%)对{fav_name}高度一致，盘口无明显卖压。"
         elif fav_obi is not None and fav_obi <= -0.30:
-            verdict = f"⚠️ <strong style='color:#b45309;'>资金面警示</strong>：热门{fav_name}在PM端卖盘压制（OBI {fav_obi:+.2f}），建议结合亚指与必发盘口防冷。"
+            obi_lbl = f"相对OBI {fav_obi:+.2f}/原始 {fav_obi_raw:+.2f}" if (fav_obi_raw is not None and abs(fav_obi - fav_obi_raw) > 1e-4) else f"OBI {fav_obi:+.2f}"
+            verdict = f"⚠️ <strong style='color:#b45309;'>资金面警示</strong>：热门{fav_name}在PM端卖盘压制（{obi_lbl}），建议结合亚指与必发盘口防冷。"
         else:
             verdict = f"ℹ️ <strong>常规格局</strong>：热门方向为{fav_name}，概率差处于常规区间，结合亚指与临场水位判断。"
 
@@ -1401,9 +1443,10 @@ def evaluate_signal_tags(
 
     pm_top_obi = None
     if pm and fav_idx is not None:
-        quote = extract_pm_hda(jc, pm)[fav_idx]
+        hda_quotes = extract_pm_hda(jc, pm)
+        quote = hda_quotes[fav_idx]
         if market.pm_effective(quote):
-            pm_top_obi = quote.get("obi")
+            pm_top_obi = market.pm_adjusted_obi(quote, hda_quotes)
             ref = norm_probs(jc.get("euro_pin") or jc.get("euro"))
             if (ref and pm_top_obi is not None and quote["prob"] >= 50
                     and pm_top_obi <= -0.30 and ref[fav_idx] - quote["prob"] >= 2.5):
@@ -1517,7 +1560,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
             if price and float(price) > 1:
                 sig_side, sig_entry = audit.SIDES[pick], price
         hh = jc.get("hhad") or ["", "", ""]
-        asian = jc["asian"] or jc.get("ns_asian", "")
+        asian = jc["asian"] or jc.get("ns_asian") or format_bf_bm_asian(jc.get("bf_bookmakers"))
         parsed_line = parse_asian_line_str(asian) or {}
         source, _ = market.benchmark(jc)
         favorite = (market.favorite(jc) or "").upper()
@@ -1544,7 +1587,7 @@ def upsert_records_csv(items: list, biz_date: str, ai_map: dict | None = None):
             "home": jc["home"], "away": jc["away"], "kickoff": jc["kickoff_str"],
             "had_h": had[0], "had_d": had[1], "had_a": had[2],
             "euro_h": euro[0], "euro_d": euro[1], "euro_a": euro[2],
-            "asian": jc["asian"] or jc.get("ns_asian", ""),
+            "asian": asian,
             "pm_vol": pm["1x2"][tk].get("vol", "") if effective_pm else "",
             "pm_top_dir": pm_top_dir, "pm_top_prob": pm_top_prob, "pm_top_obi": pm_top_obi,
             "tags": "|".join(it["signal_tags"]),
@@ -2596,8 +2639,12 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
     reasons = []
     if euro_flag:
         reasons.append("竞彩/欧赔明显背离")
-    if jc.get("kelly_var") and any(v >= 0.15 for v in jc["kelly_var"]):
-        reasons.append("欧赔凯利分歧偏高")
+    kv_an = jc.get("kelly_var")
+    if kv_an and len(kv_an) >= 3:
+        fav_an = market.favorite(jc)
+        fav_idx_an = market.SIDES.index(fav_an) if fav_an else None
+        if (fav_idx_an is not None and kv_an[fav_idx_an] >= 0.15) or max(kv_an) >= 0.22 or (fav_idx_an is None and max(kv_an) >= 0.18):
+            reasons.append("欧赔凯利分歧偏高")
     # Global sharp signals take top priority: BF 13-bookmaker line moves & BFindex sharp index jumps
     bf_bm = jc.get("bf_bookmakers") if isinstance(jc.get("bf_bookmakers"), dict) else None
     bm_traj = (bf_bm.get("ou_trajectory") if bf_bm else None) or {}
@@ -4520,12 +4567,15 @@ def main():
         if bfi and bfi.get("kickoff_ts") and abs(bfi["kickoff_ts"] - jc["kickoff_ts"]) > 900:
             bfi = None
         jc["bfindex"] = bfi
-        if bfi and len(bfi.get("sides", [])) == 3:
-            if not jc["bf_back"] and all((s.get("bid_price") or 0) > 1.0 for s in bfi["sides"]):
-                jc["bf_back_feed"] = "BFindex"
-                jc["bf_back"] = [round(s["bid_price"], 2) for s in bfi["sides"]]
-            if not jc["bf_lay"] and all((s.get("ask_price") or 0) > 1.0 for s in bfi["sides"]):
-                jc["bf_lay"] = [round(s["ask_price"], 2) for s in bfi["sides"]]
+        if bfi:
+            ord_sides = market.ordered(bfi.get("sides"))
+            if len(ord_sides) == 3:
+                pairs = [market.bf_quote_pair(s) for s in ord_sides]
+                if not jc["bf_back"] and all(p[0] is not None for p in pairs):
+                    jc["bf_back_feed"] = "BFindex"
+                    jc["bf_back"] = [round(p[0], 2) for p in pairs]
+                if not jc["bf_lay"] and all(p[1] is not None for p in pairs):
+                    jc["bf_lay"] = [round(p[1], 2) for p in pairs]
         matched_bt = match_big_trades_for_match(jc["home"], jc["away"], bf_big_trades)
         matched_bt = [t for t in matched_bt if t.get("kickoff_ts") and
                       abs(t["kickoff_ts"] - jc["kickoff_ts"]) <= 900]
@@ -4561,6 +4611,7 @@ def main():
             init_d.get("bf_bm_snap") if isinstance(init_d, dict) else None,
             bf_total_vol=int(bfi_cur.get("total_vol") or 0),
             ou_total_vol=int(((bfi_cur.get("ou") or {}).get("total_vol")) or 0),
+            kickoff_ts=jc.get("kickoff_ts"),
         )
         cur_bf_bm_snap = bf_bm_sum["snap"] if bf_bm_sum else None
         if bf_bm_sum:
@@ -4586,6 +4637,13 @@ def main():
         ns = match_nowscore_odds(jc["home"], jc["away"], nowscore_rows)
         jc["ns_euro"], jc["ns_asian"] = ns["euro_text"], ns["asian_text"]
         jc["asian_lean"] = analyze_asian_lean(jc["ns_asian"], jc["asian"])
+        if not jc["asian"] and not jc["ns_asian"] and bf_bm_sum:
+            bm_ah_str = format_bf_bm_asian(bf_bm_sum)
+            if bm_ah_str:
+                jc["asian_lean"] = analyze_asian_lean("", bm_ah_str)
+            ah_traj = bf_bm_sum.get("ah_trajectory")
+            if isinstance(ah_traj, dict) and ah_traj.get("signal") and not (jc["asian_lean"] or {}).get("lean"):
+                jc["asian_lean"] = {"lean": ah_traj["signal"], "label": ah_traj["signal"], "detail": ah_traj.get("text", "")}
 
         jc["euro_feed"] = ("API-Football 中位数" if jc.get("backup_euro") else
                            "The Odds API" if market.triple(jc["euro"]) else "")
@@ -4609,6 +4667,18 @@ def main():
 
         if jc["euro_feed"]=="500网欧赔参考":
             jc["euro_updated"] = None
+        bm_fetched_at = bm_entry.get("fetched_at") if isinstance(bm_entry, dict) else None
+        if bf_bm_sum and bm_fetched_at:
+            if not market.triple(jc.get("euro_pin")) and market.triple(bf_bm_sum.get("pin_euro")):
+                jc["euro_pin"] = list(bf_bm_sum["pin_euro"])
+                jc["raw_pin"] = list(bf_bm_sum["pin_euro"])
+                jc["pin_updated"] = bm_fetched_at
+                jc["pin_feed"] = "BFindex平博"
+            if not market.triple(jc.get("euro")) and market.triple(bf_bm_sum.get("euro")) and int(bf_bm_sum.get("n_euro_books") or 0) >= 3:
+                jc["euro"] = list(bf_bm_sum["euro"])
+                jc["raw_consensus"] = list(bf_bm_sum["euro"])
+                jc["euro_updated"] = bm_fetched_at
+                jc["euro_feed"] = "BFindex机构中位数"
         apply_price_quality(jc, time.time())
         # Use the same benchmark for direction, display, and historical comparisons.
         source, prices = market.benchmark(jc)

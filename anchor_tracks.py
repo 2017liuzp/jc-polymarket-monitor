@@ -24,7 +24,7 @@ def _points(jc, pm, now):
     if prices:
         yield from _book("必发", prices, "BFindex")
     else:
-        yield from _book("必发", [r.get("bid_price") for r in rows], "BFindex买价")
+        yield from _book("必发", [market.bf_quote_pair(r)[0] for r in rows], "BFindex买价")
     if jc.get("bf_back_feed") != "BFindex":
         yield from _book("必发", jc.get("bf_back"), jc.get("bf_back_feed", "The Odds API"))
 

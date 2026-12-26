@@ -3,24 +3,53 @@
 from __future__ import annotations
 
 import re
+import sys
 import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Iterable
 
-try:
-    from jc_polymarket_monitor import (
-        CN_TEAM_ALIASES as _MONITOR_CN_ALIASES,
-        TEAM_NAME_MAP as _MONITOR_TEAM_MAP,
-    )
-except Exception:
-    _MONITOR_CN_ALIASES = {}
-    _MONITOR_TEAM_MAP = {}
+_MONITOR_CN_ALIASES: dict[str, str] = {}
+_MONITOR_TEAM_MAP: dict[str, str] = {}
+_DAILY_LEAGUE_TO_ESPN: dict[str, str] = {}
 
-try:
-    from daily_review import LEAGUE_TO_ESPN as _DAILY_LEAGUE_TO_ESPN
-except Exception:
-    _DAILY_LEAGUE_TO_ESPN = {}
+
+def _get_monitor_maps() -> tuple[dict[str, str], dict[str, str]]:
+    """Lazily read CN_TEAM_ALIASES/TEAM_NAME_MAP so circular imports at startup never cache empty dicts."""
+    global _MONITOR_CN_ALIASES, _MONITOR_TEAM_MAP
+    if _MONITOR_TEAM_MAP and _MONITOR_CN_ALIASES:
+        return _MONITOR_CN_ALIASES, _MONITOR_TEAM_MAP
+    mod = sys.modules.get("jc_polymarket_monitor")
+    if mod is None:
+        try:
+            import jc_polymarket_monitor as mod
+        except Exception:
+            mod = None
+    if mod is not None:
+        aliases = getattr(mod, "CN_TEAM_ALIASES", None)
+        tmap = getattr(mod, "TEAM_NAME_MAP", None)
+        if isinstance(aliases, dict) and aliases:
+            _MONITOR_CN_ALIASES = aliases
+        if isinstance(tmap, dict) and tmap:
+            _MONITOR_TEAM_MAP = tmap
+    return _MONITOR_CN_ALIASES, _MONITOR_TEAM_MAP
+
+
+def _get_daily_league_map() -> dict[str, str]:
+    global _DAILY_LEAGUE_TO_ESPN
+    if _DAILY_LEAGUE_TO_ESPN:
+        return _DAILY_LEAGUE_TO_ESPN
+    mod = sys.modules.get("daily_review")
+    if mod is None:
+        try:
+            import daily_review as mod
+        except Exception:
+            mod = None
+    if mod is not None:
+        lmap = getattr(mod, "LEAGUE_TO_ESPN", None)
+        if isinstance(lmap, dict) and lmap:
+            _DAILY_LEAGUE_TO_ESPN = lmap
+    return _DAILY_LEAGUE_TO_ESPN
 
 
 @dataclass(frozen=True)
@@ -315,7 +344,7 @@ def resolve_league(league_name: str) -> LeagueInfo | None:
     for cn_key, info in LEAGUE_REGISTRY.items():
         if cn_key in s or s in cn_key:
             return info
-    espn_slug = _DAILY_LEAGUE_TO_ESPN.get(s)
+    espn_slug = _get_daily_league_map().get(s)
     if espn_slug:
         return LeagueInfo(code=espn_slug.upper().replace(".", "_"), cn_name=s, espn_slug=espn_slug, tier=2)
     return None
@@ -330,15 +359,16 @@ def cn_to_en_key(team_name: str) -> str:
     if re.fullmatch(r"[A-Za-z0-9\s\.\-'&/]+", raw):
         return normalize_en_key(raw)
 
-    aliased = _MONITOR_CN_ALIASES.get(raw, raw)
+    mon_aliases, mon_team_map = _get_monitor_maps()
+    aliased = mon_aliases.get(raw, raw)
     for cand in (raw, aliased):
         if cand in CN_TO_EN_EXTRA:
             return normalize_en_key(CN_TO_EN_EXTRA[cand])
-        if cand in _MONITOR_TEAM_MAP:
-            return normalize_en_key(_MONITOR_TEAM_MAP[cand])
+        if cand in mon_team_map:
+            return normalize_en_key(mon_team_map[cand])
 
     # Substring fallback against CN maps (longest match first)
-    merged = {**_MONITOR_TEAM_MAP, **CN_TO_EN_EXTRA}
+    merged = {**mon_team_map, **CN_TO_EN_EXTRA}
     for cn_key in sorted(merged.keys(), key=len, reverse=True):
         if len(cn_key) >= 2 and (cn_key in aliased or aliased in cn_key):
             return normalize_en_key(merged[cn_key])
@@ -400,5 +430,6 @@ def match_team_in_candidates(
 
 def strict_team_key(name):
     raw = str(name or "").strip()
-    return normalize_en_key(CN_TO_EN_EXTRA.get(raw) or _MONITOR_TEAM_MAP.get(raw)
+    _, mon_team_map = _get_monitor_maps()
+    return normalize_en_key(CN_TO_EN_EXTRA.get(raw) or mon_team_map.get(raw)
                             or (raw if raw.isascii() else ""))

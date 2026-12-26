@@ -1259,10 +1259,28 @@ def _fmt_usd_k(amt: int) -> str:
     return f"${amt/1000:.1f}k" if amt >= 1000 else f"${amt:,}"
 
 
+def format_bf_bm_asian(bm_sum: dict[str, Any] | None) -> str:
+    """Format BFindex bookmaker consensus AH into standard 'BF机构：主(±x) h | 客 a' string."""
+    ah = (bm_sum or {}).get("ah") if isinstance(bm_sum, dict) else None
+    if not isinstance(ah, dict):
+        return ""
+    try:
+        hl = float(ah["home_line"])
+        h_dec = float(ah["home_odds"])
+        a_dec = float(ah["away_odds"])
+    except (KeyError, TypeError, ValueError):
+        return ""
+    if h_dec <= 1.0 or a_dec <= 1.0:
+        return ""
+    hl_s = f"{hl:+g}" if hl != 0 else "0"
+    return f"BF机构：主({hl_s}) {h_dec:.2f} | 客 {a_dec:.2f}"
+
+
 def summarize_match_top10(
     entry: dict[str, Any] | None,
     bf_total_vol: int = 0,
     ou_total_vol: int = 0,
+    kickoff_ts: float | None = None,
 ) -> dict[str, Any] | None:
     """汇总单场独立赛前十大成交（标盘 主/平/客 + 大小 大/小），无全站10笔会籍截断。"""
     if not isinstance(entry, dict):
@@ -1352,6 +1370,48 @@ def summarize_match_top10(
         brief_sections.append(
             f"标盘十大({std_count}笔): " + " ; ".join(_fmt_bucket_brief(std_cn[k], std_map[k]) for k in ("home", "draw", "away") if k in std_map)
         )
+    std_fallback = None
+    if raw_std and std_map:
+        ko_ts_val = kickoff_ts
+        if ko_ts_val is None:
+            raw_ko = entry.get("kickoff_ts")
+            if isinstance(raw_ko, (int, float)) and raw_ko > 0:
+                ko_ts_val = float(raw_ko)
+        std_opt_map = {"home": "主胜", "draw": "平局", "away": "客胜"}
+        synth_rows: list[dict[str, Any]] = []
+        for sk, opt_label in std_opt_map.items():
+            trades = raw_std.get(sk)
+            if not isinstance(trades, list):
+                continue
+            for t in trades:
+                if not isinstance(t, dict):
+                    continue
+                try:
+                    amt = int(t.get("amount") or 0)
+                    prc = float(t.get("price") or 0.0)
+                except (TypeError, ValueError):
+                    continue
+                if amt <= 0 or prc <= 1.0:
+                    continue
+                tm_str = str(t.get("time") or "").strip()
+                hrs_before = None
+                if ko_ts_val and tm_str:
+                    rec_ts = _parse_bt_datetime(tm_str)
+                    if rec_ts is not None:
+                        hrs_before = round((float(ko_ts_val) - rec_ts) / 3600.0, 2)
+                synth_rows.append(
+                    {
+                        "market": "标盘",
+                        "option": opt_label,
+                        "side": str(t.get("side") or "").strip(),
+                        "amount": amt,
+                        "price": prc,
+                        "pct": round(amt / bf_total_vol * 100.0, 1) if bf_total_vol > 0 else 0.0,
+                        "hours_before_kickoff": hrs_before,
+                    }
+                )
+        if synth_rows:
+            std_fallback = summarize_std_big_trades(synth_rows)
     ou_fallback = None
     if ou_map:
         ou_cn = {"over": "大球", "under": "小球"}
@@ -1369,6 +1429,7 @@ def summarize_match_top10(
         "ou": ou_map,
         "std_count": std_count,
         "ou_count": ou_count,
+        "std_fallback": std_fallback,
         "ou_fallback": ou_fallback,
         "brief_text": " | ".join(brief_sections),
     }
@@ -1457,6 +1518,7 @@ def summarize_bf_bookmakers(
     init_snap: dict[str, Any] | None = None,
     bf_total_vol: int = 0,
     ou_total_vol: int = 0,
+    kickoff_ts: float | None = None,
 ) -> dict[str, Any] | None:
     """
     汇总 BFindex 机构指数（皇冠/Bet365/澳门/马会/韦德等）的主流大小球盘口+水位、
@@ -1470,13 +1532,17 @@ def summarize_bf_bookmakers(
 
     ou_rows: list[tuple[float, float, float, str]] = []
     ah_rows: list[tuple[float, float, float, str]] = []
-    eu_rows: list[tuple[float, float, float]] = []
+    eu_rows: list[tuple[float, float, float, str]] = []
+    pin_euro: list[float] | None = None
 
     for c in companies:
         cname = str(c.get("name") or "")
         eu = c.get("euro")
         if isinstance(eu, (list, tuple)) and len(eu) == 3 and all(isinstance(x, (int, float)) and x > 1.0 for x in eu):
-            eu_rows.append((float(eu[0]), float(eu[1]), float(eu[2])))
+            eu_tuple = (float(eu[0]), float(eu[1]), float(eu[2]), cname)
+            eu_rows.append(eu_tuple)
+            if pin_euro is None and cname.startswith("平"):
+                pin_euro = [round(eu_tuple[0], 2), round(eu_tuple[1], 2), round(eu_tuple[2], 2)]
         ou = c.get("ou")
         if isinstance(ou, dict):
             try:
@@ -1543,9 +1609,22 @@ def summarize_bf_bookmakers(
         try:
             from modeling.devig import devig_1x2 as _devig_1x2
             shin_rows = [_devig_1x2(r[0], r[1], r[2], method="shin") for r in eu_rows]
-            z_vals = [float(x["shin_z"]) for x in shin_rows if x.get("shin_z") is not None]
-            if z_vals:
-                shin_z_med = round(_median(z_vals), 5)
+            sharp_z_vals: list[float] = []
+            adj_z_vals: list[float] = []
+            for r, dv in zip(eu_rows, shin_rows):
+                z_raw = dv.get("shin_z")
+                if z_raw is None:
+                    continue
+                z_f = float(z_raw)
+                or_f = float(dv.get("overround") or 0.0)
+                if r[3].startswith("平") or or_f <= 0.058:
+                    sharp_z_vals.append(z_f)
+                else:
+                    adj_z_vals.append(max(0.0, z_f - max(0.0, (or_f - 0.045) * 0.55)))
+            if sharp_z_vals:
+                shin_z_med = round(_median(sharp_z_vals), 5)
+            elif adj_z_vals:
+                shin_z_med = round(_median(adj_z_vals), 5)
             if len(shin_rows) >= 3:
                 def _std(vals: list[float]) -> float:
                     mu = sum(vals) / len(vals)
@@ -1633,14 +1712,16 @@ def summarize_bf_bookmakers(
     if ah_traj_text:
         parts.append(ah_traj_text)
 
-    top10_sum = summarize_match_top10(entry, bf_total_vol=bf_total_vol, ou_total_vol=ou_total_vol)
+    top10_sum = summarize_match_top10(entry, bf_total_vol=bf_total_vol, ou_total_vol=ou_total_vol, kickoff_ts=kickoff_ts)
 
     return {
         "n_companies": len(companies),
+        "n_euro_books": len(eu_rows),
         "company_names": [str(c.get("name") or "") for c in companies[:6]],
         "ou": ou_cons,
         "ah": ah_cons,
         "euro": eu_cons,
+        "pin_euro": pin_euro,
         "euro_prob_std": euro_prob_std,
         "shin_z_median": shin_z_med,
         "shin_z_alert": bool(shin_z_med is not None and shin_z_med >= 0.035),

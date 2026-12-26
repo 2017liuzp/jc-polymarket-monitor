@@ -279,7 +279,13 @@ def parse_espn_summary_injuries_and_lineups(
             continue
         t_name = str(((ros.get("team") or {}).get("displayName")) or ((ros.get("team") or {}).get("name")) or "")
         home_away = str(ros.get("homeAway") or "").lower()
-        is_home = (home_away == "home") or (bool(t_name) and match_team_in_candidates(t_name, [home_name, away_name], min_ratio=0.55) == home_name)
+        matched_team = match_team_in_candidates(t_name, [home_name, away_name], min_ratio=0.55) if t_name else None
+        if matched_team == home_name:
+            is_home = True
+        elif matched_team == away_name:
+            is_home = False
+        else:
+            is_home = (home_away == "home")
         formation = str(ros.get("formation") or "").strip()
         starters = sum(1 for p in (ros.get("roster") or []) if isinstance(p, dict) and p.get("starter"))
         if is_home:

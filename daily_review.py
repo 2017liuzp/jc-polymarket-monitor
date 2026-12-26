@@ -477,13 +477,36 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
     return results
 
 
+def _cn_score_team_eq(a: str, b: str) -> bool:
+    ra = re.sub(r"\[[^\]]*\]|\([^)]*\)|（[^）]*）|\s+", "", str(a or "")).lower()
+    rb = re.sub(r"\[[^\]]*\]|\([^)]*\)|（[^）]*）|\s+", "", str(b or "")).lower()
+    if not ra or not rb:
+        return False
+    # Check raw FC/club disambiguators BEFORE norm_team_key strips "FC"
+    for tok in ("女足", "青年", "u21", "u23", "b队"):
+        if (tok in ra) != (tok in rb):
+            return False
+    if ("国际" in ra or "国米" in ra) != ("国际" in rb or "国米" in rb):
+        return False
+    if (ra.endswith("fc") and ra[:-2] == rb) or (rb.endswith("fc") and rb[:-2] == ra):
+        return False
+    if ("巴黎" in ra and "巴黎" in rb) and (("fc" in ra) != ("fc" in rb)):
+        return False
+    na, nb = norm_team_key(a), norm_team_key(b)
+    if not na or not nb:
+        return False
+    if na == nb:
+        return True
+    return min(len(na), len(nb)) >= 2 and (na in nb or nb in na)
+
+
 def lookup_cn_score(row: dict, cn_matches: list[dict]) -> str:
-    h, a = norm_team_key(row.get("home", "")), norm_team_key(row.get("away", ""))
+    h, a = row.get("home", ""), row.get("away", "")
     bd = row.get("biz_date", "")
-    if not h or not a:
+    if not norm_team_key(h) or not norm_team_key(a):
         return ""
     for m in cn_matches:
-        if m["biz_date"] == bd and (h in m["home"] or m["home"] in h) and (a in m["away"] or m["away"] in a):
+        if m["biz_date"] == bd and _cn_score_team_eq(h, m["home"]) and _cn_score_team_eq(a, m["away"]):
             return m["score"]
     return ""
 

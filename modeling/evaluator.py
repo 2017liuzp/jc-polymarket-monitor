@@ -117,10 +117,12 @@ def compute_ece(
     avg_y = sum(y for _, y in b_src) / b_total
     bias = avg_p - avg_y
     worst = max(bins, key=lambda b: abs(b["pred_avg"] - b["actual_rate"])) if bins else None
+    status_bins = compute_calibration_bins(b_src, edges=edges) if (bias_pairs is not None and len(bias_pairs) > 0) else bins
+    status_worst = max(status_bins, key=lambda b: abs(b["pred_avg"] - b["actual_rate"])) if status_bins else None
     is_small = (b_total < 10 or total < 15) if bias_pairs is not None else (total < 15)
     if is_small:
         status = "small_sample"
-    elif bias >= 0.03 or (worst and worst["n"] >= 5 and (worst["pred_avg"] - worst["actual_rate"]) >= 0.08):
+    elif bias >= 0.03 or (status_worst and status_worst["n"] >= 5 and (status_worst["pred_avg"] - status_worst["actual_rate"]) >= 0.08):
         status = "overconfident"
     elif bias <= -0.03:
         status = "underconfident"
@@ -295,7 +297,8 @@ def evaluate_settled_records(records: Sequence[dict[str, Any]]) -> dict[str, Any
         bias_pairs=model_top1_pairs if use_model_cal else sharp_top1_pairs,
     )
     sharp_1x2_ece = compute_ece(sharp_cal_pairs, bias_pairs=sharp_top1_pairs)
-    ou25_ece = compute_ece(ou25_cal_pairs)
+    ou25_top1_pairs = [(p if p >= 0.5 else 1.0 - p, y if p >= 0.5 else 1 - y) for p, y in ou25_cal_pairs]
+    ou25_ece = compute_ece(ou25_cal_pairs, bias_pairs=ou25_top1_pairs)
     return {
         "paired": comparisons,
         "sharp_n": len(sharp_briers),

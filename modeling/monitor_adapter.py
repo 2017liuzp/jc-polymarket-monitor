@@ -11,6 +11,7 @@ from itertools import combinations
 from typing import Any
 
 from modeling.cache import ModelingCache
+from modeling.devig import parse_asian_line_str
 from modeling.entity_mapper import cn_to_en_key, match_team_in_candidates
 from modeling.signal_engine import MatchInput, analyze_match, evaluate_no_bet_gate, format_brief_for_ai
 
@@ -89,8 +90,8 @@ def _extract_total_line_and_odds(
         line = float(m.group(1)) if m else 2.5
         ov = ou.get("over") or {}
         un = ou.get("under") or {}
-        op = ov.get("price") or ov.get("bid_price")
-        up = un.get("price") or un.get("bid_price")
+        op = ov.get("price") or market.bf_quote_pair(ov)[0]
+        up = un.get("price") or market.bf_quote_pair(un)[0]
         try:
             if op and up and float(op) > 1.0 and float(up) > 1.0:
                 return line, (float(op), float(up))
@@ -98,11 +99,13 @@ def _extract_total_line_and_odds(
             pass
 
     if isinstance(pm_data, dict) and isinstance(pm_data.get("totals"), dict):
-        # Pick the highest-volume full-time total line (skip half-time lines)
+        # Pick the highest-volume full-time total line with >= $2,000 liquidity (skip half-time / illiquid lines)
         cands = [
             (k, v)
             for k, v in pm_data["totals"].items()
-            if isinstance(v, dict) and re.fullmatch(r"\d+(?:\.\d+)?球", str(k))
+            if isinstance(v, dict)
+            and re.fullmatch(r"\d+(?:\.\d+)?球", str(k))
+            and float(v.get("vol") or 0.0) >= 2000.0
         ]
         cands.sort(key=lambda x: float(x[1].get("vol") or 0.0), reverse=True)
         for k, v in cands:
@@ -149,7 +152,13 @@ def run_prematch_quant(
     try:
         source, euro_odds = market.benchmark(jc)
         jc_odds = _parse_odds_triple(jc.get("had"))
+        bf_bm = jc.get("bf_bookmakers") if isinstance(jc.get("bf_bookmakers"), dict) else {}
         asian_str = str(jc.get("asian") or jc.get("ns_asian") or "").strip() or None
+        if not asian_str or parse_asian_line_str(asian_str) is None:
+            from bfindex_csv_parser import format_bf_bm_asian
+            bm_ah_str = format_bf_bm_asian(bf_bm)
+            if bm_ah_str:
+                asian_str = bm_ah_str
         pm_probs, pm_asks, pm_vol = _extract_pm_signals(pm_data)
         bf_hot = _extract_bf_hot_index(jc)
         bf_bt_std = None
@@ -162,14 +171,28 @@ def run_prematch_quant(
                     bf_bt_ou = summarize_ou_big_trades(jc["bf_big_trades"])
             except Exception:
                 bf_bt_std = None
+        has_std_bt = bool(
+            bf_bt_std
+            and sum(
+                int(bf_bt_std.get(s, {}).get("buy", 0))
+                + int(bf_bt_std.get(s, {}).get("sell", 0))
+                + int(bf_bt_std.get(s, {}).get("turnover", 0))
+                for s in ("home", "draw", "away")
+            ) > 0
+        )
+        if not has_std_bt:
+            top10_std_fb = ((bf_bm.get("top10") or {}).get("std_fallback")) if isinstance(bf_bm.get("top10"), dict) else None
+            if isinstance(top10_std_fb, dict):
+                bf_bt_std = top10_std_fb
 
         bfi = jc.get("bfindex") if isinstance(jc.get("bfindex"), dict) else {}
         bf_sides = market.ordered(bfi.get("sides")) or None
         bf_prices = None
         bf_lay_prices = None
         if bf_sides and len(bf_sides) >= 3:
-            bf_prices = _parse_odds_triple([s.get("price") or s.get("bid_price") for s in bf_sides[:3]])
-            bf_lay_prices = _parse_odds_triple([s.get("ask_price") for s in bf_sides[:3]])
+            pairs = [market.bf_quote_pair(s) for s in bf_sides[:3]]
+            bf_prices = _parse_odds_triple([s.get("price") or p[0] for s, p in zip(bf_sides[:3], pairs)])
+            bf_lay_prices = _parse_odds_triple([p[1] for p in pairs])
         if bf_prices is None:
             bf_prices = _parse_odds_triple(jc.get("bf_back"))
         if bf_lay_prices is None:
@@ -185,8 +208,8 @@ def run_prematch_quant(
         if euro_odds and pm_probs:
             fav = "home" if euro_odds[0] <= euro_odds[2] else "away"
             if fav in pm_probs:
-                pm_fav_obi = pm_data["by_side"][fav].get("obi")
-        bf_bm = jc.get("bf_bookmakers") if isinstance(jc.get("bf_bookmakers"), dict) else {}
+                by_side = pm_data.get("by_side") or {}
+                pm_fav_obi = market.pm_adjusted_obi(by_side.get(fav), list(by_side.values()))
         ts = jc.get("kickoff_ts")
         inp = MatchInput(
             kickoff_utc=datetime.fromtimestamp(float(ts), timezone.utc) if ts else None,

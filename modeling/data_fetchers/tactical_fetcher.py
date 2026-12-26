@@ -41,7 +41,12 @@ def _extract_understat_json(html_text: str, var_name: str) -> Any | None:
     if not m:
         return None
     raw_escaped = m.group(1)
-    decoded = codecs.decode(raw_escaped, "unicode_escape")
+    raw_str = codecs.decode(raw_escaped, "unicode_escape")
+    raw_bytes = raw_str.encode("latin-1", errors="ignore")
+    try:
+        decoded = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        decoded = raw_str
     return json.loads(decoded)
 
 
@@ -161,25 +166,45 @@ def fetch_understat_league(
         return [], []
 
     target_season = season or infer_european_season()
-    # Try target_season first, then fallback to target_season - 1 (e.g. during summer or system clock offset)
-    html_text = None
+    # Try Understat XHR JSON API first, then legacy inline HTML JSON.parse, for target_season and target_season - 1
+    teams_data: dict[str, Any] | None = None
+    dates_data: list[dict[str, Any]] | None = None
     used_season = target_season
     for cand_season in (target_season, target_season - 1):
+        api_url = f"https://understat.com/getLeagueData/{league_info.understat_slug}/{cand_season}"
+        xhr_headers = {
+            **HEADERS_BROWSER,
+            "Accept": "application/json, text/javascript, */*; q=0.01",
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": f"https://understat.com/league/{league_info.understat_slug}/{cand_season}",
+        }
+        try:
+            resp = requests.get(api_url, headers=xhr_headers, timeout=timeout)
+            if resp.status_code == 200:
+                payload = resp.json()
+                if isinstance(payload, dict) and payload.get("teams"):
+                    teams_data = payload["teams"]
+                    dates_data = payload.get("dates") or []
+                    used_season = cand_season
+                    break
+        except (requests.RequestException, ValueError):
+            pass
+
         url = f"https://understat.com/league/{league_info.understat_slug}/{cand_season}"
         try:
             resp = requests.get(url, headers=HEADERS_BROWSER, timeout=timeout)
             if resp.status_code == 200 and "teamsData" in resp.text:
-                html_text = resp.text
-                used_season = cand_season
-                break
-        except requests.RequestException:
+                teams_data = _extract_understat_json(resp.text, "teamsData") or {}
+                dates_data = _extract_understat_json(resp.text, "datesData") or []
+                if teams_data:
+                    used_season = cand_season
+                    break
+        except (requests.RequestException, ValueError):
             continue
 
-    if not html_text:
+    if not teams_data:
         return [], []
-
-    teams_data = _extract_understat_json(html_text, "teamsData") or {}
-    dates_data = _extract_understat_json(html_text, "datesData") or []
+    dates_data = dates_data or []
 
     team_rows: list[dict[str, Any]] = []
     for _tid, t_obj in teams_data.items():
@@ -503,20 +528,30 @@ def fetch_espn_league_match_history(
 
     now_dt = datetime.now(timezone.utc)
     start_dt = now_dt - timedelta(days=lookback_days)
-    date_range = f"{start_dt.strftime('%Y%m%d')}-{now_dt.strftime('%Y%m%d')}"
-    url = f"https://site.api.espn.com/apis/v2/sports/soccer/{league_info.espn_slug}/scoreboard"
-    try:
-        resp = requests.get(url, params={"dates": date_range, "limit": 300}, headers=HEADERS_BROWSER, timeout=timeout)
-        if resp.status_code != 200:
-            return []
-        season_str = str(infer_european_season(now_dt))
-        rows = parse_espn_scoreboard_history(resp.json(), league_info.code, season_str)
-        if rows:
-            store.upsert_match_history(rows)
-            store.set_kv(kv_key, {"count": len(rows)})
-        return rows
-    except (requests.RequestException, ValueError):
-        return []
+    url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{league_info.espn_slug}/scoreboard"
+    season_str = str(infer_european_season(now_dt))
+    by_id: dict[str, dict[str, Any]] = {}
+    cur_start = start_dt
+    while cur_start <= now_dt:
+        cur_end = min(now_dt, cur_start + timedelta(days=29))
+        date_range = f"{cur_start.strftime('%Y%m%d')}-{cur_end.strftime('%Y%m%d')}"
+        try:
+            resp = requests.get(url, params={"dates": date_range, "limit": 300}, headers=HEADERS_BROWSER, timeout=timeout)
+            if resp.status_code == 200:
+                chunk_rows = parse_espn_scoreboard_history(resp.json(), league_info.code, season_str)
+                for r in chunk_rows:
+                    mid = str(r.get("match_id") or "")
+                    if mid:
+                        by_id[mid] = r
+        except (requests.RequestException, ValueError):
+            pass
+        cur_start = cur_end + timedelta(days=1)
+
+    all_rows = list(by_id.values())
+    if all_rows:
+        store.upsert_match_history(all_rows)
+        store.set_kv(kv_key, {"count": len(all_rows)})
+    return all_rows
 
 
 def get_league_tactical_stats(
@@ -577,6 +612,53 @@ def cup_reference(home,away,rows):
     return []
 
 
+def _compute_league_averages(rows: list[dict[str, Any]]) -> tuple[float, float]:
+    """Return sample-weighted (league_avg_goals, league_avg_metric) per team per match."""
+    if not rows:
+        return 1.32, 1.32
+
+    g_num, g_den = 0.0, 0.0
+    for r in rows:
+        w = max(1.0, float(r.get("matches_played") or 1.0))
+        gf = r.get("goals_for")
+        ga = r.get("goals_against")
+        if gf is not None and ga is not None:
+            g_num += w * ((float(gf) + float(ga)) / 2.0)
+            g_den += w
+        elif gf is not None:
+            g_num += w * float(gf)
+            g_den += w
+        elif r.get("xg_for") is not None:
+            g_num += w * float(r["xg_for"])
+            g_den += w
+    lg_goals = (g_num / g_den) if g_den > 0 else 1.32
+    lg_goals = max(0.85, min(2.20, lg_goals))
+
+    def _weighted_avg(key: str) -> tuple[int, float | None]:
+        cnt = 0
+        num, den = 0.0, 0.0
+        for r in rows:
+            v = r.get(key)
+            if v is not None:
+                w = max(1.0, float(r.get("matches_played") or 1.0))
+                num += w * float(v)
+                den += w
+                cnt += 1
+        return cnt, ((num / den) if den > 0 else None)
+
+    half = len(rows) * 0.5
+    npxg_cnt, npxg_avg = _weighted_avg("npxg_for")
+    xg_cnt, xg_avg = _weighted_avg("xg_for")
+    if npxg_cnt >= half and npxg_avg is not None:
+        lg_metric = npxg_avg
+    elif xg_cnt >= half and xg_avg is not None:
+        lg_metric = xg_avg
+    else:
+        lg_metric = lg_goals
+    lg_metric = max(0.75, min(2.20, lg_metric))
+    return round(lg_goals, 4), round(lg_metric, 4)
+
+
 def get_match_tactical_profile(
     league_name: str,
     home_name: str,
@@ -633,17 +715,24 @@ def get_match_tactical_profile(
     # Regression flags: positive luck > +0.35 goals/match indicates unsustainably hot finishing or GK
     h_overperf = (h.get("finishing_luck") or 0.0) + (h.get("gk_luck") or 0.0)
     a_overperf = (a.get("finishing_luck") or 0.0) + (a.get("gk_luck") or 0.0)
+    lg_goals, lg_metric = _compute_league_averages(rows)
 
     return {
         "available": True,
         "source": h.get("source"),
         "league_code": info.code,
         "tier": info.tier,
+        "league_avg_goals": lg_goals,
+        "league_avg_metric": lg_metric,
         "home": {
             "matched_name": h_match,
             "matches_played": h.get("matches_played"),
             "npxg_for": h.get("npxg_for"),
             "npxg_against": h.get("npxg_against"),
+            "xg_for": h.get("xg_for"),
+            "xg_against": h.get("xg_against"),
+            "goals_for": h.get("goals_for"),
+            "goals_against": h.get("goals_against"),
             "npxg_net": h_npxg_net,
             "ppda": h.get("ppda"),
             "field_tilt": h.get("field_tilt"),
@@ -656,6 +745,10 @@ def get_match_tactical_profile(
             "matches_played": a.get("matches_played"),
             "npxg_for": a.get("npxg_for"),
             "npxg_against": a.get("npxg_against"),
+            "xg_for": a.get("xg_for"),
+            "xg_against": a.get("xg_against"),
+            "goals_for": a.get("goals_for"),
+            "goals_against": a.get("goals_against"),
             "npxg_net": a_npxg_net,
             "ppda": a.get("ppda"),
             "field_tilt": a.get("field_tilt"),

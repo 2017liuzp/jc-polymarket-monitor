@@ -121,19 +121,47 @@ class Decisions(unittest.TestCase):
         it["ai_history"] = []
         it["jc"]["had"] = [1.85, 3.40, 3.80]
         it["quant"]["probs"]["blended_1x2"] = dict(home=0.46, draw=0.28, away=0.26)
+        it["quant"]["best_value_bet"] = {"market": "asian_handicap", "selection": "home(-0.5)", "ev": 0.052}
         rich_draft = (
-            "【评级与倾向】★★★★主不败正路可博\n"
+            "【评级与倾向】★★★★主不败正路可博【内联注释】\n"
             "【筹码与资金博弈】必发主胜挂单承接良好，平博水位稳定，无机构诱上迹象。\n"
             "【实战策略与比分】建议单博防平双选，倾向小2.5球，参考比分1:0、1:1。"
         )
+        # 1. Strong evidence (A-grade) unblocked directional verdict stays decoupled from Jingcai vig negative EV
         text, dec = v.guard(it, rich_draft, dict(primary_1x2="HOME_DRAW", confidence=4, risk_level="MEDIUM"))
         self.assertEqual(dec["primary_1x2"], "HOME_DRAW")
         self.assertIn("主不败合成EV", text)
         self.assertNotIn("无可核算的单项EV", text)
+        self.assertIn("★★★★", text)
+        self.assertNotIn("（观察）", text)
+        self.assertIn("竞彩胜平负抽水偏深", text)
+        self.assertIn("替代价值参考：亚盘home(-0.5) EV +5.2%", text)
         self.assertIn("【筹码与资金博弈】必发主胜挂单承接良好", text)
         self.assertIn("【实战策略与比分】", text)
-        self.assertNotIn("可博", text)
-        self.assertNotIn("单博", text)
+
+        # 2. C-grade weak evidence forces observation, scrubs stake language, preserves body sections without leaking inline tags
+        it_weak = fixture()
+        it_weak["ai_history"] = []
+        it_weak["jc"]["had"] = [1.85, 3.40, 3.80]
+        it_weak["quant"]["evidence"]["grade"] = "C"
+        it_weak["quant"]["probs"]["blended_1x2"] = dict(home=0.46, draw=0.28, away=0.26)
+        w_text, w_dec = v.guard(it_weak, rich_draft, dict(primary_1x2="HOME_DRAW", confidence=4, risk_level="MEDIUM"))
+        self.assertEqual(w_dec["confidence"], 2)
+        self.assertIn("（观察）", w_text)
+        self.assertNotIn("【内联注释】", w_text)
+        self.assertIn("【筹码与资金博弈】必发主胜挂单承接良好", w_text)
+        self.assertIn("【实战策略与比分】", w_text)
+        self.assertNotIn("可博", w_text)
+        self.assertNotIn("单博", w_text)
+
+        # 3. Hard no_bet_gate (stale/warning benchmark) forces observation even on A-grade evidence
+        it_nb = fixture()
+        it_nb["ai_history"] = []
+        it_nb["jc"]["had"] = [1.85, 3.40, 3.80]
+        it_nb["quant"]["no_bet_gate"] = {"triggered": True, "reasons": ["基准报价陈旧或缺失(平博偏旧75分钟)"]}
+        nb_text, _ = v.guard(it_nb, rich_draft, dict(primary_1x2="HOME_DRAW", confidence=4, risk_level="MEDIUM"))
+        self.assertIn("（观察）", nb_text)
+        self.assertIn("基准报价陈旧或缺失", nb_text)
 
     def test_handicap_respects_bivariate_lam_shared(self):
         q0 = dict(model_mode="summary_stats(espn)", goals=dict(lambda_home=1.6, lambda_away=1.2, rho=-0.05, lam_shared=0.0))

@@ -131,11 +131,23 @@ def guard(item, text, decision):
                 anchor = ((sum(price[i] for i in idxs)/100.0)*dc_odds-1.0)*100.0
     audit["ev"] = ev
     conflict = ev is not None and ev>0 and isinstance(anchor,(int,float)) and anchor<=0
+    nb_reasons = [
+        str(r) for r in ((q.get("no_bet_gate") or {}).get("reasons") or [])
+        if "PM流动性不足" not in str(r) and "证据等级偏低" not in str(r)
+    ]
+    hard_no_bet = bool(nb_reasons)
+    if hard_no_bet:
+        notes.extend(nb_reasons)
     if conflict:
-        notes.append(f"价格锚EV {anchor:+.1f}%，估值分歧，仅观察")
+        notes.append(
+            f"价格锚EV {anchor:+.1f}%，估值分歧，仅观察"
+            if (item["direction_blocked"] or not strong or hard_no_bet)
+            else f"价格锚EV {anchor:+.1f}%，估值分歧（竞彩单关谨慎）"
+        )
     if not strong and not blocked:
         notes.append("证据不足，仅观察")
-    if item["direction_blocked"] or not strong or conflict or ev is None or ev<=0:
+    force_observe = bool(item["direction_blocked"] or not strong or hard_no_bet)
+    if force_observe:
         if valid(model):
             notes.append("模型主/平/客 "+" / ".join(f"{x:.1f}%" for x in model))
         if ev is None:
@@ -153,7 +165,7 @@ def guard(item, text, decision):
             text += f" · 拟调整为{SIDES[side]}，未采纳"
         elif not item["direction_blocked"]:
             body_m = re.search(
-                r"(?:\n+|\s*)(?=【(?!评级与倾向|观点延续|观点微调|临场反转|方向反转|评级调整|风险升级)[^】]{2,14}】)",
+                r"\n+\s*(?=【(?!评级与倾向|观点延续|观点微调|临场反转|方向反转|评级调整|风险升级)[^】]{2,14}】)",
                 raw_draft,
             )
             if body_m:
@@ -178,8 +190,44 @@ def guard(item, text, decision):
         if facts:
             text += "\n【盘口观察】"+"；".join(facts)
     else:
-        text = re.sub(r"【(?:观点延续|观点微调|临场反转|方向反转|评级调整|风险升级)】","",text)
+        if ev is None:
+            notes.append("无竞彩胜平负赔率可核算单项EV")
+        elif ev <= 0:
+            notes.append("竞彩胜平负抽水偏深(单关负EV)，仅作方向研判")
+        if (ev is None or ev <= 0 or conflict) and valid(model):
+            notes.append("模型主/平/客 "+" / ".join(f"{x:.1f}%" for x in model))
+        alt_notes = []
+        bvb = q.get("best_value_bet")
+        if isinstance(bvb, dict) and not bvb.get("suppressed_by_no_bet") and float(bvb.get("ev") or 0.0) > 0 and bvb.get("market") != "jc":
+            mkt_cn = {"asian_handicap": "亚盘", "polymarket": "PM", "over_under": "大小球"}.get(str(bvb.get("market")), str(bvb.get("market")))
+            alt_notes.append(f"{mkt_cn}{bvb.get('selection', '')} EV {float(bvb['ev']):+.1%}")
+        hhad_odds = triple(jc.get("hhad"))
+        gl = jc.get("goal_line")
+        hc = handicap(q, gl)
+        if hhad_odds and hc and side in OUTCOMES:
+            try:
+                gl_i = int(str(gl).strip())
+            except (TypeError, ValueError):
+                gl_i = 0
+            allowed = set()
+            if "HOME" in OUTCOMES[side]:
+                allowed.add("home")
+                if gl_i < 0:
+                    allowed.add("draw")
+            if "AWAY" in OUTCOMES[side]:
+                allowed.add("away")
+                allowed.add("draw")
+            for k, idx, cn in (("home", 0, "让胜"), ("draw", 1, "让平"), ("away", 2, "让负")):
+                if k in allowed:
+                    hc_ev = hc[k] * hhad_odds[idx] - 1.0
+                    if hc_ev > 0:
+                        alt_notes.append(f"竞彩{cn}({gl}) EV {hc_ev:+.1%}")
+        if alt_notes:
+            notes.append("替代价值参考：" + "、".join(alt_notes))
+        text = re.sub(r"【(?:观点延续|观点微调|临场反转|方向反转|评级调整|风险升级)】","",str(text or ""))
         text = re.sub("★+", "★"*stars, text)
+        if ev is None or ev <= 0 or conflict:
+            text = text.replace("重注", "关注")
     return f"【{label}】"+text+"\n【证据核对】"+"；".join(notes), decision
 
 

@@ -39,13 +39,48 @@ def pm_effective(q):
     return p is not None and 0 < p < 100 and (number(q.get("vol")) or 0) >= 2000
 
 
+def bf_quote_pair(side):
+    """Return (executable_back, executable_lay) decimal odds from a BFindex side dict.
+
+    On a betting exchange, executable Back odds <= executable Lay odds.
+    BFindex CSV labels resting backers' higher odds as bid_price (Lay) and resting
+    layers' lower odds as ask_price (Back).
+    """
+    if not isinstance(side, dict):
+        return None, None
+    b = number(side.get("bid_price"))
+    a = number(side.get("ask_price"))
+    p = number(side.get("price"))
+    b = b if b is not None and b > 1.0 else None
+    a = a if a is not None and a > 1.0 else None
+    p = p if p is not None and p > 1.0 else None
+    if b is not None and a is not None:
+        return min(b, a), max(b, a)
+    return (a or p or b), None
+
+
+def pm_adjusted_obi(target_quote, hda_quotes=()):
+    """Demean Polymarket 1X2 OBI when all quoted effective sides are negative (negRisk offset)."""
+    raw_obi = number(target_quote.get("obi")) if isinstance(target_quote, dict) else None
+    if raw_obi is None:
+        return None
+    eff_obis = [
+        number(q.get("obi"))
+        for q in (hda_quotes or ())
+        if pm_effective(q) and number(q.get("obi")) is not None
+    ]
+    if len(eff_obis) >= 2 and max(eff_obis) < 0.0:
+        return round(raw_obi - (sum(eff_obis) / len(eff_obis)), 4)
+    return raw_obi
+
+
 def benchmark(jc):
     for field, name in (("euro_pin", "Pinnacle"), ("euro", "consensus")):
         prices = triple(jc.get(field))
         if prices:
             return name, prices
     rows = ordered((jc.get("bfindex") or {}).get("sides"))
-    prices = triple([s.get("price") or s.get("bid_price") for s in rows]) or triple(jc.get("bf_back"))
+    prices = triple([s.get("price") or bf_quote_pair(s)[0] for s in rows]) or triple(jc.get("bf_back"))
     return ("Betfair", prices) if prices else ("missing", None)
 
 

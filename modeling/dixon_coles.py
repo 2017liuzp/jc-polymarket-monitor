@@ -519,29 +519,41 @@ def predict_from_summary_stats(
     total_line: float = 2.5,
     total_odds: tuple[float, float] | None = None,
     lam_shared: float = 0.0,
+    league_avg_metric: float | None = None,
 ) -> dict[str, Any]:
     """
     Fallback Dixon-Coles prediction when only team-level summary stats (e.g. FotMob / Understat table)
     are available rather than full match-by-match history.
     """
-    avg = max(0.8, league_avg_goals)
-    hf = home_stats.get("npxg_for") or home_stats.get("xg_for") or home_stats.get("goals_for") or avg
-    ha = home_stats.get("npxg_against") or home_stats.get("xg_against") or home_stats.get("goals_against") or avg
-    af = away_stats.get("npxg_for") or away_stats.get("xg_for") or away_stats.get("goals_for") or avg
-    aa = away_stats.get("npxg_against") or away_stats.get("xg_against") or away_stats.get("goals_against") or avg
+    def _pick_metric(stats: dict[str, Any], keys: tuple[str, ...], default: float) -> float:
+        for k in keys:
+            v = stats.get(k)
+            if v is not None:
+                try:
+                    return max(0.0, float(v))
+                except (TypeError, ValueError):
+                    continue
+        return default
+
+    base_goals = max(0.8, float(league_avg_goals if league_avg_goals is not None else 1.32))
+    metric_avg = max(0.7, float(league_avg_metric if league_avg_metric is not None else base_goals))
+    hf = _pick_metric(home_stats, ("npxg_for", "xg_for", "goals_for"), metric_avg)
+    ha = _pick_metric(home_stats, ("npxg_against", "xg_against", "goals_against"), metric_avg)
+    af = _pick_metric(away_stats, ("npxg_for", "xg_for", "goals_for"), metric_avg)
+    aa = _pick_metric(away_stats, ("npxg_against", "xg_against", "goals_against"), metric_avg)
 
     # Sample-size-aware Empirical-Bayes shrinkage toward league average (prevents 2-5 game early-season extremes)
     n_h = float(home_stats.get("matches_played") or 12)
     n_a = float(away_stats.get("matches_played") or 12)
     w_h = min(0.78, max(0.20, n_h / (n_h + 6.0)))
     w_a = min(0.78, max(0.20, n_a / (n_a + 6.0)))
-    att_h = w_h * (hf / avg) + (1.0 - w_h)
-    def_h = w_h * (ha / avg) + (1.0 - w_h)
-    att_a = w_a * (af / avg) + (1.0 - w_a)
-    def_a = w_a * (aa / avg) + (1.0 - w_a)
+    att_h = w_h * (hf / metric_avg) + (1.0 - w_h)
+    def_h = w_h * (ha / metric_avg) + (1.0 - w_h)
+    att_a = w_a * (af / metric_avg) + (1.0 - w_a)
+    def_a = w_a * (aa / metric_avg) + (1.0 - w_a)
 
-    lam_h = max(0.15, avg * math.sqrt(home_adv) * att_h * def_a * lam_h_mult)
-    lam_a = max(0.15, avg / math.sqrt(home_adv) * att_a * def_h * lam_a_mult)
+    lam_h = max(0.15, base_goals * math.sqrt(home_adv) * att_h * def_a * lam_h_mult)
+    lam_a = max(0.15, base_goals / math.sqrt(home_adv) * att_a * def_h * lam_a_mult)
 
     mat = build_score_matrix(lam_h, lam_a, rho=rho, lam_shared=lam_shared)
     out: dict[str, Any] = {
