@@ -1275,6 +1275,193 @@ def fetch_500_betfair(session: requests.Session, fid: str, debug_log: list | Non
     return res
 
 
+_500_BOOK_RANK = (("平博", ("pinnacle", "平博")), ("皇冠", ("crown", "皇冠")), ("Bet365", ("bet365", "365")), ("沙巴", ("sbo", "沙巴")))
+
+
+def _500_book(name: str) -> tuple[int, str]:
+    raw = (name or "").strip()
+    low = raw.lower().replace("*", "")
+    for i, (label, keys) in enumerate(_500_BOOK_RANK):
+        if any(k in low or k in raw for k in keys) or (label == "平博" and raw.startswith("平")) or (label == "皇冠" and raw.startswith("皇")):
+            return i, label
+    return 9, raw or "机构"
+
+
+def _500_water(raw: str) -> tuple[float | None, str]:
+    text = re.sub(r"[↑↓\s]", "", clean_html_text(raw or ""))
+    val = parse_num(text)
+    if val <= 0:
+        return None, ""
+    if val <= 1.15:
+        return round(1 + val, 3), text
+    if val >= 1.50:
+        return round(val, 3), text
+    return None, ""
+
+
+def _500_handicap_model(text: str) -> float | None:
+    """500 亚盘盘口转到主队视角：主让为负，主受让为正。"""
+    s = re.sub(r"[↑↓\s]", "", text or "")
+    if not s or s in ("-", "—"):
+        return None
+    receive = s.startswith("受")
+    core = s[1:] if receive else s
+    if core in ASIAN_LINE_MAP:
+        mag = ASIAN_LINE_MAP[core]
+    else:
+        slash = re.fullmatch(r"(\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)", core)
+        if slash:
+            a, b = float(slash.group(1)), float(slash.group(2))
+            if not (0 <= a <= 6 and 0 <= b <= 6 and abs(a - b) in (0.0, 0.5)):
+                return None
+            mag = (a + b) / 2
+        elif re.fullmatch(r"\d+(?:\.\d+)?", core):
+            mag = float(core)
+            if not 0 <= mag <= 6 or abs(mag * 4 - round(mag * 4)) > 1e-6:
+                return None
+        else:
+            return None
+    signed = mag if receive else -mag
+    return signed if -6 <= signed <= 6 else None
+
+
+def _500_total_line(text: str) -> float | None:
+    s = re.sub(r"[↑↓\s]", "", text or "")
+    slash = re.fullmatch(r"(\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)", s)
+    if slash:
+        a, b = float(slash.group(1)), float(slash.group(2))
+        if 0.5 <= a <= 8 and 0.5 <= b <= 8 and abs(a - b) in (0.0, 0.5):
+            return (a + b) / 2
+        return None
+    if re.fullmatch(r"\d+(?:\.\d+)?", s):
+        val = float(s)
+        if 0.5 <= val <= 8:
+            return val
+    return None
+
+
+def _500_quote_rows(html: str) -> list[dict]:
+    found = []
+    text = html or ""
+    marks = [m.start() for m in re.finditer(r'<tr\b[^>]*\bxls="row"', text, re.I)]
+    if marks:
+        chunks = [text[start:marks[i + 1] if i + 1 < len(marks) else len(text)] for i, start in enumerate(marks)]
+    else:
+        chunks = [tr for tr in re.findall(r"<tr\b[^>]*>.*?</tr>", text, re.S | re.I) if "pl_table_data" in tr or 'dt="' in tr]
+    for tr in chunks:
+        title = ""
+        titled = re.search(r'title="([^"]+)"', tr)
+        if titled:
+            title = clean_html_text(titled.group(1))
+        link = re.search(r"<a[^>]*>(.*?)</a>", tr, re.S)
+        name = title or (clean_html_text(link.group(1)) if link else "")
+        triples = []
+        for table in re.findall(r"<table[^>]*pl_table_data[^>]*>(.*?)</table>", tr, re.S | re.I):
+            cells = [clean_html_text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", table, re.S)]
+            cells = [c for c in cells if c and c not in ("-", "—")]
+            if len(cells) >= 3:
+                triples.append(cells[:3])
+        if not triples:
+            stamped = re.search(r'\bdt="([^"]+)"', tr)
+            parts = [p.strip() for p in stamped.group(1).split(",")] if stamped else []
+            if len(parts) >= 6:
+                triples = [parts[:3], parts[3:6]]
+        if name and triples:
+            found.append({"name": name, "live": triples[0], "open": triples[1] if len(triples) > 1 else None})
+    return found
+
+
+def _500_pick_book(rows: list[dict]) -> dict | None:
+    ranked = sorted(rows, key=lambda row: _500_book(row["name"])[0])
+    return ranked[0] if ranked and _500_book(ranked[0]["name"])[0] < 9 else None
+
+
+def _500_cell(text: str) -> str:
+    return re.sub(r"[↑↓\s]", "", text or "")
+
+
+def _format_500_move(book: str, live: str, open_txt: str) -> str:
+    return f"{book} 初{open_txt} → 即{live}" if open_txt else f"{book} 即{live}"
+
+
+def parse_500_asian_html(html: str) -> dict | None:
+    row = _500_pick_book(_500_quote_rows(html))
+    if not row:
+        return None
+    rank, book = _500_book(row["name"])
+    if rank >= 9:
+        return None
+    live_h, live_line, live_a = _500_water(row["live"][0]), _500_handicap_model(row["live"][1]), _500_water(row["live"][2])
+    if live_h[0] is None or live_line is None or live_a[0] is None:
+        return None
+    open_txt = ""
+    if row["open"]:
+        open_line = _500_handicap_model(row["open"][1])
+        oh, oa = _500_water(row["open"][0]), _500_water(row["open"][2])
+        if open_line is not None and oh[1] and oa[1]:
+            open_txt = f"{_500_cell(row['open'][1])} {oh[1]}/{oa[1]}"
+    live_txt = f"{_500_cell(row['live'][1])} {live_h[1]}/{live_a[1]}"
+    text = f"{book}：主({live_line:+g}) {live_h[0]:.3f} | 客 {live_a[0]:.3f}"
+    return {"company": book, "line": live_line, "home": live_h[0], "away": live_a[0], "text": text,
+            "display": _format_500_move(book, live_txt, open_txt)}
+
+
+def parse_500_total_html(html: str) -> dict | None:
+    row = _500_pick_book(_500_quote_rows(html))
+    if not row:
+        return None
+    rank, book = _500_book(row["name"])
+    if rank >= 9:
+        return None
+    over, line, under = _500_water(row["live"][0]), _500_total_line(row["live"][1]), _500_water(row["live"][2])
+    if over[0] is None or line is None or under[0] is None:
+        return None
+    open_txt = ""
+    if row["open"] and _500_total_line(row["open"][1]) is not None:
+        oh, oa = _500_water(row["open"][0]), _500_water(row["open"][2])
+        if oh[1] and oa[1]:
+            open_txt = f"{_500_cell(row['open'][1])} {oh[1]}/{oa[1]}"
+    live_txt = f"{_500_cell(row['live'][1])} {over[1]}/{under[1]}"
+    return {"company": book, "line": line, "over": over[0], "under": under[0],
+            "display": _format_500_move(book, live_txt, open_txt)}
+
+
+def _get_500_html(session: requests.Session, url: str, cb_state: dict | None) -> str | None:
+    if not PROXY_500_URL or (cb_state and cb_state.get("tripped")):
+        return None
+    sep = "&" if "?" in PROXY_500_URL else "?"
+    try:
+        resp = session.get(f"{PROXY_500_URL}{sep}url={quote(url, safe='')}", timeout=(6, 12))
+    except Exception:
+        return None
+    html = ""
+    if resp.status_code == 200:
+        resp.encoding = "gb18030"
+        html = resp.text or ""
+    if resp.status_code in (401, 403, 429) or "Security Verification" in html or ("EO_Bot_Ssid" in html and len(html) < 5000):
+        reason = f"HTTP {resp.status_code}" if resp.status_code in (401, 403, 429) else "人机验证"
+        trip_500(cb_state, reason, 1800)
+        return None
+    return html or None
+
+
+def fetch_500_lines(session: requests.Session, fid: str, cb_state: dict | None = None) -> dict:
+    """赛前亚盘和大小球。只要平博、皇冠、Bet365、沙巴，平博优先。不是逐笔大单。"""
+    out = {}
+    if not fid or not PROXY_500_URL or (cb_state and cb_state.get("tripped")):
+        return out
+    pages = (("ah", "yazhi", parse_500_asian_html), ("ou", "daxiao", parse_500_total_html))
+    for key, slug, parser in pages:
+        html = _get_500_html(session, f"https://odds.500.com/fenxi/{slug}-{fid}.shtml", cb_state)
+        parsed = parser(html) if html else None
+        if parsed:
+            out[key] = parsed
+        if cb_state and cb_state.get("tripped"):
+            break
+        time.sleep(0.25)
+    return out
+
+
 def build_betfair_500_html(bf500: dict | None) -> str:
     if not bf500 or not bf500.get("sides") or (bf500["total_vol"] <= 0 and not bf500["big_trades"]):
         return ""
@@ -3033,6 +3220,7 @@ def build_ah_ou_cross_signal(jc: dict, quant: dict | None = None, pm: dict | Non
         jc.get("asian"),
         (bf_bm.get("ah") or {}).get("home_line") if isinstance(bf_bm.get("ah"), dict) else None,
         jc.get("ns_asian"),
+        (jc.get("ah_500") or {}).get("text") if isinstance(jc.get("ah_500"), dict) else None,
         (bfi["ah_top"][0].get("line") if isinstance(bfi.get("ah_top"), list) and bfi["ah_top"] and isinstance(bfi["ah_top"][0], dict) else None),
         (bfi["ah"].get("line") if isinstance(bfi.get("ah"), dict) else None),
         (goals["asian_handicap"].get("home_handicap") if isinstance(goals, dict) and isinstance(goals.get("asian_handicap"), dict) else None),
@@ -3054,6 +3242,11 @@ def build_ah_ou_cross_signal(jc: dict, quant: dict | None = None, pm: dict | Non
     if ou_line is None and isinstance(jc.get("pin_ou"), dict):
         try:
             ou_line = float(jc["pin_ou"].get("line"))
+        except (TypeError, ValueError):
+            ou_line = None
+    if ou_line is None and isinstance(jc.get("ou_500"), dict):
+        try:
+            ou_line = float(jc["ou_500"].get("line"))
         except (TypeError, ValueError):
             ou_line = None
     if ou_line is None and isinstance(pm, dict) and isinstance(pm.get("totals"), dict):
@@ -3219,6 +3412,8 @@ def _build_match_brief(it: dict) -> dict:
         "pinnacle_price_discovery": jc.get("pin_factor") or None,
         "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": None if bfindex_brief else bf_arb_brief, "betfair_500_volume": None if bfindex_brief else bf500_brief, "pinnacle_totals": jc.get("pin_ou") or None,
         "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
+        "asian_500": (jc.get("ah_500") or {}).get("display") if isinstance(jc.get("ah_500"), dict) else None,
+        "totals_500": (jc.get("ou_500") or {}).get("display") if isinstance(jc.get("ou_500"), dict) else None,
         "ou_lean": (jc.get("ou_lean") or {}).get("text") or None,
         "bf_big_trades_ah": (jc.get("bf_big_trades_ah") or {}).get("summary_text") or None,
         "bf_big_trades_ou": (jc.get("bf_big_trades_ou") or {}).get("summary_text") or None,
@@ -3319,7 +3514,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         "【核心分析框架：精准识别“真热门正路” vs “大热必死冷门”（严禁逢热必反！）】\n"
         "- 禁止由未核实的伤停引用推断球员缺席、首发或调整等级。\n"
         "- 失效报价只作观察，不可跨来源推断异动。有效欧赔0路最高C，1路最高B。\n"
-        "- 信息权重铁律（核心）：方向研判与真实概率必须严格以「国外尖庄平博 + BF机构指数共识(皇冠/365/澳门等真初盘变盘) + BFindex必发(指数跨轮变化/挂牌/大单) + Polymarket」为主轴！无 `bfindex_vip` 时，`betfair_500_volume`（港币冷热指数与大单）与 `betfair_moneyway`（Arbworld 英镑真实总成交和模拟盈亏）同时有效，必须并列使用，不得因有 500 而忽略另一路；有 `pinnacle_totals` 或 `asian_spread` 时作为平博大小球与亚盘定价锚。竞彩属于高抽水滞后软盘、仅反映国内散户偏好，严禁用竞彩调赔或支持率单独推导赛果方向；竞彩仅用于两件事：① 结合国外真实概率核算竞彩下单赔率 EV（避开被体彩过度杀水的负 EV 项，落到具体竞彩胜平负/让球/总球选项）；② 当竞彩支持率显著过热或赔率大幅透支时作为国内散户过热警示。\n"
+        "- 信息权重铁律（核心）：方向研判与真实概率必须严格以「国外尖庄平博 + BF机构指数共识(皇冠/365/澳门等真初盘变盘) + BFindex必发(指数跨轮变化/挂牌/大单) + Polymarket」为主轴！无 `bfindex_vip` 时，`betfair_500_volume`（港币冷热指数与大单）与 `betfair_moneyway`（Arbworld 英镑真实总成交和模拟盈亏）同时有效，必须并列使用，不得因有 500 而忽略另一路；有 `pinnacle_totals` 或 `asian_spread` 时作为平博大小球与亚盘定价锚。没有这两项时，`asian_500` 与 `totals_500` 是 500 公开页的平博或皇冠初盘到即时盘，水位仍是香港盘，只能当盘口锚，不是逐笔大单。竞彩属于高抽水滞后软盘、仅反映国内散户偏好，严禁用竞彩调赔或支持率单独推导赛果方向；竞彩仅用于两件事：① 结合国外真实概率核算竞彩下单赔率 EV（避开被体彩过度杀水的负 EV 项，落到具体竞彩胜平负/让球/总球选项）；② 当竞彩支持率显著过热或赔率大幅透支时作为国内散户过热警示。\n"
         "- 按平博、均欧/主流机构、必发顺序确认热门，无独立锚则降低证据等级。费用差与单边挂单不能单独定性。\n"
         "- 模拟盈亏、比分成交量只观察。交易所撮合量不是净买入。风险分不是概率，同一市场的标签、反演比分和价格不可重复计票。证据不足可放弃。\n"
         "- 按赛果、净胜球和总进球分别判断。核对独立来源与时间，热门走弱不推导为必败。\n"
@@ -4735,6 +4930,8 @@ def main():
         ns = match_nowscore_odds(jc["home"], jc["away"], nowscore_rows)
         jc["ns_euro"], jc["ns_asian"] = ns["euro_text"], ns["asian_text"]
         jc["asian_lean"] = analyze_asian_lean(jc["ns_asian"], jc["asian"])
+        if not (jc.get("asian_lean") or {}).get("label") and isinstance(jc.get("ah_500"), dict) and jc["ah_500"].get("text"):
+            jc["asian_lean"] = analyze_asian_lean("", jc["ah_500"]["text"])
         if not jc["asian"] and not jc["ns_asian"] and bf_bm_sum:
             bm_ah_str = format_bf_bm_asian(bf_bm_sum)
             if bm_ah_str:
@@ -4760,6 +4957,10 @@ def main():
             if not odds_only:
                 jc["bf500"] = bf500
             apply_500_euro(jc,bf500)
+            if not odds_only and not bf500_cb["tripped"]:
+                lines = fetch_500_lines(session_500, jc["fid"], cb_state=bf500_cb)
+                jc["ah_500"] = lines.get("ah")
+                jc["ou_500"] = lines.get("ou")
             if not bf500_cb["tripped"]:
                 time.sleep(0.4)
 
@@ -5032,6 +5233,10 @@ def main():
             raw_odds_pairs.append(("捷报欧赔", f"<span style='color:#0f766e;font-weight:600;'>{jc['ns_euro']}</span>"))
         if jc["ns_asian"]:
             raw_odds_pairs.append(("捷报亚指", f"<span style='color:#7e22ce;font-weight:600;'>{jc['ns_asian']}</span>"))
+        if isinstance(jc.get("ah_500"), dict) and jc["ah_500"].get("display"):
+            raw_odds_pairs.append(("500亚盘", f"<span style='color:#7c3aed;font-weight:600;'>{html_lib.escape(jc['ah_500']['display'])}</span>"))
+        if isinstance(jc.get("ou_500"), dict) and jc["ou_500"].get("display"):
+            raw_odds_pairs.append(("500大小", f"<span style='color:#7c3aed;font-weight:600;'>{html_lib.escape(jc['ou_500']['display'])}</span>"))
         if jc.get("asian_lean") and jc["asian_lean"].get("label"):
             al = jc["asian_lean"]
             al_c = "#15803d" if al["lean"] == "上盘" else ("#b91c1c" if al["lean"] == "下盘" else "#475569")

@@ -137,5 +137,49 @@ class PinnacleLines(unittest.TestCase):
         self.assertIn("soccer_australia_aleague", get.call_args.args[0])
 
 
+YAZHI = """
+<tr xls="row"><td><a title="威廉希尔">威**</a></td>
+<td><table class="pl_table_data"><tr><td>0.80</td><td>一球</td><td>1.00</td></tr></table></td>
+<td></td><td><table class="pl_table_data"><tr><td>0.80</td><td>一球</td><td>1.00</td></tr></table></td></tr>
+<tr xls="row"><td><a title="Pinnacle平博">平*</a></td>
+<td><table class="pl_table_data"><tr><td>0.92↓</td><td>受半球</td><td>0.96↑</td></tr></table></td>
+<td></td><td><table class="pl_table_data"><tr><td>0.88</td><td>平/半</td><td>1.00</td></tr></table></td></tr>
+"""
+
+DAXIAO = """
+<tr xls="row"><td><a title="皇冠">皇*</a></td>
+<td><table class="pl_table_data"><tr><td>0.98</td><td>2.5</td><td>0.90</td></tr></table></td>
+<td></td><td><table class="pl_table_data"><tr><td>0.84</td><td>2/2.5</td><td>1.04</td></tr></table></td></tr>
+"""
+
+
+class FiveHundredLines(unittest.TestCase):
+    def test_prefers_pinnacle_and_marks_home_receive(self):
+        parsed = m.parse_500_asian_html(YAZHI)
+        self.assertEqual(parsed["company"], "平博")
+        self.assertEqual(parsed["line"], 0.5)
+        self.assertEqual(parsed["home"], 1.92)
+        self.assertEqual(parsed["away"], 1.96)
+        self.assertIn("初平/半 0.88/1.00", parsed["display"])
+        self.assertIn("即受半球 0.92/0.96", parsed["display"])
+        self.assertIsNotNone(m.parse_asian_line_str(parsed["text"]))
+
+    def test_crown_total_and_model_fallback(self):
+        parsed = m.parse_500_total_html(DAXIAO)
+        self.assertEqual(parsed["company"], "皇冠")
+        self.assertEqual(parsed["line"], 2.5)
+        self.assertEqual((parsed["over"], parsed["under"]), (1.98, 1.90))
+        self.assertIn("初2/2.5 0.84/1.04", parsed["display"])
+        line, odds = _extract_total_line_and_odds({"ou_500": parsed})
+        self.assertEqual(line, 2.5)
+        self.assertEqual(odds, (1.98, 1.90))
+
+    def test_dt_attribute_and_ignore_unknown_books(self):
+        html = '<tr xls="row" dt="0.90,半球,0.98,0.85,平手,1.03"><a title="皇冠">皇*</a></tr>'
+        parsed = m.parse_500_asian_html(html)
+        self.assertEqual(parsed["line"], -0.5)
+        self.assertIsNone(m.parse_500_asian_html('<tr xls="row" dt="0.9,半球,0.9,0.9,半球,0.9"><a title="澳门">澳门</a></tr>'))
+
+
 if __name__ == "__main__":
     unittest.main()

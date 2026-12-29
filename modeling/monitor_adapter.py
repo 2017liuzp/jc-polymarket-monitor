@@ -108,6 +108,16 @@ def _extract_total_line_and_odds(
         except (TypeError, ValueError):
             pass
 
+    ou500 = jc.get("ou_500") if isinstance(jc.get("ou_500"), dict) else None
+    if ou500:
+        try:
+            line = float(ou500.get("line"))
+            ov, un = float(ou500.get("over")), float(ou500.get("under"))
+            if 0.5 <= line <= 8.0 and ov > 1.0 and un > 1.0:
+                return line, (ov, un)
+        except (TypeError, ValueError):
+            pass
+
     if isinstance(pm_data, dict) and isinstance(pm_data.get("totals"), dict):
         # Pick the highest-volume full-time total line with >= $2,000 liquidity (skip half-time / illiquid lines)
         cands = [
@@ -164,6 +174,10 @@ def run_prematch_quant(
         jc_odds = _parse_odds_triple(jc.get("had"))
         bf_bm = jc.get("bf_bookmakers") if isinstance(jc.get("bf_bookmakers"), dict) else {}
         asian_str = str(jc.get("asian") or jc.get("ns_asian") or "").strip() or None
+        if not asian_str or parse_asian_line_str(asian_str) is None:
+            ah500 = jc.get("ah_500") if isinstance(jc.get("ah_500"), dict) else None
+            if ah500 and ah500.get("text") and parse_asian_line_str(ah500["text"]):
+                asian_str = ah500["text"]
         if not asian_str or parse_asian_line_str(asian_str) is None:
             from bfindex_csv_parser import format_bf_bm_asian
             bm_ah_str = format_bf_bm_asian(bf_bm)
