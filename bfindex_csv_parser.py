@@ -702,9 +702,38 @@ def build_bfindex_ai_brief(bfi: dict | None) -> dict | None:
             if h > 12.0:
                 return "[早盘]"
             return ""
+        # 避免小额噪音单挤占关键亚盘/标盘主力大单：优先保底亚盘与标盘高金额/高占比大单，再按重要性与时间补齐至8笔
+        selected_bt: list[dict] = []
+        seen_bt_ids: set[int] = set()
+        for mkt_name in ("亚盘", "标盘"):
+            mkt_significant = sorted(
+                [t for t in bt if t.get("market") == mkt_name and (int(t.get("amount") or 0) >= 1000 or float(t.get("pct") or 0.0) >= 10.0)],
+                key=lambda t: (bool(t.get("is_new")), int(t.get("amount") or 0), float(t.get("pct") or 0.0)),
+                reverse=True,
+            )
+            for t in mkt_significant[:3]:
+                if id(t) not in seen_bt_ids:
+                    seen_bt_ids.add(id(t))
+                    selected_bt.append(t)
+        rest_bt = sorted(
+            bt,
+            key=lambda t: (
+                int(t.get("amount") or 0) >= 1000 or float(t.get("pct") or 0.0) >= 10.0,
+                t.get("record_ts") or 0,
+                int(t.get("amount") or 0),
+            ),
+            reverse=True,
+        )
+        for t in rest_bt:
+            if len(selected_bt) >= 8:
+                break
+            if id(t) not in seen_bt_ids:
+                seen_bt_ids.add(id(t))
+                selected_bt.append(t)
+        selected_bt.sort(key=lambda t: (t.get("record_ts") or 0, int(t.get("amount") or 0)), reverse=True)
         brief["必发大额交易"] = [
             f"{'[新增]' if t.get('is_new') else ''}{_bt_phase_tag(t)}[{t['market']}]{t['option']} {t['side']} ${t['amount']:,}@{_fmt_price(t['price'])}({t['pct_str']} {_trade_clock(t)})"
-            for t in bt[:6]
+            for t in selected_bt
         ]
         bt_delta = bfi.get("big_trades_delta") or {}
         if bt_delta.get("delta_summary"):
@@ -1079,6 +1108,83 @@ def summarize_ou_big_trades(trades: list[dict]) -> dict[str, Any] | None:
         "under": summary["under"],
         "total_trades": total_trades,
         "summary_text": " / ".join(parts) + "（限量样本）" if parts else "",
+    }
+
+
+def summarize_ah_big_trades(trades: list[dict], en_home: str = "", en_away: str = "") -> dict[str, Any] | None:
+    """
+    统计 BFindex 亚盘（market == '亚盘'）大额交易中 主向支持(主买+客卖) / 客向支持(客买+主卖) / 平仓(平/中)，
+    并列出最高金额/占比的核心单（保留精确整数金额供 AI 核对引用，限量样本）。
+    """
+    ah_rows = [t for t in (trades or []) if t.get("market") == "亚盘" and int(t.get("amount") or 0) > 0]
+    if not ah_rows:
+        return None
+
+    def _norm_tok(s: str) -> str:
+        return " ".join(re.sub(r"[^a-z0-9\s]", " ", str(s or "").lower()).split())
+
+    nh, na = _norm_tok(en_home), _norm_tok(en_away)
+    home_support = 0
+    away_support = 0
+    turnover = 0
+    max_home_pct = 0.0
+    max_away_pct = 0.0
+
+    for t in ah_rows:
+        opt_raw = str(t.get("option") or "").strip()
+        team_part = _norm_tok(re.sub(r"\s*[+-]?\d+(?:\.\d+)?\s*$", "", opt_raw))
+        amt = int(t.get("amount") or 0)
+        pct = float(t.get("pct") or 0.0)
+        attr = str(t.get("side") or "").strip()
+        is_h = bool(nh and team_part and (nh in team_part or team_part in nh))
+        is_a = bool(na and team_part and (na in team_part or team_part in na))
+        if attr in ("平", "中"):
+            turnover += amt
+        elif is_h and not is_a:
+            if attr == "买":
+                home_support += amt
+                max_home_pct = max(max_home_pct, pct)
+            elif attr == "卖":
+                away_support += amt
+                max_away_pct = max(max_away_pct, pct)
+        elif is_a and not is_h:
+            if attr == "买":
+                away_support += amt
+                max_away_pct = max(max_away_pct, pct)
+            elif attr == "卖":
+                home_support += amt
+                max_home_pct = max(max_home_pct, pct)
+
+    top_rows = sorted(
+        ah_rows,
+        key=lambda t: (t.get("side") in ("买", "卖"), int(t.get("amount") or 0), float(t.get("pct") or 0.0)),
+        reverse=True,
+    )[:3]
+    top_desc = [
+        f"{t['option']} {t['side']} ${int(t['amount']):,}@{_fmt_price(t.get('price'))}({t.get('pct_str', '-')}, {_trade_clock(t)})"
+        for t in top_rows
+    ]
+    dir_parts = []
+    if home_support or away_support:
+        h_pct = f"(最大占比{max_home_pct:.0f}%)" if max_home_pct >= 10.0 else ""
+        a_pct = f"(最大占比{max_away_pct:.0f}%)" if max_away_pct >= 10.0 else ""
+        if away_support >= home_support:
+            dir_parts.append(f"客向支持(客买+主卖)${away_support:,}{a_pct} vs 主向支持(主买+客卖)${home_support:,}{h_pct}")
+        else:
+            dir_parts.append(f"主向支持(主买+客卖)${home_support:,}{h_pct} vs 客向支持(客买+主卖)${away_support:,}{a_pct}")
+    if turnover:
+        dir_parts.append(f"平/中${turnover:,}")
+    head = " / ".join(dir_parts)
+    body = "；核心单：" + "、".join(top_desc) if top_desc else ""
+    summary_text = ((head + body) if head else ("核心单：" + "、".join(top_desc))) + "（限量样本）"
+    return {
+        "home_support": home_support,
+        "away_support": away_support,
+        "turnover": turnover,
+        "max_home_pct": round(max_home_pct, 1),
+        "max_away_pct": round(max_away_pct, 1),
+        "total_trades": len(ah_rows),
+        "summary_text": summary_text,
     }
 
 

@@ -65,6 +65,11 @@ LEAGUE_TO_ESPN = {
 }
 
 try:
+    import backup_odds as _backup_odds
+except Exception:
+    _backup_odds = None
+
+try:
     from jc_polymarket_monitor import TEAM_NAME_MAP as _MONITOR_TEAM_MAP, _en_team_match
 except Exception:
     _MONITOR_TEAM_MAP = {}
@@ -77,12 +82,29 @@ TEAM_NAME_MAP = {
     "摩雷伦斯": "moreirense",
 }
 
+_AMBIGUOUS_FC_BASES = frozenset({"巴黎", "横滨", "东京", "洛杉矶", "首尔", "水原"})
 _LATIN_TRANS = str.maketrans({"ø": "o", "Ø": "o", "ł": "l", "Ł": "l", "đ": "d", "Đ": "d", "ß": "ss", "æ": "ae", "Æ": "ae", "œ": "oe", "Œ": "oe"})
 
 
 def strip_accents(text: str) -> str:
     s = str(text or "").translate(_LATIN_TRANS)
     return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)).lower()
+
+
+def _resolve_en_team(team: str) -> str:
+    t = str(team or "").strip()
+    if not t:
+        return ""
+    aliases = getattr(_backup_odds, "ALIASES", {}) if _backup_odds else {}
+    raw = TEAM_NAME_MAP.get(t) or (aliases.get(t, ("",))[0] if t in aliases else "")
+    if not raw:
+        base = re.sub(r"(?i)fc$", "", t).strip()
+        if base and base != t and base not in _AMBIGUOUS_FC_BASES:
+            raw = TEAM_NAME_MAP.get(base) or (aliases.get(base, ("",))[0] if base in aliases else "")
+        elif t not in _AMBIGUOUS_FC_BASES:
+            fc_t = t + "FC"
+            raw = TEAM_NAME_MAP.get(fc_t) or (aliases.get(fc_t, ("",))[0] if fc_t in aliases else "")
+    return strip_accents(raw)
 
 
 def _norm_en_text(text: str) -> str:
@@ -390,7 +412,8 @@ def _team_match_any(en_name: str, full_n: str, short_n: str) -> bool:
 
 
 def lookup_espn_score(row: dict, finished_matches: list[dict]) -> str:
-    if row.get("espn_event_id"):
+    has_event_id = bool(row.get("espn_event_id"))
+    if has_event_id:
         finished_matches = [m for m in finished_matches if m.get("event_id") == str(row["espn_event_id"])]
     elif row.get("kickoff_ts"):
         def nearby(m):
@@ -400,16 +423,27 @@ def lookup_espn_score(row: dict, finished_matches: list[dict]) -> str:
             except (ValueError, TypeError):
                 return False
         finished_matches = [m for m in finished_matches if nearby(m)]
-    h_en = strip_accents(TEAM_NAME_MAP.get((row.get("home") or "").strip(), ""))
-    a_en = strip_accents(TEAM_NAME_MAP.get((row.get("away") or "").strip(), ""))
-    if not h_en or not a_en:
-        return ""
-    for m in finished_matches:
-        if _team_match_any(h_en, m.get("home") or "", m.get("home_short") or "") and _team_match_any(a_en, m.get("away") or "", m.get("away_short") or ""):
+    h_en = _resolve_en_team(row.get("home") or "")
+    a_en = _resolve_en_team(row.get("away") or "")
+    if h_en and a_en:
+        for m in finished_matches:
+            if _team_match_any(h_en, m.get("home") or "", m.get("home_short") or "") and _team_match_any(a_en, m.get("away") or "", m.get("away_short") or ""):
+                return m["score"]
+        # 中立场杯赛主客队顺序可能与 ESPN 相反，命中互换时自动翻转比分
+        for m in finished_matches:
+            if _team_match_any(h_en, m.get("away") or "", m.get("away_short") or "") and _team_match_any(a_en, m.get("home") or "", m.get("home_short") or ""):
+                parts = (m.get("score") or "").split(":")
+                if len(parts) == 2:
+                    return f"{parts[1]}:{parts[0]}"
+    elif has_event_id and len(finished_matches) == 1 and (h_en or a_en):
+        m = finished_matches[0]
+        if (h_en and _team_match_any(h_en, m.get("home") or "", m.get("home_short") or "")) or (
+            a_en and _team_match_any(a_en, m.get("away") or "", m.get("away_short") or "")
+        ):
             return m["score"]
-    # 中立场杯赛主客队顺序可能与 ESPN 相反，命中互换时自动翻转比分
-    for m in finished_matches:
-        if _team_match_any(h_en, m.get("away") or "", m.get("away_short") or "") and _team_match_any(a_en, m.get("home") or "", m.get("home_short") or ""):
+        if (h_en and _team_match_any(h_en, m.get("away") or "", m.get("away_short") or "")) or (
+            a_en and _team_match_any(a_en, m.get("home") or "", m.get("home_short") or "")
+        ):
             parts = (m.get("score") or "").split(":")
             if len(parts) == 2:
                 return f"{parts[1]}:{parts[0]}"
@@ -456,8 +490,8 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
             parts = [p.strip() for p in m_gy.group(1).split(",")]
             if len(parts) < 3:
                 continue
-            nh, na = norm_team_key(parts[1]), norm_team_key(parts[2])
-            if not nh or not na:
+            rh, ra = parts[1].strip(), parts[2].strip()
+            if not norm_team_key(rh) or not norm_team_key(ra):
                 continue
 
             m_h = re.search(r'class=["\'][^"\']*clt1[^"\']*["\'][^>]*>\s*(\d{1,2})\s*<', tr_body)
@@ -469,9 +503,9 @@ def fetch_scores_500_wanchang(pending_rows: list[dict]) -> list[dict]:
                     if m_sc:
                         score = f"{int(m_sc.group(1))}:{int(m_sc.group(2))}"
                         break
-            if score and (d_str, nh, na) not in seen:
-                seen.add((d_str, nh, na))
-                results.append({"biz_date": d_str, "home": nh, "away": na, "score": score})
+            if score and (d_str, rh, ra) not in seen:
+                seen.add((d_str, rh, ra))
+                results.append({"biz_date": d_str, "home": rh, "away": ra, "score": score})
                 cnt += 1
         print(f"[500完场] {d_str} 获取完场比分 {cnt} 场")
     return results
@@ -488,12 +522,12 @@ def _cn_score_team_eq(a: str, b: str) -> bool:
             return False
     if ("国际" in ra or "国米" in ra) != ("国际" in rb or "国米" in rb):
         return False
-    if (ra.endswith("fc") and ra[:-2] == rb) or (rb.endswith("fc") and rb[:-2] == ra):
-        return False
-    if ("巴黎" in ra and "巴黎" in rb) and (("fc" in ra) != ("fc" in rb)):
+    if ("西悉尼" in ra) != ("西悉尼" in rb):
         return False
     na, nb = norm_team_key(a), norm_team_key(b)
     if not na or not nb:
+        return False
+    if (na in _AMBIGUOUS_FC_BASES or nb in _AMBIGUOUS_FC_BASES) and (("fc" in ra) != ("fc" in rb)):
         return False
     if na == nb:
         return True

@@ -241,6 +241,8 @@ class Channels:
                 if env("AI_QWEN_PLUS_FALLBACK").lower() == "true" and "qwen3.7-plus" not in candidates:
                     candidates.insert(1, "qwen3.7-plus")
             quota_seen = False
+            pro_fmt_retried = False
+            pro_error_idxs = []
             cand_idx = 0
             while cand_idx < len(candidates):
                 candidate = candidates[cand_idx]
@@ -255,6 +257,10 @@ class Channels:
                 if retry_hint:
                     body["messages"][0] = dict(role="system",content=spec+" "+retry_hint)
                 req_body = dict(body, model=candidate)
+                if name == "GEMINI" and "pro" in candidate.lower():
+                    req_body["max_completion_tokens"] = max(self.tokens, 8000 if system else 12000)
+                    if pro_fmt_retried:
+                        req_body["reasoning_effort"] = "low"
                 if name == "QINIU":
                     if "deepseek" in candidate.lower():
                         req_body["thinking"] = {"type": "disabled"}
@@ -294,6 +300,8 @@ class Channels:
                                     self.used.append(label)
                                 for idx in review_errors:
                                     self.errors[idx] += "（后续复核成功）"
+                                for idx in pro_error_idxs:
+                                    self.errors[idx] += "（降思维重试恢复）"
                                 return value, label, ""
                     except (LookupError, TypeError, AttributeError, ValueError):
                         err = "响应结构异常"
@@ -310,9 +318,24 @@ class Channels:
                 stage = "复核" if system else "分析"
                 reason = f"{candidate} {stage} {err}"
                 print("[AI通道]", reason)
+                err_pos = len(self.errors)
                 if system:
-                    review_errors.append(len(self.errors))
+                    review_errors.append(err_pos)
                 self.errors.append(reason)
+                if (
+                    not system
+                    and name == "GEMINI"
+                    and "pro" in candidate.lower()
+                    and err in ("输出截断", "JSON解析失败")
+                    and not pro_fmt_retried
+                    and name not in self.disabled
+                    and self.remaining > 0
+                ):
+                    pro_fmt_retried = True
+                    pro_error_idxs.append(err_pos)
+                    retry_hint = "请精炼每场text至150字以内，只返回单行完整闭合JSON对象，避免冗长铺垫。"
+                    cand_idx -= 1
+                    continue
                 if recoverable_fmt and not had_retry_hint and name not in self.disabled and self.remaining > 0:
                     has_more_cand = any(
                         not (name == "QWEN" and c == "qwen3.7-plus"

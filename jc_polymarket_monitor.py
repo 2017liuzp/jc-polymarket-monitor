@@ -33,6 +33,7 @@ from bfindex_csv_parser import (
     build_bfindex_html,
     build_bfindex_ai_brief,
     summarize_ou_big_trades,
+    summarize_ah_big_trades,
     analyze_ou_trajectory,
     extract_bfindex_snapshot,
     compute_bfindex_changes,
@@ -952,13 +953,26 @@ ARB_EN_ALIASES = {
 }
 
 
+_AMBIGUOUS_FC_BASES = frozenset({"巴黎", "横滨", "东京", "洛杉矶", "首尔", "水原"})
+
+
+def resolve_team_en_name(team: str, team_map: dict | None = None, explicit_en: str = "") -> str:
+    t = str(team or "").strip()
+    tmap = TEAM_NAME_MAP if team_map is None else team_map
+    raw = tmap.get(t) or explicit_en or backup_odds.ALIASES.get(t, ("",))[0]
+    if not raw and t:
+        base = re.sub(r"(?i)fc$", "", t).strip()
+        if base and base != t and base not in _AMBIGUOUS_FC_BASES:
+            raw = tmap.get(base) or backup_odds.ALIASES.get(base, ("",))[0]
+        elif t not in _AMBIGUOUS_FC_BASES:
+            raw = tmap.get(t + "FC") or backup_odds.ALIASES.get(t + "FC", ("",))[0]
+    return strip_accents(raw)
+
+
 def _get_en_pair(jc: dict) -> tuple[str, str]:
     def english(side):
-        team = jc.get(side,"")
-        return strip_accents(TEAM_NAME_MAP.get(team) or jc.get("en_"+side) or backup_odds.ALIASES.get(team,("",))[0])
-    h_en = english("home")
-    a_en = english("away")
-    return h_en, a_en
+        return resolve_team_en_name(jc.get(side, ""), TEAM_NAME_MAP, jc.get("en_" + side) or "")
+    return english("home"), english("away")
 
 
 def _tokens_contain_seq(needle: str, haystack: str) -> bool:
@@ -2666,6 +2680,7 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
             reasons.append(f"必发{cn}指数{di:+d}")
     # Jingcai is a high-vig retail market: only surface large execution-price shifts, filter minor ripples
     base_had = init.get("had") or prev.get("had")
+    prev_had = prev.get("had") if isinstance(prev, dict) else None
     if jc["had"] and len(jc["had"]) >= 3 and base_had and len(base_had) >= 3:
         for i, lbl in enumerate(("主胜", "平局", "客胜")):
             if jc["had"][i] is None or base_had[i] is None:
@@ -2675,14 +2690,26 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
                 reasons.append(f"竞彩{lbl}大幅降水{abs(diff):.2f}")
             elif diff >= 0.15:
                 reasons.append(f"竞彩{lbl}大幅升水+{diff:.2f}")
+            if prev_had and len(prev_had) >= 3 and prev_had != base_had and prev_had[i] is not None:
+                d_prev = jc["had"][i] - prev_had[i]
+                if d_prev >= 0.10 and diff < 0.15:
+                    reasons.append(f"竞彩{lbl}较上轮急升+{d_prev:.2f}")
+                elif d_prev <= -0.10 and (diff > -0.08 or abs(d_prev) >= abs(diff) + 0.08):
+                    reasons.append(f"竞彩{lbl}较上轮急降{abs(d_prev):.2f}")
     base_hhad = next((q.get("hhad") for q in (init, prev) if q.get("hhad") and
                       q.get("goal_line") == jc.get("goal_line")), None)
+    prev_hhad = prev.get("hhad") if (isinstance(prev, dict) and prev.get("goal_line") == jc.get("goal_line")) else None
     if jc["hhad"] and len(jc["hhad"]) >= 3 and base_hhad and len(base_hhad) >= 3:
         for i, lbl in enumerate(("让胜", "让平", "让负")):
             if jc["hhad"][i] is None or base_hhad[i] is None:
                 continue
-            if (diff := jc["hhad"][i] - base_hhad[i]) <= -0.12:
-                reasons.append(f"竞彩{lbl}大幅降水{abs(diff):.2f}")
+            diff_h = jc["hhad"][i] - base_hhad[i]
+            if diff_h <= -0.12:
+                reasons.append(f"竞彩{lbl}大幅降水{abs(diff_h):.2f}")
+            if prev_hhad and len(prev_hhad) >= 3 and prev_hhad != base_hhad and prev_hhad[i] is not None:
+                d_prev_h = jc["hhad"][i] - prev_hhad[i]
+                if d_prev_h <= -0.10 and (diff_h > -0.12 or abs(d_prev_h) >= abs(diff_h) + 0.08):
+                    reasons.append(f"竞彩{lbl}较上轮急降{abs(d_prev_h):.2f}")
     if pm and (vol_jump := pm["total_vol"] - ((prev.get("pm") or {}).get("total_vol") or pm["total_vol"])) >= 1500:
         reasons.append(f"PM成交激增+${vol_jump:,.0f}")
     pf = jc.get("pin_factor")
@@ -2702,19 +2729,23 @@ def alert_level(jc, init, prev, reasons):
         return ""
     pf = jc.get("pin_factor") or {}
     label = pf.get("steam_dir")
-    notable = bool(label or any(x.startswith(("PM成交激增", "竞彩/欧赔", "欧赔凯利", "机构大小", "必发")) for x in reasons))
+    notable = bool(
+        label
+        or any(x.startswith(("PM成交激增", "竞彩/欧赔", "欧赔凯利", "机构大小", "必发")) or "较上轮急" in x for x in reasons)
+    )
     for field in ("had", "hhad"):
-        base = next((r.get(field) for r in (init, prev) if market.triple(r.get(field))
-                     and (field == "had" or jc.get("goal_line") == r.get("goal_line"))), None)
-        cur = market.triple(jc.get(field))
-        if not base or not cur:
-            continue
-        moves = [round(a-b, 1) for a, b in zip(norm_probs(cur), norm_probs(market.triple(base)))]
-        if max(map(abs, moves)) >= 2:
-            notable = True
-        if field == "had" and label in ("主胜", "平局", "客胜") and (pf.get("steam_delta") or 0) >= 3:
-            if moves[("主胜", "平局", "客胜").index(label)] >= 2:
-                return "重大异动"
+        for cand in (init, prev):
+            base = cand.get(field) if (isinstance(cand, dict) and market.triple(cand.get(field))
+                                       and (field == "had" or jc.get("goal_line") == cand.get("goal_line"))) else None
+            cur = market.triple(jc.get(field))
+            if not base or not cur:
+                continue
+            moves = [round(a-b, 1) for a, b in zip(norm_probs(cur), norm_probs(market.triple(base)))]
+            if max(map(abs, moves)) >= 2:
+                notable = True
+            if field == "had" and label in ("主胜", "平局", "客胜") and (pf.get("steam_delta") or 0) >= 3:
+                if moves[("主胜", "平局", "客胜").index(label)] >= 2:
+                    return "重大异动"
     return "值得关注" if notable else "普通波动"
 
 
@@ -3119,10 +3150,19 @@ def _build_match_brief(it: dict) -> dict:
             nb_reasons.append(warn_text)
         nb_gate = {"triggered": True, "action": "放弃/仅观察", "reasons": nb_reasons}
 
+    prev_d = it.get("prev") if isinstance(it.get("prev"), dict) else {}
+    prev_had = prev_d.get("had") if (prev_d.get("had") and prev_d.get("had") != jc["had"]) else None
+    prev_hhad = (
+        f"({prev_d.get('goal_line')}){prev_d.get('hhad')}"
+        if (prev_d.get("hhad") and (prev_d.get("hhad") != jc["hhad"] or prev_d.get("goal_line") != jc["goal_line"]))
+        else None
+    )
+
     return {
         "key": jc["key"], "match": f"[{jc['match_num']}]{jc['league']} {jc['home']} vs {jc['away']}",
         "phase": jc.get("phase", "临场"), "hours_to_kickoff": jc.get("hours_left"),
-        "had": jc["had"], "init_had": it["init"].get("had"), "hhad": f"({jc['goal_line']}){jc['hhad']}",
+        "had": jc["had"], "prev_had": prev_had, "init_had": it["init"].get("had"),
+        "hhad": f"({jc['goal_line']}){jc['hhad']}", "prev_hhad": prev_hhad,
         "jc_official_dist_pnl": jc.get("jc_official"),
         "jc_official_hhad_dist_pnl": jc.get("jc_official_hhad"),
         "jc_jqs_top5_probs": jc.get("jc_jqs_probs") or None,
@@ -3133,9 +3173,10 @@ def _build_match_brief(it: dict) -> dict:
         "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": None if bfindex_brief or bf500_brief else bf_arb_brief, "betfair_500_volume": None if bfindex_brief else bf500_brief,
         "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
         "ou_lean": (jc.get("ou_lean") or {}).get("text") or None,
+        "bf_big_trades_ah": (jc.get("bf_big_trades_ah") or {}).get("summary_text") or None,
         "bf_big_trades_ou": (jc.get("bf_big_trades_ou") or {}).get("summary_text") or None,
         "nowscore_euro": jc.get("ns_euro") or None, "nowscore_asian": jc.get("ns_asian") or None,
-        "cross_validation": it["cross_data"], "signal_tags": it["signal_tags"],
+        "cross_validation": it["cross_data"], "signal_tags": it["signal_tags"], "anomalies": it.get("anomalies") or None,
         "web_injury_note": jc.get("web_injury_note") or None,
         "prev_ai_verdict": it["prev"].get("ai_verdict") or None,
         "ai_history": hist_brief,
@@ -3236,6 +3277,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         "- 模拟盈亏、比分成交量只观察。交易所撮合量不是净买入。风险分不是概率，同一市场的标签、反演比分和价格不可重复计票。证据不足可放弃。\n"
         "- 按赛果、净胜球和总进球分别判断。核对独立来源与时间，热门走弱不推导为必败。\n"
         "- 冷门高危特征（须满足价格或资金实质背离）：竞彩支持率高于隐含>=+5%且热门EV明显劣于同场另两项>=6% + 欧赔高看但亚盘“开软”(浅盘高水/退盘) + BF核心亚盘反向流向受让方或标盘出现高占比主力卖单/高水抛压 + PM定价低于平博>=3%且伴随卖压；平半盘下「上盘+平局」同步过热警惕出平或下盘。\n"
+        "- 临场反水与亚盘反向大单共振降级规则（重点防 1.60~2.15 中浅盘热门平局/爆冷）：若进入临场后同时出现 ① 尖庄平博较盘中低点反水走高或皇冠让球方升至>=0.95高水、竞彩 `had` 较 `prev_had` 热门急升(>=+0.10)且平局/让负急降；② `bf_big_trades_ah` 或 `必发大额交易` 显示亚盘大单显著倾向受让方（大额卖让球方或高占比买受让方）或模型热门EV深负(<=-15%、底模热门胜率<50%)，严禁给出 ★★★ 及以上单挑热门正路，必须降为 ★★防冷 并优先推荐受让下盘或平/让负防冷！\n"
         "- 方向一致约束：竞彩胜平负倾向与让球/亚盘方向必须逻辑自洽，严禁左右互搏（如一边写“主/平”、一边推“客受让”，或一边写“平/客”、一边推“主+0.5”）。\n"
         "【BFindex 深度数据与大额交易判读规则】\n"
         "- 按主平客分别核对盘口和成交。庄家盈亏是来源估计，不能推断真实头寸或热门输赢。\n"
@@ -3339,12 +3381,17 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
                 "match": b.get("match"),
                 "phase": b.get("phase"),
                 "had": b.get("had"),
+                "prev_had": b.get("prev_had"),
+                "hhad": b.get("hhad"),
+                "prev_hhad": b.get("prev_hhad"),
                 "asian_spread": b.get("asian_spread"),
                 "pinnacle_price_discovery": b.get("pinnacle_price_discovery"),
                 "odds_trajectory": b.get("odds_trajectory"),
                 "bfindex_vip": b.get("bfindex_vip"),
+                "bf_big_trades_ah": b.get("bf_big_trades_ah"),
                 "pm_1x2": b.get("pm_1x2"),
                 "signal_tags": b.get("signal_tags"),
+                "anomalies": b.get("anomalies"),
                 "web_injury_note": b.get("web_injury_note"),
                 "ah_ou_cross": b.get("ah_ou_cross"),
                 "no_bet_gate": b.get("no_bet_gate"),
@@ -3365,7 +3412,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
             "1. 检查方向与来源，分清主平客。禁止将盈亏模拟、成交额或单一挂单当成反向证据。\n"
             "2. 同源反演、交易所多项因子不能重复加权，不按标签数量强制改判。\n"
             "3. 【方向自洽审计】分开核对胜平负、竞彩让球、亚盘及盘口符号。赢球未赢盘可以共存。\n"
-            "4. 【中盘、伤停与AH×大小球审计】1.60~2.10中盘热门过热、核心伤停/轮换、尖庄领动/散户庄偏热、ah_ou_cross强队深让×低总进球(防赢球输盘)及无实证编造诱盘/内幕是否遗漏？\n"
+            "4. 【临场反水、亚盘大单、伤停与AH×大小球审计】1.60~2.15中浅盘热门若临场见平博反水/皇冠高水+竞彩较prev_had急升热门且猛降平局或让负+bf_big_trades_ah显著流向受让方(卖让球方/买受让方)，初判若仍给★★★及以上单挑热门正路必须降星防冷；同时核查核心伤停/轮换、ah_ou_cross深让×低总进球及无实证编造诱盘/内幕。\n"
             "5. 【策略组合审计】若 draft_strategies 存在，检查稳胆/二串是否混入证据C/D级、no_bet_gate触发、冷门分>=30或被你改判降星的场次，若有则修正。\n"
             "严格返回纯 JSON 对象（不要 markdown 代码块）：\n"
             '{"revised_verdicts": {}, "revised_strategies": {}}\n'
@@ -3694,7 +3741,8 @@ _TRADE_WORD = re.compile(r"大[买卖買賣]单|大单|大额交易|大额[买�
 _CASH = re.compile(r"(?:[$＄]|USD\s*)\s*(\d[\d,]*(?:\.\d+)?)([kK万]?)|(\d[\d,]*(?:\.\d+)?)([kK万]?)\s*(?:美元|美金)",re.I)
 _MATCH_NO = re.compile(r"周[一二三四五六日天]\d{3}")
 TRADE_RULE = ("不同市场、选项和让球档位必须分开。大单单独成句，附竞彩编号、原始选项、"
-              "金额、属性及时间。禁止用其他盘口成交占比解释该笔交易，禁止凭单笔推断反转。"
+              "精确整数美元金额（如 $11,175，严禁改写为万/k或省略具体金额，无单笔精确金额时勿泛称“大单”）、属性及时间。"
+              "禁止用其他盘口成交占比解释该笔交易，禁止凭单笔推断反转。"
               "盘口线位或水位变化仅表述为价格重定价；无独立伤停、首发或真实成交量证据时，禁止归因于庄家内幕或诱盘。"
               "AH与大小球需结合ah_ou_cross交叉核对，深让低总进球严防赢球输盘。")
 
@@ -4586,6 +4634,7 @@ def main():
             jc["bf_big_trades"] = matched_bt
             jc["bf_big_trades_delta"] = bt_snap
             jc["bf_big_trades_ou"] = summarize_ou_big_trades(matched_bt)
+            jc["bf_big_trades_ah"] = summarize_ah_big_trades(matched_bt, *_get_en_pair(jc))
             if isinstance(jc.get("bfindex"), dict):
                 jc["bfindex"] = dict(jc["bfindex"], big_trades=matched_bt, big_trades_delta=bt_snap)
         cur_bf_ou = (jc.get("bfindex") or {}).get("ou") if isinstance(jc.get("bfindex"), dict) else None
