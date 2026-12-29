@@ -24,6 +24,7 @@ from email.utils import formataddr
 from urllib.parse import quote
 import requests
 from nowscore_client import fetch_nowscore_odds_summary
+import kalshi_client
 from gsheets_manager import validate_and_build_strategies, upsert_strategies_to_sheet
 from bfindex_csv_parser import (
     load_latest_bfindex_data,
@@ -3425,6 +3426,34 @@ def _build_match_brief(it: dict) -> dict:
         "prev_ai_verdict": it["prev"].get("ai_verdict") or None,
         "ai_history": hist_brief,
         "bf_top3": [x[0] for x in it["bf_top"][:3]], "pm_1x2": pm_1x2, "pm_active_spreads": pm_sp, "pm_totals": pm_tot, "pm_btts": (pm.get("btts") if pm else None), "pm_scores": pm_sc,
+        "kalshi": (
+            {
+                "event_ticker": k_data.get("event_ticker"),
+                "1x2": {
+                    sk: {
+                        "prob": sv.get("prob"),
+                        "vol": sv.get("vol"),
+                        "oi": sv.get("open_interest"),
+                        **(
+                            {
+                                "net_30m": sv["trade_flow"].get("net_active_contracts"),
+                                "ex_max_30m": sv["trade_flow"].get("net_active_ex_max"),
+                                "dir_ok": sv["trade_flow"].get("direction_preserved"),
+                                "vwap": sv["trade_flow"].get("vwap_yes"),
+                            }
+                            if isinstance(sv.get("trade_flow"), dict) and sv["trade_flow"].get("trade_count", 0) > 0
+                            else {}
+                        ),
+                    }
+                    for sk, sv in (k_data.get("by_side") or {}).items()
+                    if isinstance(sv, dict)
+                },
+                "over_25_prob": ((k_data.get("totals") or {}).get("2.5") or {}).get("prob"),
+                "btts_prob": (k_data.get("btts") or {}).get("prob"),
+            }
+            if (k_data := it.get("kalshi"))
+            else None
+        ),
         "ah_ou_cross": build_ah_ou_cross_signal(jc, it.get("quant"), pm),
         "no_bet_gate": nb_gate if nb_gate.get("triggered") else None,
         "quant_prematch_model": build_quant_ai_brief(it.get("quant")),
@@ -4486,6 +4515,21 @@ def build_source_panel_html(
             f"<span style='color:#fbbf24;font-weight:600;'>未匹配({len(pm_unmatched)})：</span>"
             f"<span style='color:#cbd5e1;'>{html_lib.escape(_compact_match_nums(pm_unmatched))}</span>"
         )
+    kalshi_hits = sum(bool(it.get("kalshi")) for it in items)
+    if kalshi_hits:
+        kalshi_full = sum(
+            all(((it.get("kalshi") or {}).get("by_side") or {}).get(k) for k in ("home", "draw", "away"))
+            for it in items
+        )
+        kalshi_flow_cnt = sum(
+            any((((it.get("kalshi") or {}).get("by_side") or {}).get(k) or {}).get("trade_flow", {}).get("trade_count", 0) > 0
+                for k in ("home", "draw", "away"))
+            for it in items
+        )
+        pm_lines.append(
+            f"Kalshi 匹配 <strong style='color:#38bdf8;'>{kalshi_hits}/{n} 场</strong> · "
+            f"三项齐全 {kalshi_full} 场 · 近30m活跃 {kalshi_flow_cnt} 场"
+        )
 
     # 6) AI 引擎 row
     ai_parts = [p.strip() for p in ai_s.split(" · ") if p.strip()]
@@ -4815,6 +4859,7 @@ def main():
     espn_events = fetch_espn_scoreboard_events(jc_matches) if jc_matches else []
 
     items, new_matches_snap, missing_teams, bf500_debug = [], dict(prev_matches), set(), []
+    kalshi_events_cache = {}
     # Select by kickoff without changing the order of the report cards.
     extra_500 = extra_consensus_targets(jc_matches,odds_events,bfindex_map)
     bf500_cb = breaker_500(prev_snap.get("_500_breaker") or {}, time.time())
@@ -5017,6 +5062,21 @@ def main():
                 if not jc.get(effective) and market.triple(jc.get(field)):
                     euro_html += "<br/>"+name+"原始报价 "+" / ".join(f"{v:.2f}" for v in market.triple(jc[field]))
         pm_data = match_all_pm_events(jc, pm_events)
+        kalshi_data = None
+        try:
+            k_home_en, k_away_en = _get_en_pair(jc)
+            kalshi_data = kalshi_client.fetch_match_kalshi_data(
+                jc.get("league", ""),
+                k_home_en,
+                k_away_en,
+                kickoff_ts=jc.get("kickoff_ts"),
+                include_trades=True,
+                trade_window_minutes=30,
+                events_cache=kalshi_events_cache,
+            )
+        except Exception:
+            kalshi_data = None
+        jc["kalshi"] = kalshi_data
         cross_html, cross_data = build_cross_validation(jc, pm_data)
 
         if jc["had"]:
@@ -5061,7 +5121,7 @@ def main():
 
         items.append({
             "jc": jc, "init": init_d, "prev": prev_d, "init_time": init_time, "history": hist_pts, "ai_history": ai_history,
-            "pm": pm_data, "euro_html": euro_html, "cross_html": cross_html,
+            "pm": pm_data, "kalshi": kalshi_data, "euro_html": euro_html, "cross_html": cross_html,
             "jc_dist_html": build_jc_dist_html(jc),
             "charts_html": build_charts_html(jc, hist_pts, pm_data),
             "bf500_html": build_bfindex_html(jc.get("bfindex"), bf500=jc.get("bf500")) or build_betfair_500_html(jc["bf500"]),
@@ -5259,6 +5319,19 @@ def main():
         if isinstance(jc.get("pin_ou"), dict) and jc["pin_ou"].get("over") and jc["pin_ou"].get("under"):
             ou = jc["pin_ou"]
             raw_odds_pairs.append(("平博大小", f"<span style='color:#0369a1;font-weight:600;'>大{ou['line']:g} {float(ou['over']):.2f} | 小 {float(ou['under']):.2f}</span>"))
+        if isinstance(it.get("kalshi"), dict) and (it["kalshi"].get("by_side") or {}):
+            ks = it["kalshi"]["by_side"]
+            k_probs = " / ".join(f"{(ks.get(s) or {}).get('prob', '-')}" + ("%" if ks.get(s) else "") for s in ("home", "draw", "away"))
+            k_vol = sum((ks.get(s) or {}).get("vol") or 0 for s in ("home", "draw", "away"))
+            k_oi = sum((ks.get(s) or {}).get("open_interest") or 0 for s in ("home", "draw", "away"))
+            k_flow_bits = []
+            for s, lbl in (("home", "主"), ("draw", "平"), ("away", "客")):
+                tf = (ks.get(s) or {}).get("trade_flow")
+                if isinstance(tf, dict) and tf.get("trade_count", 0) > 0:
+                    ok_tag = "稳" if tf.get("direction_preserved") else "集中"
+                    k_flow_bits.append(f"{lbl}{tf['net_active_contracts']:+.0f}({ok_tag})")
+            flow_str = f" · 30m净主动 {' '.join(k_flow_bits)}" if k_flow_bits else ""
+            raw_odds_pairs.append(("Kalshi盘口", f"<span style='color:#0369a1;font-weight:600;'>{k_probs}</span> <span style='color:#64748b;font-size:11px;'>(量{k_vol:,.0f} · OI {k_oi:,.0f}{flow_str})</span>"))
         raw_odds_pairs.append(("热门总进球", jqs_str))
         raw_odds_pairs.append(("比分Top5", bf_str))
         odds_rows = [kv_row(lbl, val, i) for i, (lbl, val) in enumerate(raw_odds_pairs)]
