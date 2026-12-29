@@ -70,7 +70,7 @@ def _extract_total_line_and_odds(
     jc: dict[str, Any],
     pm_data: dict[str, Any] | None = None,
 ) -> tuple[float, tuple[float, float] | None]:
-    """Extract real O/U line and (over_odds, under_odds): BF bookmaker consensus -> BFindex OU -> Polymarket."""
+    """Extract real O/U line and odds: bookmakers -> BFindex -> Pinnacle -> Polymarket."""
     bf_bm = jc.get("bf_bookmakers") if isinstance(jc.get("bf_bookmakers"), dict) else None
     bm_ou = (bf_bm.get("ou") if isinstance(bf_bm, dict) else None) or None
     if isinstance(bm_ou, dict):
@@ -95,6 +95,16 @@ def _extract_total_line_and_odds(
         try:
             if op and up and float(op) > 1.0 and float(up) > 1.0:
                 return line, (float(op), float(up))
+        except (TypeError, ValueError):
+            pass
+
+    pin_ou = jc.get("pin_ou") if isinstance(jc.get("pin_ou"), dict) else None
+    if pin_ou:
+        try:
+            line = float(pin_ou.get("line"))
+            ov, un = float(pin_ou.get("over")), float(pin_ou.get("under"))
+            if 0.5 <= line <= 8.0 and ov > 1.0 and un > 1.0:
+                return line, (ov, un)
         except (TypeError, ValueError):
             pass
 
@@ -258,6 +268,9 @@ def run_prematch_quant(
             if nb_gate["triggered"] and isinstance(result.get("best_value_bet"), dict):
                 result["best_value_bet"] = dict(result["best_value_bet"], kelly=0.0, suppressed_by_no_bet=True)
             result["exchange_observation"] = {"exposure": exposure, "heat": market.heat(jc)}
+            arb = jc.get("bf_arb") if isinstance(jc.get("bf_arb"), dict) else None
+            if not bfi and arb and arb.get("total_vol"):
+                result["exchange_observation"]["arbworld_gbp"] = arb.get("total_vol")
         return result
     except Exception:
         logging.exception("量化计算失败 %s", jc.get("match_num"))

@@ -1,7 +1,7 @@
 name: 绿茵风向标 · 采集故障提醒
+# 无 BFindex 独立模式：停掉每 30 分钟心跳巡检，避免采集器停机后反复发故障邮件。
+# 赛前工作流失败仍会提醒；需要时也可手动运行本工作流。
 on:
-  schedule:
-    - cron: '13,43 * * * *'
   workflow_dispatch:
   workflow_run:
     workflows: ['绿茵风向标 · 赛前采集']

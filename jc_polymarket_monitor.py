@@ -1687,7 +1687,7 @@ def refresh_plan(games, league_cache, now, meter):
     return missing, emergency, reserve, sorted(unmapped)
 
 
-def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict, str]:
+def fetch_odds_api_smart(jc_matches: list, prev_cache: dict, line_markets: bool = False) -> tuple[list, dict, str]:
     if not ODDS_API_KEY:
         return [], prev_cache, "未配置 ODDS_API_KEY"
     now_ts, window_hours = time.time(), 7.5
@@ -1726,6 +1726,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             due_sports.add(early[0][1])
             early_key = early[0][1]
     fetched_now = []
+    line_fetches = 0
     retry = prev_cache.get("quota_retry",0)
     if not isinstance(retry,(int,float)) or not now_ts < retry <= now_ts+1800:
         retry = 0
@@ -1773,8 +1774,16 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             ttl = min(ttl,600 if manual else 900)
         if str(remaining)!="0" and sk in probes and now_ts-probes[sk] < (600 if manual else 900):
             continue
-        if sk in league_cache and (now_ts - league_cache[sk].get("ts", 0)) < ttl:
-            continue
+        want_lines = bool(line_markets) and left <= STRATEGY_WINDOW_HOURS * 3600
+        cached = league_cache.get(sk) or {}
+        if cached and (now_ts - cached.get("ts", 0)) < ttl:
+            # 缓存只有胜平负时，临场且额度够再补拉亚盘/大小；否则保持原缓存。
+            if not (want_lines and not cached.get("line_markets")):
+                continue
+            near_now = left <= 7200
+            reserve_now = 0 if near_now else (protected if left <= 23400 else meter["cap"] // 4)
+            if meter["cap"] - meter["used"] - reserve_now < 3:
+                continue
         allowance = meter["cap"]-meter["used"]
         near = earliest.get(sk,float("inf"))-now_ts<=7200
         reserve = 0 if near else meter["cap"]//4
@@ -1790,12 +1799,13 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             continue
         url = f"https://api.the-odds-api.com/v4/sports/{sk}/odds"
         resp = None
-        # 省流优化：去掉冗余的 h2h_lay（已有 BFindex），单次只拉 h2h,spreads（省 33% 额度）
         # A cached zero may be from the previous quota period. Allow one refresh probe.
         if str(remaining) == "0" and attempts:
             break
-        # 省流优化：亚盘已有捷报与 BFindex 亚盘大单，主源固定单拉 h2h（每次 1 点，续航翻倍）
+        # 有 BFindex 时只拉 h2h（1 点）。无 BFindex 的临场窗内，额度够则加拉 spreads,totals（3 点）。
         markets = ("h2h",)
+        if want_lines and (allowance - reserve) >= 3:
+            markets = ("h2h,spreads,totals", "h2h")
         if migration_due(sk):
             league_cache[sk]["migration_attempt"] = now_ts
         attempts += 1
@@ -1859,6 +1869,7 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             soft_h_list, soft_d_list, soft_a_list = [], [], []
             soft_bks = {"bet365", "williamhill", "ladbrokes_uk", "unibet_eu", "unibet", "bwin", "coral", "skybet", "betway", "onexbet", "1xbet"}
             pin_ah_tuple = None
+            pin_ou = None
             soft_ah_by_pt: dict[float, list[float]] = {}
             for bk in bookmakers:
                 if not isinstance(bk, dict):
@@ -1906,6 +1917,17 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
                                         pin_ah_tuple = (s_pt, s_hp)
                                     elif bk_key in soft_bks:
                                         soft_ah_by_pt.setdefault(s_pt, []).append(s_hp)
+                            except (ValueError, TypeError):
+                                pass
+                    elif mk_key == "totals" and bk_key == "pinnacle" and pin_ou is None:
+                        over = next((o for o in (mk.get("outcomes") or []) if isinstance(o, dict) and str(o.get("name") or "").lower() == "over"), None)
+                        under = next((o for o in (mk.get("outcomes") or []) if isinstance(o, dict) and str(o.get("name") or "").lower() == "under"), None)
+                        if over and under:
+                            try:
+                                line = round(float(over.get("point")), 2)
+                                ov, un = float(over.get("price")), float(under.get("price"))
+                                if 0.5 <= line <= 8.0 and ov > 1.0 and un > 1.0:
+                                    pin_ou = {"line": line, "over": round(ov, 2), "under": round(un, 2)}
                             except (ValueError, TypeError):
                                 pass
             # Do not let a single stale constituent invalidate a fresh independent trio.
@@ -1963,13 +1985,16 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
             euro_updated = None
             if euro_avg and ages and all(age is not None and age>=0 for age in ages):
                 euro_updated = book_times[ages.index(max(ages))]
-            ev_list.append({"euro_updated":euro_updated, "home": home_name, "away": away_name, "sport_key": sk, "commence_ts": commence_ts, "euro": euro_avg, "euro_pin": pin_euro, "pin_updated": pin_updated, "euro_soft": euro_soft, "ah_water_split": ah_water_split, "kelly_var": kelly_var, "bf_back": bf_back, "bf_lay": bf_lay, "asian": asian_info})
+            ev_list.append({"euro_updated":euro_updated, "home": home_name, "away": away_name, "sport_key": sk, "commence_ts": commence_ts, "euro": euro_avg, "euro_pin": pin_euro, "pin_updated": pin_updated, "euro_soft": euro_soft, "ah_water_split": ah_water_split, "kelly_var": kelly_var, "bf_back": bf_back, "bf_lay": bf_lay, "asian": asian_info, "pin_ou": pin_ou})
         if not ev_list:
             empty_leagues += 1
-            league_cache.setdefault(sk,{"ts":now_ts,"events":[],"separate_books":True})
+            if sk not in league_cache:
+                league_cache[sk] = {"ts":now_ts,"events":[],"separate_books":True,"line_markets": mk_try != "h2h"}
             continue
-        league_cache[sk] = {"ts": now_ts, "events": ev_list, "separate_books":True}
+        league_cache[sk] = {"ts": now_ts, "events": ev_list, "separate_books":True, "line_markets": mk_try != "h2h"}
         fetched_now.append(sk)
+        if mk_try != "h2h":
+            line_fetches += 1
     all_events = [dict(ev, euro=ev.get("euro") if v.get("separate_books") and 0<=now_ts-v["ts"]<=10800 else None,
                        euro_pin=ev.get("euro_pin") if 0 <= now_ts-v["ts"] <= 10800 else None)
                   for v in league_cache.values() for ev in v.get("events", [])]
@@ -1992,6 +2017,8 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict) -> tuple[list, dict
     if accelerated:
         mode = "低覆盖优先" if emergency else "手动补缺"
         note += f" · {mode}胜平负请求{accelerated}个联赛"
+    if line_fetches:
+        note += f" · 临场补拉亚盘与大小球{line_fetches}个联赛"
     if borrowed:
         note += " · 今日已手动调用预留额度"
     if unmapped:
@@ -3009,6 +3036,11 @@ def build_ah_ou_cross_signal(jc: dict, quant: dict | None = None, pm: dict | Non
         m = re.search(r"(\d+(?:\.\d+)?)", str(bfi["ou"].get("line") or ""))
         if m:
             ou_line = float(m.group(1))
+    if ou_line is None and isinstance(jc.get("pin_ou"), dict):
+        try:
+            ou_line = float(jc["pin_ou"].get("line"))
+        except (TypeError, ValueError):
+            ou_line = None
     if ou_line is None and isinstance(pm, dict) and isinstance(pm.get("totals"), dict):
         for k in pm["totals"]:
             m = re.fullmatch(r"(\d+(?:\.\d+)?)球", str(k))
@@ -3170,7 +3202,7 @@ def _build_match_brief(it: dict) -> dict:
         "price_quality":jc.get("price_quality"), "euro_avg": jc["euro"], "euro_avg_source": jc.get("euro_feed",""), "euro_pinnacle": jc["euro_pin"], "pin_freshness": pin_freshness(jc), "euro_soft": jc.get("euro_soft"), "ah_water_split": jc.get("ah_water_split"), "kelly_variance": jc["kelly_var"],
         "odds_trajectory": (jc.get("odds_trajectory") or None) if len(jc.get("odds_trajectory") or []) >= 2 else None,
         "pinnacle_price_discovery": jc.get("pin_factor") or None,
-        "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": None if bfindex_brief or bf500_brief else bf_arb_brief, "betfair_500_volume": None if bfindex_brief else bf500_brief,
+        "betfair_back": jc["bf_back"], "betfair_lay": jc["bf_lay"], "bfindex_vip": bfindex_brief, "betfair_moneyway": None if bfindex_brief else bf_arb_brief, "betfair_500_volume": None if bfindex_brief else bf500_brief, "pinnacle_totals": jc.get("pin_ou") or None,
         "asian_spread": jc["asian"] or None, "asian_lean": jc.get("asian_lean") or None,
         "ou_lean": (jc.get("ou_lean") or {}).get("text") or None,
         "bf_big_trades_ah": (jc.get("bf_big_trades_ah") or {}).get("summary_text") or None,
@@ -3272,7 +3304,7 @@ def fetch_batch_analysis(items: list, strategy_eligible_nums: set[str] | None = 
         "【核心分析框架：精准识别“真热门正路” vs “大热必死冷门”（严禁逢热必反！）】\n"
         "- 禁止由未核实的伤停引用推断球员缺席、首发或调整等级。\n"
         "- 失效报价只作观察，不可跨来源推断异动。有效欧赔0路最高C，1路最高B。\n"
-        "- 信息权重铁律（核心）：方向研判与真实概率必须严格以「国外尖庄平博 + BF机构指数共识(皇冠/365/澳门等真初盘变盘) + BFindex必发(指数跨轮变化/挂牌/大单) + Polymarket」为主轴！竞彩属于高抽水滞后软盘、仅反映国内散户偏好，严禁用竞彩调赔或支持率单独推导赛果方向；竞彩仅用于两件事：① 结合国外真实概率核算竞彩下单赔率 EV（避开被体彩过度杀水的负 EV 项，落到具体竞彩胜平负/让球/总球选项）；② 当竞彩支持率显著过热或赔率大幅透支时作为国内散户过热警示。\n"
+        "- 信息权重铁律（核心）：方向研判与真实概率必须严格以「国外尖庄平博 + BF机构指数共识(皇冠/365/澳门等真初盘变盘) + BFindex必发(指数跨轮变化/挂牌/大单) + Polymarket」为主轴！无 `bfindex_vip` 时，`betfair_500_volume`（港币冷热指数与大单）与 `betfair_moneyway`（Arbworld 英镑真实总成交和模拟盈亏）同时有效，必须并列使用，不得因有 500 而忽略另一路；有 `pinnacle_totals` 或 `asian_spread` 时作为平博大小球与亚盘定价锚。竞彩属于高抽水滞后软盘、仅反映国内散户偏好，严禁用竞彩调赔或支持率单独推导赛果方向；竞彩仅用于两件事：① 结合国外真实概率核算竞彩下单赔率 EV（避开被体彩过度杀水的负 EV 项，落到具体竞彩胜平负/让球/总球选项）；② 当竞彩支持率显著过热或赔率大幅透支时作为国内散户过热警示。\n"
         "- 按平博、均欧/主流机构、必发顺序确认热门，无独立锚则降低证据等级。费用差与单边挂单不能单独定性。\n"
         "- 模拟盈亏、比分成交量只观察。交易所撮合量不是净买入。风险分不是概率，同一市场的标签、反演比分和价格不可重复计票。证据不足可放弃。\n"
         "- 按赛果、净胜球和总进球分别判断。核对独立来源与时间，热门走弱不推导为必败。\n"
@@ -4501,7 +4533,9 @@ def main():
                        if audit.open_for_prediction(m)}.values())
     if outside_window() or (automatic_monitor() and not jc_matches and not jc_err):
         return
-    odds_events, new_odds_cache, odds_note = fetch_odds_api_smart(jc_matches, prev_odds_cache) if jc_matches else ([], prev_odds_cache, "")
+    bfindex_map, bfindex_note = load_latest_bfindex_data(biz_date) if jc_matches else ({}, "")
+    odds_events, new_odds_cache, odds_note = fetch_odds_api_smart(
+        jc_matches, prev_odds_cache, line_markets=not bfindex_map) if jc_matches else ([], prev_odds_cache, "")
     pm_events = fetch_polymarket_all_events(hours=168) if jc_matches else []
     if jc_matches:
         backup_history = {k:v for k,v in (prev_odds_cache.get("backup") or {}).items()
@@ -4519,7 +4553,6 @@ def main():
         extra_rows,new_odds_cache["extra"],note = quality.extra_feed(extra_key,new_odds_cache["extra"],time.time())
         odds_note += " · "+note
     arb_rows, arb_note = fetch_arbworld_moneyway() if jc_matches else ([], "未拉取")
-    bfindex_map, bfindex_note = load_latest_bfindex_data(biz_date) if jc_matches else ({}, "")
     bf_bm_map, bf_bm_note = load_latest_bfindex_bookmakers() if jc_matches else ({}, "")
     if bf_bm_note:
         bfindex_note = (bfindex_note + " · " + bf_bm_note) if bfindex_note else bf_bm_note
@@ -4601,6 +4634,7 @@ def main():
         jc["pin_feed"] = "API-Football" if jc.get("backup_pin") else "The Odds API" if jc["euro_pin"] else ""
         jc["euro_soft"], jc["ah_water_split"] = (None if jc.get("backup_euro") else ev_o.get("euro_soft")), ev_o.get("ah_water_split")
         jc["bf_back"], jc["bf_lay"], jc["asian"] = ev_o.get("bf_back"), ev_o.get("bf_lay"), ev_o.get("asian", "")
+        jc["pin_ou"] = ev_o.get("pin_ou")
         jc["bf_arb"] = match_arbworld_event(jc, arb_rows)
 
         bfi = bfindex_map.get(jc["match_num"])
@@ -4995,6 +5029,9 @@ def main():
             raw_odds_pairs.append(("必发资金流", arb_html))
         if jc["asian"]:
             raw_odds_pairs.append(("国际亚指", f"<span style='color:#0369a1;font-weight:600;'>{jc['asian']}</span>"))
+        if isinstance(jc.get("pin_ou"), dict) and jc["pin_ou"].get("over") and jc["pin_ou"].get("under"):
+            ou = jc["pin_ou"]
+            raw_odds_pairs.append(("平博大小", f"<span style='color:#0369a1;font-weight:600;'>大{ou['line']:g} {float(ou['over']):.2f} | 小 {float(ou['under']):.2f}</span>"))
         raw_odds_pairs.append(("热门总进球", jqs_str))
         raw_odds_pairs.append(("比分Top5", bf_str))
         odds_rows = [kv_row(lbl, val, i) for i, (lbl, val) in enumerate(raw_odds_pairs)]
