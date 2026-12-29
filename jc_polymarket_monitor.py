@@ -3449,7 +3449,17 @@ def _build_match_brief(it: dict) -> dict:
                     if isinstance(sv, dict)
                 },
                 "over_25_prob": ((k_data.get("totals") or {}).get("2.5") or {}).get("prob"),
+                "totals": {
+                    ln: {"prob": tv.get("prob"), "vol": tv.get("vol"), "oi": tv.get("open_interest")}
+                    for ln, tv in (k_data.get("totals") or {}).items()
+                    if ln in ("1.5", "2.5", "3.5") and isinstance(tv, dict)
+                } or None,
                 "btts_prob": (k_data.get("btts") or {}).get("prob"),
+                "spreads": [
+                    {"side": sp.get("side"), "line": sp.get("line"), "prob": sp.get("prob"), "vol": sp.get("vol")}
+                    for sp in (k_data.get("spreads") or [])
+                    if (sp.get("vol") or 0) > 0
+                ] or None,
             }
             if (k_data := it.get("kalshi"))
             else None
@@ -5332,6 +5342,27 @@ def main():
                     k_flow_bits.append(f"{lbl}{tf['net_active_contracts']:+.0f}({ok_tag})")
             flow_str = f" · 30m净主动 {' '.join(k_flow_bits)}" if k_flow_bits else ""
             raw_odds_pairs.append(("Kalshi盘口", f"<span style='color:#0369a1;font-weight:600;'>{k_probs}</span> <span style='color:#64748b;font-size:11px;'>(量{k_vol:,.0f} · OI {k_oi:,.0f}{flow_str})</span>"))
+            k_tot = it["kalshi"].get("totals") or {}
+            k_btts = it["kalshi"].get("btts")
+            tb_parts = []
+            for ln in ("1.5", "2.5", "3.5"):
+                if isinstance(k_tot.get(ln), dict):
+                    tv = k_tot[ln]
+                    tb_parts.append(f"大{ln} {tv['prob']}%<span style='color:#64748b;font-size:11px;'>(量{tv['vol']:,.0f})</span>")
+            if isinstance(k_btts, dict) and k_btts.get("prob") is not None:
+                tb_parts.append(f"双方进球 {k_btts['prob']}%<span style='color:#64748b;font-size:11px;'>(量{k_btts['vol']:,.0f})</span>")
+            if tb_parts:
+                raw_odds_pairs.append(("Kalshi大小/进球", f"<span style='color:#0f766e;font-weight:600;'>{' | '.join(tb_parts)}</span>"))
+            k_sp_active = [
+                sp for sp in (it["kalshi"].get("spreads") or [])
+                if (sp.get("vol") or 0) > 0
+            ]
+            if k_sp_active:
+                sp_parts = [
+                    f"{'主' if sp.get('side') == 'home' else '客'}-{sp.get('line')} {sp.get('prob')}%<span style='color:#64748b;font-size:11px;'>(量{sp['vol']:,.0f})</span>"
+                    for sp in sorted(k_sp_active, key=lambda x: x.get("vol") or 0, reverse=True)[:3]
+                ]
+                raw_odds_pairs.append(("Kalshi让球", f"<span style='color:#7c3aed;font-weight:600;'>{' | '.join(sp_parts)}</span>"))
         raw_odds_pairs.append(("热门总进球", jqs_str))
         raw_odds_pairs.append(("比分Top5", bf_str))
         odds_rows = [kv_row(lbl, val, i) for i, (lbl, val) in enumerate(raw_odds_pairs)]

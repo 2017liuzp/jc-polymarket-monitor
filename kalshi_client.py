@@ -347,10 +347,26 @@ def fetch_match_kalshi_data(
         if mkts:
             btts = _market_snapshot(mkts[0])
 
+    spreads: list[dict] = []
+    sp_ev = _match_event_to_teams(_get_events("SPREAD"), home_en, away_en, kickoff_ts)
+    if sp_ev:
+        for m in sp_ev.get("markets") or []:
+            snap = _market_snapshot(m)
+            lbl = snap["label"]
+            m_line = re.search(r"(\d+\.5)", f"{lbl} {m.get('title', '')}")
+            side = "home" if _team_match(home_en, lbl) and not _team_match(away_en, lbl) else (
+                "away" if _team_match(away_en, lbl) and not _team_match(home_en, lbl) else ""
+            )
+            if side and m_line:
+                snap["side"] = side
+                snap["line"] = m_line.group(1)
+                spreads.append(snap)
+
     return {
         "event_ticker": game_ev.get("event_ticker", ""),
         "title": game_ev.get("title", ""),
         "by_side": by_side,
         "totals": totals,
         "btts": btts,
+        "spreads": spreads,
     }
