@@ -1709,22 +1709,35 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict, line_markets: bool 
               if isinstance(v,(int,float)) and 0<=now_ts-v<900}
     waiting = accelerated = attempts = empty_leagues = 0
     borrowed = prev_cache.get("manual_day")==meter["day"]
-    # Spend at most one h2h credit on an uncovered early league per run.
+    # 7.5 小时内的联赛照旧全拉。更早的场次不再每轮只探 1 个联赛：
+    # 额度 >10 时，把 24 小时内未开赛、缓存已过期的联赛都列入胜平负。
+    # 仍按开赛先后花钱，并受每日上限和远场 25% 预留约束。亚盘/大小只在临场窗加拉。
     early_key = None
+    far_added = 0
     def migration_due(key):
         cache = league_cache.get(key,{})
         return legacy_prices(cache) and now_ts-cache.get("migration_attempt",-900)>=900
 
     if str(remaining).isdigit() and int(remaining) > 10:
-        early = sorted((m["kickoff_ts"],LEAGUE_TO_ODDS_API[m["league"]]) for m in jc_matches
-                       if m.get("league") in LEAGUE_TO_ODDS_API and m.get("kickoff_ts")
-                       and 27000 < m["kickoff_ts"]-now_ts <= 86400
-                       and LEAGUE_TO_ODDS_API[m["league"]] not in due_sports
-                       and (not due_sports or migration_due(LEAGUE_TO_ODDS_API[m["league"]]))
-                       and (migration_due(LEAGUE_TO_ODDS_API[m["league"]]) or now_ts-league_cache.get(LEAGUE_TO_ODDS_API[m["league"]],{}).get("ts",0)>=cache_ttl_sec))
-        if early:
-            due_sports.add(early[0][1])
-            early_key = early[0][1]
+        horizon = 24 * 3600
+        seen = set()
+        staged = []
+        for m in jc_matches:
+            key = LEAGUE_TO_ODDS_API.get(m.get("league"))
+            kick = m.get("kickoff_ts") or 0
+            left = kick - now_ts
+            if not key or key in due_sports or key in seen or not (window_hours * 3600 < left <= horizon):
+                continue
+            cached = league_cache.get(key) or {}
+            age = now_ts - cached.get("ts", 0)
+            if (cached.get("events") and cached.get("separate_books") and age < cache_ttl_sec
+                    and not migration_due(key)):
+                continue
+            seen.add(key)
+            staged.append((kick, key))
+        for _, key in sorted(staged):
+            due_sports.add(key)
+            far_added += 1
     fetched_now = []
     line_fetches = 0
     retry = prev_cache.get("quota_retry",0)
@@ -2019,6 +2032,8 @@ def fetch_odds_api_smart(jc_matches: list, prev_cache: dict, line_markets: bool 
         note += f" · {mode}胜平负请求{accelerated}个联赛"
     if line_fetches:
         note += f" · 临场补拉亚盘与大小球{line_fetches}个联赛"
+    if far_added:
+        note += f" · 24小时内早盘平博{far_added}个联赛"
     if borrowed:
         note += " · 今日已手动调用预留额度"
     if unmapped:

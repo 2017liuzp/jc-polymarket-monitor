@@ -98,6 +98,44 @@ class PinnacleLines(unittest.TestCase):
         m.fetch_odds_api_smart([game], cache, line_markets=True)
         self.assertEqual(get.call_count, 1)
 
+    @patch.dict(os.environ, {}, clear=True)
+    @patch.object(m, "ODDS_API_KEY", "demo")
+    @patch("time.time", return_value=NOW)
+    @patch("requests.get")
+    def test_day_slate_pulls_every_stale_league(self, get, clock):
+        get.return_value = Mock(status_code=200, headers={}, json=lambda: [])
+        games = [
+            {"league": "澳超", "kickoff_ts": NOW + 5 * 3600},
+            {"league": "英超", "kickoff_ts": NOW + 10 * 3600},
+            {"league": "西甲", "kickoff_ts": NOW + 12 * 3600},
+            {"league": "意甲", "kickoff_ts": NOW + 14 * 3600},
+        ]
+        fresh = {"ts": NOW - 600, "events": [{"euro": [2, 3, 4], "euro_updated": "t", "euro_pin": [2, 3, 4], "pin_updated": "t"}], "separate_books": True}
+        cache = {"remaining": "251", "leagues": {m.LEAGUE_TO_ODDS_API["西甲"]: fresh}}
+        _, _, note = m.fetch_odds_api_smart(games, cache)
+        pulled = [c.args[0].split("/")[-2] for c in get.call_args_list]
+        self.assertEqual(pulled, [
+            m.LEAGUE_TO_ODDS_API["澳超"],
+            m.LEAGUE_TO_ODDS_API["英超"],
+            m.LEAGUE_TO_ODDS_API["意甲"],
+        ])
+        self.assertTrue(all(c.kwargs["params"]["markets"] == "h2h" for c in get.call_args_list))
+        self.assertIn("24小时内早盘平博2个联赛", note)
+
+    @patch.dict(os.environ, {}, clear=True)
+    @patch.object(m, "ODDS_API_KEY", "demo")
+    @patch("time.time", return_value=NOW)
+    @patch("requests.get")
+    def test_low_balance_does_not_prefetch_the_slate(self, get, clock):
+        get.return_value = Mock(status_code=200, headers={}, json=lambda: [])
+        games = [
+            {"league": "澳超", "kickoff_ts": NOW + 5 * 3600},
+            {"league": "英超", "kickoff_ts": NOW + 10 * 3600},
+        ]
+        m.fetch_odds_api_smart(games, {"remaining": "10"})
+        self.assertEqual(get.call_count, 1)
+        self.assertIn("soccer_australia_aleague", get.call_args.args[0])
+
 
 if __name__ == "__main__":
     unittest.main()
