@@ -69,6 +69,8 @@ CN_TEAM_ALIASES = {
     "葡体": "葡萄牙体育", "米堡": "米德尔斯堡", "谢菲联": "谢菲尔德联",
     "马姆洛迪": "马梅洛迪", "马姆洛迪日落": "马梅洛迪日落", "维迪斯": "维特斯",
     "艾禾斯堡": "埃沃斯堡", "埃尔弗斯贝格": "埃沃斯堡", "艾尔弗斯贝格": "埃沃斯堡", "埃弗斯堡": "埃沃斯堡",
+    "加的夫城": "卡迪夫城", "加的夫": "卡迪夫城", "里斯本": "葡萄牙体育",
+    "雷克斯": "雷克瑟姆", "朴次茅斯": "朴茨茅斯",
 }
 
 
@@ -240,7 +242,7 @@ BJ_TZ = timezone(timedelta(hours=8))
 SNAPSHOT_FILE = "history_snapshot.json"
 RECORDS_FILE = "records.csv"
 WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
-ODDS_CACHE_HOURS = 3
+ODDS_CACHE_HOURS = max(1, int(os.getenv("ODDS_CACHE_HOURS", "1")))
 MAX_SPREAD_LINE = 2.5
 STRATEGY_WINDOW_HOURS = float(os.getenv("STRATEGY_WINDOW_HOURS", "6.5"))
 
@@ -324,8 +326,8 @@ TEAM_NAME_MAP = {
     "斯旺西": "swansea", "米尔沃尔": "millwall",
     "普雷斯顿": "preston", "布莱克本": "blackburn", "斯托克城": "stoke",
     "女王公园": "qpr", "女王巡游": "qpr", "女王公园巡游者": "qpr", "德比郡": "derby", "牛津联": "oxford",
-    "朴茨茅斯": "portsmouth", "卡迪夫城": "cardiff", "普利茅斯": "plymouth",
-    "伯明翰": "birmingham", "雷克瑟姆": "wrexham", "查尔顿": "charlton",
+    "朴茨茅斯": "portsmouth", "朴次茅斯": "portsmouth", "卡迪夫城": "cardiff", "加的夫城": "cardiff", "加的夫": "cardiff", "普利茅斯": "plymouth",
+    "伯明翰": "birmingham", "雷克瑟姆": "wrexham", "雷克斯": "wrexham", "查尔顿": "charlton",
     "博尔顿": "bolton", "林肯城": "lincoln", "罗瑟汉姆": "rotherham", "维冈": "wigan",
     "布莱克浦": "blackpool", "哈德斯菲": "huddersfield", "雷丁": "reading", "巴恩斯利": "barnsley", "彼得堡联": "peterborough",
     # 西甲 / 西乙
