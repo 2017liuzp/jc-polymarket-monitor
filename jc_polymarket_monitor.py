@@ -1933,6 +1933,102 @@ def diagnose_500_euro_asian(jc: dict) -> dict | None:
     }
 
 
+def compute_500_changes(jc: dict, prev_d: dict | None, init_d: dict | None) -> dict | None:
+    """Compute cross-round deltas for 500.com ah_500, ou_500, and ouzhi_500 vs prev and init."""
+    def _diff_against(ref: dict | None, label: str) -> tuple[dict | None, list[str], str]:
+        if not isinstance(ref, dict):
+            return None, [], ""
+        out: dict = {}
+        alerts: list[str] = []
+        parts: list[str] = []
+
+        cur_ah = jc.get("ah_500") if isinstance(jc.get("ah_500"), dict) else None
+        ref_ah = ref.get("ah_500") if isinstance(ref.get("ah_500"), dict) else None
+        if cur_ah and ref_ah:
+            c_cons = cur_ah.get("consensus") if isinstance(cur_ah.get("consensus"), dict) else {}
+            r_cons = ref_ah.get("consensus") if isinstance(ref_ah.get("consensus"), dict) else {}
+            c_line = c_cons.get("modal_live_line") if c_cons.get("modal_live_line") is not None else cur_ah.get("line")
+            r_line = r_cons.get("modal_live_line") if r_cons.get("modal_live_line") is not None else ref_ah.get("line")
+            c_fw = c_cons.get("fav_water")
+            r_fw = r_cons.get("fav_water")
+            ah_d: dict = {}
+            if c_line is not None and r_line is not None:
+                ld = round(float(c_line) - float(r_line), 2)
+                if abs(ld) >= 0.01:
+                    ah_d["line_delta"] = ld
+                    parts.append(f"500亚盘变盘{ld:+g}")
+                    if abs(ld) >= 0.25:
+                        alerts.append(f"500亚盘{label}变盘{ld:+g}")
+            if c_fw is not None and r_fw is not None:
+                fwd = round(float(c_fw) - float(r_fw), 3)
+                if abs(fwd) >= 0.02:
+                    ah_d["fav_water_delta"] = fwd
+                    parts.append(f"500亚盘让方水{fwd:+.2f}")
+                    if abs(fwd) >= 0.06:
+                        alerts.append(f"500亚盘{label}让方水{fwd:+.2f}")
+            if ah_d:
+                out["ah"] = ah_d
+
+        cur_ou = jc.get("ou_500") if isinstance(jc.get("ou_500"), dict) else None
+        ref_ou = ref.get("ou_500") if isinstance(ref.get("ou_500"), dict) else None
+        if cur_ou and ref_ou:
+            c_cons = cur_ou.get("consensus") if isinstance(cur_ou.get("consensus"), dict) else {}
+            r_cons = ref_ou.get("consensus") if isinstance(ref_ou.get("consensus"), dict) else {}
+            c_line = c_cons.get("modal_live_line") if c_cons.get("modal_live_line") is not None else cur_ou.get("line")
+            r_line = r_cons.get("modal_live_line") if r_cons.get("modal_live_line") is not None else ref_ou.get("line")
+            c_ow = c_cons.get("over_water")
+            r_ow = r_cons.get("over_water")
+            ou_d: dict = {}
+            if c_line is not None and r_line is not None:
+                ld = round(float(c_line) - float(r_line), 2)
+                if abs(ld) >= 0.01:
+                    ou_d["line_delta"] = ld
+                    parts.append(f"500大小变盘{ld:+g}")
+                    if abs(ld) >= 0.25:
+                        alerts.append(f"500大小{label}变盘{ld:+g}")
+            if c_ow is not None and r_ow is not None:
+                owd = round(float(c_ow) - float(r_ow), 3)
+                if abs(owd) >= 0.02:
+                    ou_d["over_water_delta"] = owd
+                    parts.append(f"500大球水{owd:+.2f}")
+                    if abs(owd) >= 0.06:
+                        alerts.append(f"500大球{label}水{owd:+.2f}")
+            if ou_d:
+                out["ou"] = ou_d
+
+        cur_oz = jc.get("ouzhi_500") if isinstance(jc.get("ouzhi_500"), dict) else None
+        ref_oz = ref.get("ouzhi_500") if isinstance(ref.get("ouzhi_500"), dict) else None
+        if cur_oz and ref_oz and cur_oz.get("live_avg") and ref_oz.get("live_avg"):
+            c_avg = cur_oz["live_avg"]
+            r_avg = ref_oz["live_avg"]
+            avg_d = [round(float(c_avg[i]) - float(r_avg[i]), 2) for i in range(3)]
+            if any(abs(x) >= 0.02 for x in avg_d):
+                oz_d: dict = {"live_avg_delta": avg_d}
+                fav_i = cur_oz.get("fav_idx")
+                if fav_i in (0, 1, 2) and abs(avg_d[fav_i]) >= 0.06:
+                    fav_lbl = ("主胜", "平局", "客胜")[fav_i]
+                    alerts.append(f"500欧指{label}{fav_lbl}{avg_d[fav_i]:+.2f}")
+                parts.append(f"500均欧{avg_d[0]:+.2f}/{avg_d[1]:+.2f}/{avg_d[2]:+.2f}")
+                out["ouzhi"] = oz_d
+
+        txt = f"{label}: " + " · ".join(parts) if parts else ""
+        return (out or None), alerts, txt
+
+    vs_prev, prev_alerts, prev_txt = _diff_against(prev_d, "较上轮")
+    same_init = (init_d is prev_d) or (
+        isinstance(init_d, dict) and isinstance(prev_d, dict)
+        and init_d.get("ah_500") == prev_d.get("ah_500")
+        and init_d.get("ouzhi_500") == prev_d.get("ouzhi_500")
+        and init_d.get("ou_500") == prev_d.get("ou_500")
+    )
+    vs_init, init_alerts, init_txt = (None, [], "") if same_init else _diff_against(init_d, "较初录")
+    if not vs_prev and not vs_init:
+        return None
+    alerts = list(dict.fromkeys(prev_alerts + init_alerts))
+    summary = " | ".join(t for t in (prev_txt, init_txt) if t)
+    return {"vs_prev": vs_prev, "vs_init": vs_init, "alerts": alerts, "summary": summary}
+
+
 def parse_500_shuju_html(html: str, home: str = "", away: str = "", kickoff_ts: float | None = None) -> dict | None:
     """Extract standings, H2H, recent form/handicap rate, and 4-day congestion from shuju-{fid}.shtml."""
     raw = html or ""
@@ -3527,6 +3623,12 @@ def detect_anomalies(jc: dict, init: dict, prev: dict, pm: dict | None, euro_fla
         di = (std_ch.get(k) or {}).get("d_index")
         if di is not None and abs(di) >= 8:
             reasons.append(f"必发{cn}指数{di:+d}")
+    c500 = jc.get("changes_500") if isinstance(jc.get("changes_500"), dict) else None
+    if c500 and c500.get("alerts"):
+        reasons.extend(c500["alerts"])
+    ea500 = jc.get("euro_ah_500") if isinstance(jc.get("euro_ah_500"), dict) else None
+    if ea500 and ea500.get("status") in ("盘硬水虚(欧亚倒挂)", "亚盘开浅(开软防冷)"):
+        reasons.append(ea500["status"])
     # Jingcai is a high-vig retail market: only surface large execution-price shifts, filter minor ripples
     base_had = init.get("had") or prev.get("had")
     prev_had = prev.get("had") if isinstance(prev, dict) else None
@@ -4049,6 +4151,7 @@ def _build_match_brief(it: dict) -> dict:
             if isinstance(jc.get("euro_ah_500"), dict) else None
         ),
         "fundamentals_500": (jc.get("shuju_500") or {}).get("summary") if isinstance(jc.get("shuju_500"), dict) else None,
+        "changes_500": (jc.get("changes_500") or {}).get("summary") if isinstance(jc.get("changes_500"), dict) else None,
         "ou_lean": (jc.get("ou_lean") or {}).get("text") or None,
         "bf_big_trades_ah": (jc.get("bf_big_trades_ah") or {}).get("summary_text") or None,
         "bf_big_trades_ou": (jc.get("bf_big_trades_ou") or {}).get("summary_text") or None,
@@ -5817,7 +5920,11 @@ def main():
                 init_d = dict(init_d, bf_snap=cur_bf_snap)
             if not init_d.get("bf_bm_snap") and cur_bf_bm_snap:
                 init_d = dict(init_d, bf_bm_snap=cur_bf_bm_snap)
+            for k500 in ("ah_500", "ou_500", "ouzhi_500", "shuju_500"):
+                if not init_d.get(k500) and jc.get(k500):
+                    init_d = dict(init_d, **{k500: jc[k500]})
 
+        jc["changes_500"] = compute_500_changes(jc, prev_d, init_d)
         anomalies = detect_anomalies(jc, init_d, prev_d, pm_data, euro_flag)
         if pm_data:
             pm_data["by_side"] = dict(zip(("home", "draw", "away"), extract_pm_hda(jc, pm_data)))

@@ -219,6 +219,29 @@ class TestFiveHundredFiveModules(unittest.TestCase):
         self.assertIn("欧亚倒挂预警", brief["euro_ah_500"])
         self.assertIn("双方近6次交战", brief["fundamentals_500"])
 
+    def test_compute_500_changes_and_anomaly_alert(self):
+        prev_d = {
+            "ah_500": {"consensus": {"modal_live_line": -0.5, "fav_water": 0.86}},
+            "ou_500": {"consensus": {"modal_live_line": 2.5, "over_water": 0.90}},
+            "ouzhi_500": {"live_avg": [1.85, 3.66, 3.70], "fav_idx": 0},
+        }
+        jc = {
+            "had": None, "hhad": None, "kelly_var": None, "pin_factor": None,
+            "ah_500": {"consensus": {"modal_live_line": -0.75, "fav_water": 0.96}},
+            "ou_500": {"consensus": {"modal_live_line": 2.75, "over_water": 0.97}},
+            "ouzhi_500": {"live_avg": [1.78, 3.72, 3.85], "fav_idx": 0},
+            "euro_ah_500": {"status": "盘硬水虚(欧亚倒挂)"},
+        }
+        chg = m.compute_500_changes(jc, prev_d, prev_d)
+        self.assertIsNotNone(chg)
+        self.assertIn("较上轮:", chg["summary"])
+        self.assertIn("500亚盘较上轮变盘-0.25", chg["alerts"])
+        self.assertIn("500欧指较上轮主胜-0.07", chg["alerts"])
+        jc["changes_500"] = chg
+        anomalies = m.detect_anomalies(jc, prev_d, prev_d, None, False)
+        self.assertIn("500亚盘较上轮变盘-0.25", anomalies)
+        self.assertIn("盘硬水虚(欧亚倒挂)", anomalies)
+
 
 if __name__ == "__main__":
     unittest.main()
