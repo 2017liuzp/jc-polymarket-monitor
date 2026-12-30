@@ -223,7 +223,11 @@ def strategy_report(rows):
         if n:
             stats[name] = f"单选 {hits}/{n} · 模拟ROI {pnl/n:+.1%} · 最大回撤 {drawdown:.2f} 单位"
     for code, label in zip("ABCD", ("热门不胜", "赢球未赢盘（含走水）", "反转热门负", "热门胜")):
-        observations = [outcome_check(r) for r in rows if r.get("risk_class") == code]
+        observations = [
+            outcome_check(r) for r in rows
+            if r.get("risk_class") == code
+            and not (code == "B" and r.get("asian_side") and r.get("asian_side") == r.get("risk_favorite"))
+        ]
         tested = [v for v in observations if v is not None]
         if tested:
             stats[code + label] = f"{sum(tested)}/{len(tested)}"

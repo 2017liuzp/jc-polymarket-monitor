@@ -19,7 +19,7 @@ jobs:
   sample:
     if: >-
       github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'schedule' && github.event.schedule != '37 3 * * 1' && vars.V4_SAMPLING == 'true') ||
+      ((github.event_name == 'schedule' && github.event.schedule != '37 3 * * 1') ||
        (github.event_name == 'workflow_dispatch' && inputs.task == '仅采集观察数据'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -32,7 +32,12 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install requests gspread google-auth
-      - run: python v4_sampler.py
+      - run: |
+          if [ "${{ vars.V4_SAMPLING }}" = "true" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python v4_sampler.py
+          else
+            python v4_sampler.py --closes-only
+          fi
         env:
           RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
           PROXY_500_URL: ${{ secrets.PROXY_500_URL }}

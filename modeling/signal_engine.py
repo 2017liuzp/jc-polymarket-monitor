@@ -844,9 +844,9 @@ def _blend_goal_distributions(
     if not (dc_pred and market_implied):
         return dc_pred or market_implied
 
-    base_w = (0.35 if tier == 1 else 0.45) if dc_mode.startswith("history_mle(") else (0.25 if tier == 1 else 0.35)
+    base_w = (0.30 if tier == 1 else 0.25) if dc_mode.startswith("history_mle(") else (0.20 if tier == 1 else 0.15)
     if market_implied.get("sources") == ["1X2"]:
-        w_g = min(0.50, base_w + 0.15)
+        w_g = min(0.45, base_w + 0.15)
     else:
         w_g = base_w
 

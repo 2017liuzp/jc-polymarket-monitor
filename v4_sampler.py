@@ -8,12 +8,15 @@ import market_v4 as market
 import jc_polymarket_monitor as monitor
 
 
-def collect(root=Path(".")):
+def collect(root=Path("."), closes_only=False):
     matches, _, day, err, session = monitor.fetch_jc_today()
     now = time.time()
     if err:
         raise RuntimeError(err)
     closes = market.save_closes(root / "records.csv", matches, day, now, monitor.CSV_FIELDS)
+    if closes_only:
+        print(f"V4: {closes} closing references (closes-only)")
+        return
     folder = root / "observations"
     path = folder / (day + ".jsonl")
     previous = {}
@@ -66,4 +69,5 @@ def collect(root=Path(".")):
 
 
 if __name__ == "__main__":
-    collect()
+    import sys
+    collect(closes_only="--closes-only" in sys.argv[1:])
