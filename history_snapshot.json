@@ -7,25 +7,9 @@
     "analysis": {}
   },
   "_500_breaker": {},
-  "_updated_at": "2026-12-30 10:38",
-  "_last_auto_run_ts": 1798598447.2341948,
-  "_bf_window": {
-    "标盘": {
-      "ids": [],
-      "latest": 0,
-      "recent": []
-    },
-    "大小": {
-      "ids": [],
-      "latest": 0,
-      "recent": []
-    },
-    "亚盘": {
-      "ids": [],
-      "latest": 0,
-      "recent": []
-    }
-  },
+  "_updated_at": "2026-12-30 11:04",
+  "_last_auto_run_ts": 1798599843.496649,
+  "_bf_window": {},
   "_odds_cache": {
     "daily": {
       "day": "2026-12-30",
