@@ -7,8 +7,8 @@
     "analysis": {}
   },
   "_500_breaker": {},
-  "_updated_at": "2026-12-31 14:36",
-  "_last_auto_run_ts": 1798699019.0585222,
+  "_updated_at": "2026-12-31 14:55",
+  "_last_auto_run_ts": 1798700168.15447,
   "_bf_window": {
     "标盘": {
       "ids": [],
@@ -1285,9 +1285,7 @@
     },
     "remaining": "182",
     "quota_retry": 0,
-    "probes": {
-      "soccer_australia_aleague": 1798698989.8540692
-    },
+    "probes": {},
     "manual_day": null,
     "backup": {
       "_daily": {
@@ -1308,8 +1306,8 @@
         "home": "中央海岸",
         "away": "墨尔本城",
         "league": "澳超",
-        "frozen_at": "2026-12-31 14:36",
-        "card_html": "\n        <div style=\"background:#ffffff;color:#37352f;border:1px solid #e9e7e4;border-top:3px solid #eb5757;border-radius:4px;margin:0 0 20px;\">\n          <div style=\"padding:10px 14px;background:#f7f6f3;border-bottom:1px solid #e9e7e4;line-height:1.45;\">\n            <div style=\"color:#6f6b63;font-size:12px;line-height:1.4;\">\n              <b style=\"color:#1b7ea8;\">周四001</b>　澳超　12-31 16:00　<span style=\"display:inline-block;color:#2b7a4b;background:#efedea;border:1px solid #e9e7e4;font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;\">临场</span>\n            </div>\n            <div style=\"font-size:17px;font-weight:600;color:#37352f;margin:3px 0;\">\n              中央海岸 <span style=\"color:#6f6b63;font-size:13px;font-weight:400;\">vs</span> 墨尔本城\n            </div>\n            <div><span style=\"display:inline-block;color:#b4690e;background:#efedea;border:1px solid #e9e7e4;font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;\">变更 · 值得关注</span><span style=\"display:inline-block;color:#1b7ea8;background:#efedea;border:1px solid #e9e7e4;font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;\">竞彩</span><span style=\"display:inline-block;color:#1b7ea8;background:#efedea;border:1px solid #e9e7e4;font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;\">捷报</span><span style=\"display:inline-block;color:#1b7ea8;background:#efedea;border:1px solid #e9e7e4;font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;\">必发</span><span style=\"display:inline-block;color:#1b7ea8;background:#efedea;border:1px solid #e9e7e4;font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;\">PM</span></div>\n          </div>\n          <div style=\"padding:4px 14px 14px;\">\n            <table role=\"presentation\" style=\"width:100%;table-layout:fixed;border-collapse:collapse;margin-bottom:7px;\"><tr><td style=\"width:100px;line-height:1.45;box-sizing:border-box;padding:6px 4px;vertical-align:top;border-bottom:1px solid #e9e7e4;color:#6f6b63;font-size:12px;\">数据质量</td><td style=\"padding:4px 10px 4px 6px;line-height:1.45;font-size:12px;vertical-align:top;border-bottom:1px solid #e9e7e4;text-align:left;overflow-wrap:anywhere;color:#37352f;\"><strong style=\"font-size:14px;margin-right:8px;color:#37352f;\">平博（The Odds API） · 有效欧赔 2/2 · PM有效 2/3 · 证据 B</strong><span style=\"display:inline-block;max-width:100%;vertical-align:top;line-height:1.6;font-size:12px;color:#6f6b63;\"></span></td></tr><tr><td style=\"width:100px;line-height:1.45;box-sizing:border-box;padding:6px 4px;vertical-align:top;border-bottom:1px solid #e9e7e4;color:#6f6b63;font-size:12px;\">价格锚公允概率</td><td style=\"padding:4px 10px 4px 6px;line-height:1.45;font-size:12px;vertical-align:top;border-bottom:1px solid #e9e7e4;text-align:left;overflow-wrap:anywhere;color:#37352f;\"><strong style=\"font-size:14px;margin-right:8px;color:#37352f;\">客胜 58.6%</strong><span style=\"display:inline-block;max-width:100%;vertical-align:top;line-height:1.6;font-size:12px;color:#6f6b63;\">最优EV 客 <strong style='color:#6f6b63;'>-9.2%</strong></span></td></tr><tr><td style=\"width:100px;line-height:1.45;box-sizing:border-box;padding:6px 4px;vertical-align:top;border-bottom:1px solid #e9e7e4;color:#6f6b63;font-size:12px;\">机构亚指倾向</td><td style=\"padding:4px 10px 4px 6px;line-height:1.45;font-size:12px;vertical-align:top;border-bottom:1px solid #e9e7e4;text-align:left;overflow-wrap:anywhere;color:#37352f;\"><strong style=\"font-size:14px;margin-right:8px;color:#37352f;\"><span style='color:#2b7a4b;'>利好上盘(升盘)</span></strong><span style=\"display:inline-block;max-width:100%;vertical-align:top;line-height:1.6;font-size:12px;color:#6f6b63;\">客队(上盘) 盘口加深 0.5→0.75</span></td></tr><tr><td style=\"width:100px;line-height:1.45;box-sizing:border-box;padding:6px 4px;vertical-align:top;border-bottom:1px solid #e9e7e4;color:#6f6b63;font-size:12px;\">资金面主信号</td><td style=\"padding:4px 10px 4px 6px;line-height:1.45;font-size:12px;vertical-align:top;border-bottom:1px solid #e9e7e4;text-align:left;overflow-wrap:anywhere;color:#37352f;\"><strong style=\"font-size:14px;margin-right:8px;color:#37352f;\">PM $5.7万</strong><span style=\"display:inline-block;max-width:100%;vertical-align:top;line-height:1.6;font-size:12px;color:#6f6b63;\">Melbourn 59.5% · OBI <strong style='color:#c43c3c;'>-0.32</strong><br/>模拟盈亏比（bf500，仅观察）主+10.3% / 平+53.4% / 客-23.4%</span></td></tr></table>\n            <div style=\"max-width:708px;padding:10px 14px;background:#f7f6f3;border:1px solid #e9e7e4;border-left:3px solid #2eaadc;border-radius:4px;margin:10px 0 14px;font-size:14px;line-height:1.65;color:#37352f;\">\n              <div style=\"font-size:13px;font-weight:600;color:#1b7ea8;margin-bottom:6px;\">AI 智能体深度研判</div>\n              <div style='background:#f7f6f3;border:1px solid #e9e7e4;border-radius:5px;padding:5px 8px;margin-bottom:6px;font-size:12px;color:#37352f;line-height:1.55;'>📜 <strong>观点演变：</strong><span style='white-space:normal;'>2026-12-31 12:30[临场] <strong>★★★客胜</strong></span> → <span style='white-space:normal;'>2026-12-31 13:12[临场] <strong>★★客不败</strong></span> → <span style='white-space:normal;'>2026-12-31 14:36[临场] <strong>★★主不败</strong></span> · 观点微调<div style='margin-top:3px;color:#6f6b63;font-size:12px;'>📊 关键数据变化(2026-12-31 12:30→2026-12-31 14:36)：必发总成交 $13.9万→$19.1万 &nbsp;|&nbsp; PM成交 $5,926→$2.2万 &nbsp;|&nbsp; 亚指变动：平博：主(+0.75) 2.07 | 客 1.85</div><br/><strong style='color:#1b7ea8;'>价格锚观点倾向：明显倾向客胜（3/3路，均值 主19.3%/平22.6%/客58.2%） · 动向：短线持平，暂以静态倾向参考</strong><br/>同源变化（主/平/客，百分点，赔率去水，PM按支持率）<br/>平博（The Odds API） 较12/31 13:13 -0.4 / +0.1 / +0.3<br/>综合欧赔（The Odds API） 较12/31 13:13 -0.1 / -0.2 / +0.3<br/>必发（The Odds API） 较12/31 13:13 +0.4 / -0.4 / -0.1<br/>多价格锚联合研判（采集时间±3分钟，主/平/客，变动≥0.5个百分点计方向）<br/>15/30/60分钟 · 暂无同源样本</div><div style='margin-bottom:6px;'><strong style='color:#1b7ea8;'>【胜平负记录】</strong>主不败</div><div style='margin-bottom:6px;'><strong style='color:#1b7ea8;'>【观点微调】</strong>★★防冷；竞彩让胜/让平；亚指：中央海岸水手 +0.75。</div><div style='margin-bottom:6px;'>周四001 大单未能唯一核对，请查看分盘口明细。PM客胜遭沉重卖压（OBI -0.32），竞彩主平负EV深负，机构借强队名气配低水升盘诱上意图未变。</div><div style='margin-bottom:6px;'><strong style='color:#1b7ea8;'>【实战策略与比分】</strong>防冷首选受让下盘（让胜），次选客胜赢球输盘（单挑让平）。综合底模高预期（3.05）及盘口升至3球，倾向大球。参考比分：1:1、1:2。</div><div style='margin-bottom:6px;'><strong style='color:#1b7ea8;'>【证据核对】</strong>主不败合成EV -4.97%(折合@2.02)；竞彩胜平负抽水偏深(单关负EV)，仅作方向研判；模型主/平/客 21.8% / 25.1% / 53.1%；替代价值参考：PMhome EV +14.7%</div>\n            </div>\n            <div style=\"font-size:13.5px;font-weight:600;color:#37352f;margin:12px 0 6px;\">竞彩与欧亚盘口明细</div>\n            <table style=\"width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;\">\n              <tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>竞彩胜平负</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>胜 <strong>4.47</strong> &nbsp;|&nbsp; 平 <strong>3.70</strong> &nbsp;|&nbsp; 负 <strong>1.55</strong></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>竞彩让球</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;font-weight:700;'>(+1)</span> 胜 <strong>2.10</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#c43c3c;font-weight:600;\">初↑0.04</span>)</span> &nbsp;|&nbsp; 平 <strong>3.40</strong> &nbsp;|&nbsp; 负 <strong>2.71</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#2b7a4b;font-weight:600;\">初↓0.07</span>)</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>欧赔参考</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;'>胜 <strong>4.67</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#c43c3c;\">上期↑0.01</span>)</span> &nbsp;|&nbsp; 平 <strong>4.06</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#c43c3c;\">上期↑0.04</span>)</span> &nbsp;|&nbsp; 负 <strong>1.61</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#2b7a4b;\">上期↓0.01</span>)</span><br/><span style='color:#6f6b63;font-size:12px;'>(平博 5.03/4.24/1.67)</span>（The Odds API）</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>平博价格锚</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#37352f;'>去水概率 主<strong>18.9%</strong> / 平<strong>22.6%</strong> / 客<strong>58.6%</strong> &nbsp;|&nbsp; 竞彩EV：主 <strong style='color:#c43c3c;'>-15.6%</strong> / 平 <strong style='color:#c43c3c;'>-16.5%</strong> / 客 <span style='color:#6f6b63;'>-9.2%</span></span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>捷报欧赔</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#2b7a4b;font-weight:600;'>初(3.90/3.7/1.83) -> 即(4.75/3.9/1.67) [主+0.85 平+0.20 客-0.16]</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>捷报亚指</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;font-weight:600;'>初(-0.5 | 0.98/0.83) -> 即(-0.5/1 | 1.03/0.78) [主水+0.05 客水-0.05]</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>500亚盘</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#37352f;font-weight:600;'>平博 初受半球/一球 0.910/0.910 → 即受半球/一球 1.070/0.850</span><br/><span style='color:#6f6b63;font-size:12px;'>主流16家(核7) 受半/一→受半/一 [升7/退0] · 客让核心均水0.81/受让1.04 · 让球方压低水(实盘防范)</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>500欧指</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;font-weight:600;'>百家欧指28家 初4.06/3.71/1.76→即4.72/4.06/1.62 [客胜降27/升0] · 概率离散0.010 · 凯利均0.93/高0.96</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>500大小</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#37352f;font-weight:600;'>平博 初3 1.02/0.80 → 即3 0.95/0.93</span><br/><span style='color:#6f6b63;font-size:12px;'>主流13家(核7) 2.75→3球 [升12/降0] · 大均水0.93/小均水0.90 · 集体升大球线配低水</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>500基本面</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#6f6b63;font-size:12px;'>主排名10 | 客排名5 | 双方近6次交战，中央海岸水手2胜2平2负，进6球，失6球，大球3次，小球3次 | 近10场，1胜3平6负 进11球 失22球 胜率10% 赢盘率30% 大球率60%；近10场，5胜2平3负 进12球 失10球 胜率50% 赢盘率50% 大球率40%</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>亚指倾向</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><strong style='color:#2b7a4b;'>利好上盘(升盘)</strong><br/><span style='color:#6f6b63;font-size:12px;'>(客队(上盘) 盘口加深 0.5→0.75)</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>凯利方差</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>胜 <span style='color:#37352f;font-weight:700;'>0.08</span> &nbsp;|&nbsp; 平 <span style='color:#37352f;font-weight:700;'>0.11</span> &nbsp;|&nbsp; 负 <span style='color:#37352f;font-weight:700;'>0.06</span><br/><span style='color:#6f6b63;font-size:12px;'>(≤0.04统一 / ≥0.15分歧)</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>必发买卖</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>主 <strong style='color:#1b7ea8;'>5.30</strong>/<span style='color:#c43c3c;'>5.40</span> &nbsp;|&nbsp; 平 <strong style='color:#1b7ea8;'>4.50</strong>/<span style='color:#c43c3c;'>4.60</span> &nbsp;|&nbsp; 客 <strong style='color:#1b7ea8;'>1.68</strong>/<span style='color:#c43c3c;'>1.69</span><br/><span style='color:#6f6b63;font-size:12px;'>(买Back / 卖Lay)</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>国际亚指</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;font-weight:600;'>平博：主(+0.75) 2.07 | 客 1.85</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>平博大小</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;font-weight:600;'>大3 1.95 | 小 1.93</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>Kalshi盘口</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;font-weight:600;'>18.5% / 22.5% / 59.5%</span> <span style='color:#6f6b63;font-size:12px;'>(量31,311 · OI 27,707 · 30m净主动 主+895(稳) 平+66(稳) 客+1540(稳))</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>Kalshi大小/进球</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#2b7a4b;font-weight:600;'>大1.5 82.5%<span style='color:#6f6b63;font-size:12px;'>(量18,719)</span> | 大2.5 61.5%<span style='color:#6f6b63;font-size:12px;'>(量16,242)</span> | 大3.5 38.5%<span style='color:#6f6b63;font-size:12px;'>(量27,270)</span> | 双方进球 59.5%<span style='color:#6f6b63;font-size:12px;'>(量2,374)</span></span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>Kalshi让球</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#37352f;font-weight:600;'>客-1.5 35.5%<span style='color:#6f6b63;font-size:12px;'>(量3,819)</span> | 客-2.5 17.5%<span style='color:#6f6b63;font-size:12px;'>(量1,969)</span> | 主-1.5 6.5%<span style='color:#6f6b63;font-size:12px;'>(量960)</span></span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>热门总进球</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>3球:<strong>3.65</strong> &nbsp;|&nbsp; 2球:<strong>4.10</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#c43c3c;\">上期↑0.05</span>)</span> &nbsp;|&nbsp; 4球:<strong>4.60</strong> &nbsp;|&nbsp; 5球:<strong>6.90</strong></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>比分Top5</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>1:2:<strong>6.80</strong> &nbsp;|&nbsp; 1:1:<strong>7.25</strong> &nbsp;|&nbsp; 0:2:<strong>8.00</strong> &nbsp;|&nbsp; 0:1:<strong>8.70</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#c43c3c;\">上期↑0.45</span>|<span style=\"color:#c43c3c;font-weight:600;\">初↑0.70</span>)</span> &nbsp;|&nbsp; 1:3:<strong>10.50</strong></td></tr>\n            </table>\n            <div style='background:#f7f6f3;border:1px solid #e9e7e4;border-left:4px solid #1b7ea8;border-radius:8px;padding:9px 12px;margin:8px 0;font-size:12.5px;color:#37352f;line-height:1.65;'><div style='font-weight:700;color:#1b7ea8;font-size:13px;margin-bottom:4px;'>📐 赛前量化模型 <span style='font-weight:400;color:#6f6b63;font-size:12px;'>[基本面融合 · Pinnacle]</span><span style='display:inline-block;background:#f2f8f4;color:#2b7a4b;border:1px solid #e9e7e4;padding:1px 7px;border-radius:10px;font-size:12px;font-weight:700;margin-left:6px;max-width:100%;box-sizing:border-box;'>🟢 冷门指数 28分 · 低风险</span><span style='display:inline-block;background:#efedea;color:#37352f;border:1px solid #e9e7e4;padding:1px 6px;border-radius:10px;font-size:12px;font-weight:700;margin-left:5px;max-width:100%;box-sizing:border-box;'>证据B级</span></div><div><strong>融合1X2：</strong>主 <b>21.8%</b> / 平 <b>25.1%</b> / 客 <b>53.1%</b> <span style='color:#6f6b63;font-size:12px;'>（底模 24.8% / 27.7% / 47.5%）</span></div><div style='margin-top:4px;color:#37352f;'>预期进球 <b>1.10 - 1.96</b>（大3.0球 36.4%） &nbsp;|&nbsp; 亚盘(主+0.75) 全赢<b>43.2%</b>/半赢0.0%/半输23.2%/全输<b>33.6%</b> 公平2.05/1.96</div><div style='margin-top:4px;color:#37352f;font-size:12px;'><strong>🎯 条件推演比分</strong> <span style='color:#6f6b63;'>[双方进球(58%) · 热门正路]</span>：<b>1:2</b>(9.9%) / <b>1:3</b>(6.5%) / <b>1:1</b>(10.8%)</div><div>未加权比分前三 1:1 (10.8%) / 1:2 (9.9%) / 0:2 (9.0%)</div><div>PM 主胜 · 理论EV +17.8% · 一份卖一价毛EV +14.7% · 净EV未核验</div><div>PM 客胜 · 理论EV -10.8% · 一份卖一价毛EV -11.6% · 净EV未核验</div><div style='margin-top:4px;color:#37352f;font-size:12px;'><strong>⚽ 大小球与总进球</strong>：大1.5球 <b>81%</b> · 大2.5球 <b>58%</b> · 大3.5球 <b>36%</b> &nbsp;|&nbsp; 高概率档 <b>2球</b>(22%) / <b>3球</b>(22%) / <b>4球</b>(17%) &nbsp;|&nbsp; PM大小 大1.5球 <b>82%</b> / 大2.5球 <b>62%</b><span style='color:#6f6b63;font-size:12px;'> · 离散D=1.03</span><div style='font-size:12px;color:#6f6b63;margin-top:2px;'>盘口轨迹：主流13家(核7) 2.75→3球 [升12/降0] · 大均水0.93/小均水0.90 · 集体升大球线配低水</div></div><div style='margin-top:4px;color:#6f6b63;font-size:12px;'><strong>🧩 盘口画像：</strong>高总球开放局 · 总球预期分歧:底模2.58球 vs 市场反推3.15球</div><div style='margin-top:5px;'><span style='display:inline-block;background:#f2f8f4;color:#2b7a4b;border:1px solid #e9e7e4;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'>💎 价值信号：PM 主胜 EV +14.7%（建议仓位 0.5% · BM收缩×0.64）</span></div><div style='margin-top:6px;padding-top:5px;border-top:1px dashed #bae6fd;font-size:12px;color:#6f6b63;line-height:1.5;'>注：市场反演与原始赔率同源，风险分不是概率；亚盘=亚洲让球盘（主-0.25即主让平半，对应客+0.25受让）；Kaunitz=跨市错价EV，Franck=必发vs欧赔领先差，LOB=必发挂牌与大单失衡度。</div></div>\n            <div style=\"border:1px solid #e9e7e4;border-radius:10px;overflow:hidden;margin:12px 0;font-size:13px;\">\n              <div style=\"background:#f2f8fb;padding:8px 12px;font-weight:700;color:#1b7ea8;border-bottom:1px solid #e9e7e4;\">\n                💎 Polymarket 全玩法资金面 <span style=\"font-weight:500;color:#1b7ea8;font-size:12px;margin-left:6px;\">总成交 $56,931 <span style=\"color:#2b7a4b;font-size:12px;\">(+28,435)</span></span>\n              </div>\n              <table style='width:100%;border-collapse:collapse;font-size:13px;background:#ffffff;max-width:100%;box-sizing:border-box;table-layout:fixed;'><tr style='background:#f7f6f3;color:#1b7ea8;font-size:12px;'><th style='padding:7px 3px;text-align:left;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>胜平负方向</th><th style='padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>支持率 / 价格</th><th style='padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>成交额</th><th style='padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>买盘深度</th><th style='padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>OBI</th></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>Central Coast Mariners FC</td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>18.5%<div style='font-size:12px;color:#6f6b63;'>$0.185 (买0.18/卖0.19)</div></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>$4,001 <span style=\"color:#2b7a4b;font-size:12px;\">(+2,800)</span></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>$13,099 <span style=\"color:#2b7a4b;font-size:12px;\">(+7,970)</span></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#c43c3c;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>-0.29 <span style=\"color:#2b7a4b;font-size:12px;\">(+0.21)</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>平局</td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>22.5%<div style='font-size:12px;color:#6f6b63;'>$0.225 (买0.22/卖0.23) · 仅观察</div></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>$1,745 <span style=\"color:#2b7a4b;font-size:12px;\">(+1,298)</span></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>$10,757 <span style=\"color:#2b7a4b;font-size:12px;\">(+4,984)</span></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#c43c3c;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>-0.27 <span style=\"color:#2b7a4b;font-size:12px;\">(+0.02)</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>Melbourne City FC</td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>59.5%<div style='font-size:12px;color:#6f6b63;'>$0.595 (买0.59/卖0.60)</div></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>$22,093 <span style=\"color:#2b7a4b;font-size:12px;\">(+15,966)</span></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>$30,610 <span style=\"color:#2b7a4b;font-size:12px;\">(+10,730)</span></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#c43c3c;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>-0.32 <span style=\"color:#c43c3c;font-size:12px;\">(-0.01)</span></td></tr></table><div style='background:#f7f6f3;border-top:1px solid #e9e7e4;padding:8px 12px;font-size:12.5px;line-height:1.75;color:#37352f;'><div style='font-weight:700;color:#37352f;margin-bottom:3px;'>📌 让球与受让球支持率（≤2.5球）</div><div style='margin-bottom:3px;'>• <strong>Melbourne City FC (-1.5)</strong>：让球 35.5% <span style=\"color:#c43c3c;font-size:12px;\">(-1.0%)</span> / 对手受让(+1.5) <strong>64.5%</strong> &nbsp;|&nbsp; 成交 <strong>$939</strong></div><div style='margin-bottom:3px;'>• <strong>Central Coast Mariners FC (-1.5)</strong>：让球 6.5% / 对手受让(+1.5) <strong>93.5%</strong> &nbsp;|&nbsp; 成交 <strong>$106</strong></div><div style='margin-bottom:3px;'>• <strong>Melbourne City FC (-2.5)</strong>：让球 17.5% <span style=\"color:#c43c3c;font-size:12px;\">(-1.0%)</span> / 对手受让(+2.5) <strong>82.5%</strong> &nbsp;|&nbsp; 成交 <strong>$13</strong></div><div style='margin-bottom:3px;'>• <strong>Central Coast Mariners FC (-2.5)</strong>：让球 1.8% / 对手受让(+2.5) <strong>98.2%</strong> &nbsp;|&nbsp; 成交 <strong>$11</strong></div></div><div style='background:#f7f6f3;border-top:1px solid #e9e7e4;padding:8px 12px;font-size:12.5px;line-height:1.85;color:#2b7a4b;'><strong style='color:#2b7a4b;'>⚽ PM大小球：</strong><span style='display:inline-block;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 6px;border-radius:4px;'>0.5球</span> <strong style='color:#2b7a4b;'>$473</strong> <span style='color:#2b7a4b;'>(大<strong>95.6%</strong>/小<strong>4.4%</strong>)</span></span><span style='display:inline-block;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 6px;border-radius:4px;'>MelbourneCityFC 0.5球</span> <strong style='color:#2b7a4b;'>$0</strong> <span style='color:#2b7a4b;'>(大<strong>88.5%</strong>/小<strong>11.5%</strong>)</span></span><span style='display:inline-block;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 6px;border-radius:4px;'>1.5球</span> <strong style='color:#2b7a4b;'>$4,501</strong> <span style='color:#2b7a4b;'>(大<strong>82.5%</strong>/小<strong>17.5%</strong>)</span></span><span style='display:inline-block;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 6px;border-radius:4px;'>MelbourneCityFC 1.5球</span> <strong style='color:#2b7a4b;'>$5</strong> <span style='color:#2b7a4b;'>(大<strong>61.5%</strong>/小<strong>38.5%</strong>)</span></span><span style='display:inline-block;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 6px;border-radius:4px;'>2.5球</span> <strong style='color:#2b7a4b;'>$5,067</strong> <span style='color:#2b7a4b;'>(大<strong>61.5%</strong>/小<strong>38.5%</strong>)</span></span><span style='display:inline-block;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 6px;border-radius:4px;'>MelbourneCityFC 2.5球</span> <strong style='color:#2b7a4b;'>$5</strong> <span style='color:#2b7a4b;'>(大<strong>33.0%</strong>/小<strong>67.0%</strong>)</span></span></div><div style='background:#f7f6f3;border-top:1px solid #e9e7e4;padding:7px 12px;font-size:12.5px;line-height:1.7;color:#37352f;'><strong style='color:#37352f;'>🤝 PM双方进球(BTTS)：</strong>是 <strong>59.5%</strong> / 否 <strong>40.5%</strong> &nbsp;|&nbsp; 成交 <strong>$508</strong></div><div style='background:#f7f6f3;border-top:1px solid #e9e7e4;padding:8px 12px;font-size:12.5px;line-height:1.85;'><strong style='color:#c43c3c;'>🎯 PM比分支持率与买量：</strong><span style='display:inline-block;margin:2px 8px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#c43c3c;font-weight:700;padding:1px 6px;border-radius:4px;'>1:1</span> <strong style='color:#c43c3c;'>10.5% <span style=\"color:#2b7a4b;font-size:12px;\">(+0.5%)</span></strong><span style='color:#37352f;'>($223 <span style=\"color:#2b7a4b;font-size:12px;\">(+95)</span>)</span></span><span style='display:inline-block;margin:2px 8px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#c43c3c;font-weight:700;padding:1px 6px;border-radius:4px;'>1:2</span> <strong style='color:#c43c3c;'>10.5%</strong><span style='color:#37352f;'>($132 <span style=\"color:#2b7a4b;font-size:12px;\">(+59)</span>)</span></span><span style='display:inline-block;margin:2px 8px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#c43c3c;font-weight:700;padding:1px 6px;border-radius:4px;'>0:2</span> <strong style='color:#c43c3c;'>8.5%</strong><span style='color:#37352f;'>($490 <span style=\"color:#2b7a4b;font-size:12px;\">(+13)</span>)</span></span><span style='display:inline-block;margin:2px 8px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#c43c3c;font-weight:700;padding:1px 6px;border-radius:4px;'>0:1</span> <strong style='color:#c43c3c;'>8.5%</strong><span style='color:#37352f;'>($196)</span></span><span style='display:inline-block;margin:2px 8px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#c43c3c;font-weight:700;padding:1px 6px;border-radius:4px;'>3:3</span> <strong style='color:#c43c3c;'>1.5%</strong><span style='color:#37352f;'>($3,023 <span style=\"color:#2b7a4b;font-size:12px;\">(+25)</span>)</span></span><span style='display:inline-block;margin:2px 8px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#c43c3c;font-weight:700;padding:1px 6px;border-radius:4px;'>0:3</span> <strong style='color:#c43c3c;'>5.9% <span style=\"color:#c43c3c;font-size:12px;\">(-0.1%)</span></strong><span style='color:#37352f;'>($1,238 <span style=\"color:#2b7a4b;font-size:12px;\">(+1,128)</span>)</span></span></div>\n            </div>\n    <div style=\"border:1px solid #e9e7e4;border-radius:8px;overflow:hidden;margin:8px 0;font-size:12px;\">\n      <div style=\"background:#f7f6f3;padding:5px 10px;font-weight:700;color:#b4690e;border-bottom:1px solid #e9e7e4;\">\n        🏦 500必发成交与大单分布 <span style=\"font-weight:400;color:#b4690e;\">(总成交：190,933 港币)</span>\n      </div>\n      <table style=\"width:100%;border-collapse:collapse;font-size:12px;background:#ffffff;max-width:100%;box-sizing:border-box;table-layout:fixed;\">\n        <tr style=\"background:#f7f6f3;color:#b4690e;font-size:12px;\">\n          <th style=\"padding:4px 3px;text-align:left;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">方向</th>\n          <th style=\"padding:4px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">必发比例</th>\n          <th style=\"padding:4px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">成交价</th>\n          <th style=\"padding:4px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">成交量</th>\n          <th style=\"padding:4px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">庄家盈亏</th>\n          <th style=\"padding:4px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">冷热</th>\n          <th style=\"padding:4px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">大单买/卖</th>\n        </tr>\n        \n        <tr>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">中央海岸水手</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">16.6%</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">5.4</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">31,704</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">19,731</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">-17</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-size:12px;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style='color:#2b7a4b;'>买1,505</span> / <span style='color:#c43c3c;'>卖111</span></td>\n        </tr>\n        <tr>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">平局</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">10.3%</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">4.5</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">19,761</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">102,009</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">-56</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-size:12px;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style='color:#2b7a4b;'>买190</span> / <span style='color:#c43c3c;'>卖0</span></td>\n        </tr>\n        <tr>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">墨尔本城</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">73.0%</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">1.69</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">139,468</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#c43c3c;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">-44,768</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">27</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-size:12px;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style='color:#2b7a4b;'>买226</span> / <span style='color:#c43c3c;'>卖9,052</span></td>\n        </tr>\n      </table>\n      <div style='padding:5px 8px;background:#f7f6f3;border-top:1px solid #e9e7e4;font-size:12px;color:#37352f;line-height:1.7;'><strong>🔥 最大单笔：</strong><span style='background:#fdf2f2;color:#c43c3c;font-weight:700;padding:1px 5px;border-radius:3px;'>客卖 3,556</span><span style='color:#6f6b63;font-size:12px;'>(13:55)</span> &nbsp;|&nbsp; <span style='background:#fdf2f2;color:#c43c3c;font-weight:700;padding:1px 5px;border-radius:3px;'>客卖 2,666</span><span style='color:#6f6b63;font-size:12px;'>(14:16)</span> &nbsp;|&nbsp; <span style='background:#fdf2f2;color:#c43c3c;font-weight:700;padding:1px 5px;border-radius:3px;'>客卖 1,626</span><span style='color:#6f6b63;font-size:12px;'>(14:13)</span> &nbsp;|&nbsp; <span style='background:#fdf2f2;color:#c43c3c;font-weight:700;padding:1px 5px;border-radius:3px;'>客卖 1,050</span><span style='color:#6f6b63;font-size:12px;'>(14:06)</span></div>\n    </div>\n    <div style=\"background:#ffffff;border:1px solid #e9e7e4;border-radius:10px;overflow:hidden;margin:12px 0;font-size:13px;\">\n      <div style=\"background:#f7f6f3;padding:8px 12px;font-weight:700;color:#37352f;border-bottom:1px solid #e9e7e4;\">\n        ⚖️ 三方概率与资金印证（竞彩 × 欧赔 × Polymarket）\n      </div>\n      <table style=\"width:100%;border-collapse:collapse;font-size:13px;background:#ffffff;max-width:100%;box-sizing:border-box;table-layout:fixed;\">\n        <tr style=\"background:#f7f6f3;color:#1b7ea8;font-size:12px;\">\n          <th style=\"padding:7px 3px;text-align:left;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">方向</th>\n          <th style=\"padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">竞彩隐含概率</th>\n          <th style=\"padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">欧赔隐含概率</th>\n          <th style=\"padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">PM 支持率 / OBI</th>\n        </tr>\n        \n        <tr style=\"background:#ffffff;\">\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">主胜 (中央海岸)</td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>19.6%</strong></td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#1b7ea8;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>19.2%</strong></td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>18.5%</strong> <span style='color:#c43c3c;font-size:12px;font-weight:600;'>(OBI -0.29)</span></td>\n        </tr>\n        <tr style=\"background:#f7f6f3;\">\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">平局</td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>23.7%</strong></td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#1b7ea8;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>22.8%</strong></td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style='color:#6f6b63;'>22.5% · 仅观察（未达有效门槛）</span></td>\n        </tr>\n        <tr style=\"background:#ffffff;\">\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">客胜 (墨尔本城)</td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>56.6%</strong></td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#1b7ea8;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>57.9%</strong></td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>59.5%</strong> <span style='color:#c43c3c;font-size:12px;font-weight:600;'>(OBI -0.32)</span></td>\n        </tr>\n      </table>\n      <div style='padding:8px 12px;background:#f7f6f3;color:#37352f;line-height:1.65;font-size:12.5px;border-top:1px solid #e9e7e4;'>ℹ️ <strong>常规格局</strong>：热门方向为客胜，概率差处于常规区间，结合亚指与临场水位判断。</div>\n    </div>\n    <div style=\"border:1px solid #e9e7e4;border-radius:8px;overflow:hidden;margin:8px 0;font-size:12.5px;\">\n      <div style=\"background:#f7f6f3;padding:6px 10px;font-weight:700;color:#37352f;font-size:13px;border-bottom:1px solid #e9e7e4;\">\n        👥 竞彩官方选号分布（胜平负 × 让球）&amp; 总进球/比分概率\n        <span style=\"font-weight:400;color:#1b7ea8;font-size:12px;margin-left:4px;\">(盈亏为负=庄家赔付压力)</span>\n      </div>\n      \n        <table style=\"width:100%;table-layout:fixed;border-collapse:collapse;font-size:12.5px;line-height:1.45;background:#ffffff;max-width:100%;box-sizing:border-box;\">\n          <tr style=\"background:#f7f6f3;color:#1b7ea8;font-size:12px;\">\n            <th style=\"width:26%;padding:5px 3px;text-align:left;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">胜平负</th>\n            <th style=\"width:17%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">概率</th>\n            <th style=\"width:17%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">支持率</th>\n            <th style=\"width:18%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">差异</th>\n            <th style=\"width:22%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">模拟盈亏</th>\n          </tr>\n          \n        <tr style=\"background:#ffffff;\">\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">主(中央海岸)</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#6f6b63;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">19.6%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">31.0%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style=\"background:#fdf2f2;color:#c43c3c;font-weight:700;padding:1px 5px;border-radius:3px;\">+11.4%</span></td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#c43c3c;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">-38.57%</td>\n        </tr>\n        <tr style=\"background:#f7f6f3;\">\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">平局</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#6f6b63;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">23.7%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">26.0%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style=\"background:transparent;color:#6f6b63;font-weight:700;padding:1px 5px;border-radius:3px;\">+2.3%</span></td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">+3.80%</td>\n        </tr>\n        <tr style=\"background:#ffffff;\">\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">客(墨尔本城)</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#6f6b63;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">56.6%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">43.0%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style=\"background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 5px;border-radius:3px;\">-13.6%</span></td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">+33.35%</td>\n        </tr>\n        </table>\n        <table style=\"width:100%;table-layout:fixed;border-collapse:collapse;font-size:12.5px;line-height:1.45;background:#ffffff;border-top:1.5px solid #e9e7e4;max-width:100%;box-sizing:border-box;\">\n          <tr style=\"background:#f7f6f3;color:#1b7ea8;font-size:12px;\">\n            <th style=\"width:26%;padding:5px 3px;text-align:left;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">让球(+1)</th>\n            <th style=\"width:17%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">概率</th>\n            <th style=\"width:17%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">支持率</th>\n            <th style=\"width:18%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">差异</th>\n            <th style=\"width:22%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">模拟盈亏</th>\n          </tr>\n          \n        <tr style=\"background:#ffffff;\">\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">让(+1)胜</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#6f6b63;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">41.8%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">36.0%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style=\"background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 5px;border-radius:3px;\">-5.8%</span></td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">+24.40%</td>\n        </tr>\n        <tr style=\"background:#f7f6f3;\">\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">让(+1)平</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#6f6b63;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">25.8%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">31.0%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style=\"background:#fdf2f2;color:#c43c3c;font-weight:700;padding:1px 5px;border-radius:3px;\">+5.2%</span></td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#c43c3c;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">-5.40%</td>\n        </tr>\n        <tr style=\"background:#ffffff;\">\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">让(+1)负</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#6f6b63;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">32.4%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">33.0%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style=\"background:transparent;color:#6f6b63;font-weight:700;padding:1px 5px;border-radius:3px;\">+0.6%</span></td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">+10.57%</td>\n        </tr>\n        </table><div style='padding:6px 10px;background:#f7f6f3;border-top:1px solid #e9e7e4;font-size:12px;color:#37352f;line-height:1.6;'><strong style='color:#1b7ea8;'>⚽ 总进球Top5：</strong><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>3球</span> <b>21.8%</b><span style='color:#6f6b63;font-size:12px;'>(@3.65)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>2球</span> <b>19.4%</b><span style='color:#6f6b63;font-size:12px;'>(@4.10)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>4球</span> <b>17.3%</b><span style='color:#6f6b63;font-size:12px;'>(@4.60)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>5球</span> <b>11.6%</b><span style='color:#6f6b63;font-size:12px;'>(@6.90)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>1球</span> <b>11.4%</b><span style='color:#6f6b63;font-size:12px;'>(@7.00)</span></span></div><div style='padding:6px 10px;background:#f7f6f3;border-top:1px solid #e9e7e4;font-size:12px;color:#37352f;line-height:1.6;'><strong style='color:#1b7ea8;'>🎯 比分Top5：</strong><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>1:2</span> <b>10.5%</b><span style='color:#6f6b63;font-size:12px;'>(@6.80)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>1:1</span> <b>9.9%</b><span style='color:#6f6b63;font-size:12px;'>(@7.25)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>0:2</span> <b>9.0%</b><span style='color:#6f6b63;font-size:12px;'>(@8.00)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>0:1</span> <b>8.2%</b><span style='color:#6f6b63;font-size:12px;'>(@8.70)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>1:3</span> <b>6.8%</b><span style='color:#6f6b63;font-size:12px;'>(@10.50)</span></span></div>\n    </div>\n          </div>\n        </div>"
+        "frozen_at": "2026-12-31 14:55",
+        "card_html": "\n        <div style=\"background:#ffffff;color:#37352f;border:1px solid #e9e7e4;border-top:3px solid #eb5757;border-radius:4px;margin:0 0 20px;\">\n          <div style=\"padding:10px 14px;background:#f7f6f3;border-bottom:1px solid #e9e7e4;line-height:1.45;\">\n            <div style=\"color:#6f6b63;font-size:12px;line-height:1.4;\">\n              <b style=\"color:#1b7ea8;\">周四001</b>　澳超　12-31 16:00　<span style=\"display:inline-block;color:#2b7a4b;background:#efedea;border:1px solid #e9e7e4;font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;\">临场</span>\n            </div>\n            <div style=\"font-size:17px;font-weight:600;color:#37352f;margin:3px 0;\">\n              中央海岸 <span style=\"color:#6f6b63;font-size:13px;font-weight:400;\">vs</span> 墨尔本城\n            </div>\n            <div><span style=\"display:inline-block;color:#b4690e;background:#efedea;border:1px solid #e9e7e4;font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;\">变更 · 值得关注</span><span style=\"display:inline-block;color:#1b7ea8;background:#efedea;border:1px solid #e9e7e4;font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;\">竞彩</span><span style=\"display:inline-block;color:#1b7ea8;background:#efedea;border:1px solid #e9e7e4;font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;\">捷报</span><span style=\"display:inline-block;color:#1b7ea8;background:#efedea;border:1px solid #e9e7e4;font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;\">必发</span><span style=\"display:inline-block;color:#1b7ea8;background:#efedea;border:1px solid #e9e7e4;font-size:12px;line-height:1.4;padding:1px 6px;margin:1px 4px 1px 0;border-radius:4px;font-weight:500;\">PM</span></div>\n          </div>\n          <div style=\"padding:4px 14px 14px;\">\n            <table role=\"presentation\" style=\"width:100%;table-layout:fixed;border-collapse:collapse;margin-bottom:7px;\"><tr><td style=\"width:100px;line-height:1.45;box-sizing:border-box;padding:6px 4px;vertical-align:top;border-bottom:1px solid #e9e7e4;color:#6f6b63;font-size:12px;\">数据质量</td><td style=\"padding:4px 10px 4px 6px;line-height:1.45;font-size:12px;vertical-align:top;border-bottom:1px solid #e9e7e4;text-align:left;overflow-wrap:anywhere;color:#37352f;\"><strong style=\"font-size:14px;margin-right:8px;color:#37352f;\">平博（The Odds API） · 有效欧赔 2/2 · PM有效 2/3 · 证据 B</strong><span style=\"display:inline-block;max-width:100%;vertical-align:top;line-height:1.6;font-size:12px;color:#6f6b63;\"></span></td></tr><tr><td style=\"width:100px;line-height:1.45;box-sizing:border-box;padding:6px 4px;vertical-align:top;border-bottom:1px solid #e9e7e4;color:#6f6b63;font-size:12px;\">价格锚公允概率</td><td style=\"padding:4px 10px 4px 6px;line-height:1.45;font-size:12px;vertical-align:top;border-bottom:1px solid #e9e7e4;text-align:left;overflow-wrap:anywhere;color:#37352f;\"><strong style=\"font-size:14px;margin-right:8px;color:#37352f;\">客胜 58.6%</strong><span style=\"display:inline-block;max-width:100%;vertical-align:top;line-height:1.6;font-size:12px;color:#6f6b63;\">最优EV 客 <strong style='color:#6f6b63;'>-9.2%</strong></span></td></tr><tr><td style=\"width:100px;line-height:1.45;box-sizing:border-box;padding:6px 4px;vertical-align:top;border-bottom:1px solid #e9e7e4;color:#6f6b63;font-size:12px;\">机构亚指倾向</td><td style=\"padding:4px 10px 4px 6px;line-height:1.45;font-size:12px;vertical-align:top;border-bottom:1px solid #e9e7e4;text-align:left;overflow-wrap:anywhere;color:#37352f;\"><strong style=\"font-size:14px;margin-right:8px;color:#37352f;\"><span style='color:#2b7a4b;'>利好上盘(升盘)</span></strong><span style=\"display:inline-block;max-width:100%;vertical-align:top;line-height:1.6;font-size:12px;color:#6f6b63;\">客队(上盘) 盘口加深 0.5→0.75</span></td></tr><tr><td style=\"width:100px;line-height:1.45;box-sizing:border-box;padding:6px 4px;vertical-align:top;border-bottom:1px solid #e9e7e4;color:#6f6b63;font-size:12px;\">资金面主信号</td><td style=\"padding:4px 10px 4px 6px;line-height:1.45;font-size:12px;vertical-align:top;border-bottom:1px solid #e9e7e4;text-align:left;overflow-wrap:anywhere;color:#37352f;\"><strong style=\"font-size:14px;margin-right:8px;color:#37352f;\">PM $7.0万</strong><span style=\"display:inline-block;max-width:100%;vertical-align:top;line-height:1.6;font-size:12px;color:#6f6b63;\">Melbourn 59.5% · OBI <strong style='color:#c43c3c;'>-0.32</strong><br/>模拟盈亏比（bf500，仅观察）主+11.6% / 平+53.7% / 客-23.4%</span></td></tr></table>\n            <div style=\"max-width:708px;padding:10px 14px;background:#f7f6f3;border:1px solid #e9e7e4;border-left:3px solid #2eaadc;border-radius:4px;margin:10px 0 14px;font-size:14px;line-height:1.65;color:#37352f;\">\n              <div style=\"font-size:13px;font-weight:600;color:#1b7ea8;margin-bottom:6px;\">AI 智能体深度研判</div>\n              <div style='background:#f7f6f3;border:1px solid #e9e7e4;border-radius:5px;padding:5px 8px;margin-bottom:6px;font-size:12px;color:#37352f;line-height:1.55;'>📜 <strong>观点演变：</strong><span style='white-space:normal;'>2026-12-31 12:30[临场] <strong>★★★客胜</strong></span> → <span style='white-space:normal;'>2026-12-31 13:12[临场] <strong>★★客不败</strong></span> → <span style='white-space:normal;'>2026-12-31 14:36[临场] <strong>★★主不败</strong></span> → <span style='white-space:normal;'>2026-12-31 14:55[临场] <strong>★★主不败</strong></span> · 观点延续<div style='margin-top:3px;color:#6f6b63;font-size:12px;'>📊 关键数据变化(2026-12-31 12:30→2026-12-31 14:55)：必发总成交 $13.9万→$19.5万 &nbsp;|&nbsp; PM成交 $5,926→$2.3万 &nbsp;|&nbsp; 亚指变动：平博：主(+0.75) 2.07 | 客 1.85</div><br/><strong style='color:#1b7ea8;'>价格锚观点倾向：明显倾向客胜（3/3路，均值 主19.3%/平22.6%/客58.2%） · 动向：短线持平，暂以静态倾向参考</strong><br/>同源变化（主/平/客，百分点，赔率去水，PM按支持率）<br/>平博（The Odds API） 较12/31 14:36 持平<br/>综合欧赔（The Odds API） 较12/31 14:36 持平<br/>必发（The Odds API） 较12/31 14:36 持平<br/>多价格锚联合研判（采集时间±3分钟，主/平/客，变动≥0.5个百分点计方向）<br/>15/30/60分钟 · 暂无同源样本</div><div style='margin-bottom:6px;'><strong style='color:#1b7ea8;'>【胜平负记录】</strong>主不败</div><div style='margin-bottom:6px;'><strong style='color:#1b7ea8;'>【观点延续】</strong><strong style='color:#1b7ea8;'>【评级与倾向】</strong>★★防冷；竞彩让胜/让平；亚指：中央海岸水手受让+0.75。周四001 大单未能唯一核对，请查看分盘口明细；主客近10场1胜3平6负、客5胜2平3负。亚盘客让半一低水，深盘防赢球输盘。参考1:1、1:2。</div><div style='margin-bottom:6px;'><strong style='color:#1b7ea8;'>【证据核对】</strong>主不败合成EV -4.97%(折合@2.02)；竞彩胜平负抽水偏深(单关负EV)，仅作方向研判；模型主/平/客 21.8% / 25.1% / 53.1%；替代价值参考：PMhome EV +14.7%</div>\n            </div>\n            <div style=\"font-size:13.5px;font-weight:600;color:#37352f;margin:12px 0 6px;\">竞彩与欧亚盘口明细</div>\n            <table style=\"width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;\">\n              <tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>竞彩胜平负</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>胜 <strong>4.47</strong> &nbsp;|&nbsp; 平 <strong>3.70</strong> &nbsp;|&nbsp; 负 <strong>1.55</strong></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>竞彩让球</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;font-weight:700;'>(+1)</span> 胜 <strong>2.10</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#c43c3c;font-weight:600;\">初↑0.04</span>)</span> &nbsp;|&nbsp; 平 <strong>3.40</strong> &nbsp;|&nbsp; 负 <strong>2.71</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#2b7a4b;font-weight:600;\">初↓0.07</span>)</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>欧赔参考</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;'>胜 <strong>4.67</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#c43c3c;font-weight:600;\">初↑0.01</span>)</span> &nbsp;|&nbsp; 平 <strong>4.06</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#c43c3c;font-weight:600;\">初↑0.04</span>)</span> &nbsp;|&nbsp; 负 <strong>1.61</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#2b7a4b;font-weight:600;\">初↓0.01</span>)</span><br/><span style='color:#6f6b63;font-size:12px;'>(平博 5.03/4.24/1.67)</span>（The Odds API）</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>平博价格锚</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#37352f;'>去水概率 主<strong>18.9%</strong> / 平<strong>22.6%</strong> / 客<strong>58.6%</strong> &nbsp;|&nbsp; 竞彩EV：主 <strong style='color:#c43c3c;'>-15.6%</strong> / 平 <strong style='color:#c43c3c;'>-16.5%</strong> / 客 <span style='color:#6f6b63;'>-9.2%</span></span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>捷报欧赔</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#2b7a4b;font-weight:600;'>初(3.90/3.7/1.83) -> 即(4.75/3.9/1.67) [主+0.85 平+0.20 客-0.16]</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>捷报亚指</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;font-weight:600;'>初(-0.5 | 0.98/0.83) -> 即(-0.5/1 | 1.03/0.78) [主水+0.05 客水-0.05]</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>500亚盘</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#37352f;font-weight:600;'>平博 初受半球/一球 0.910/0.910 → 即受半球/一球 1.060/0.850</span><br/><span style='color:#6f6b63;font-size:12px;'>主流16家(核7) 受半/一→受半/一 [升7/退0] · 客让核心均水0.82/受让1.02 · 让球方压低水(实盘防范)</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>500欧指</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;font-weight:600;'>百家欧指28家 初4.06/3.71/1.76→即4.69/4.05/1.62 [客胜降27/升0] · 概率离散0.011 · 凯利均0.92/高0.96</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>500大小</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#37352f;font-weight:600;'>平博 初3 1.02/0.80 → 即3 0.95/0.93</span><br/><span style='color:#6f6b63;font-size:12px;'>主流13家(核7) 2.75→3球 [升12/降0] · 大均水0.95/小均水0.89 · 集体升大球线配低水</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>500基本面</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#6f6b63;font-size:12px;'>主排名10 | 客排名5 | 双方近6次交战，中央海岸水手2胜2平2负，进6球，失6球，大球3次，小球3次 | 近10场，1胜3平6负 进11球 失22球 胜率10% 赢盘率30% 大球率60%；近10场，5胜2平3负 进12球 失10球 胜率50% 赢盘率50% 大球率40%</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>亚指倾向</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><strong style='color:#2b7a4b;'>利好上盘(升盘)</strong><br/><span style='color:#6f6b63;font-size:12px;'>(客队(上盘) 盘口加深 0.5→0.75)</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>凯利方差</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>胜 <span style='color:#37352f;font-weight:700;'>0.08</span> &nbsp;|&nbsp; 平 <span style='color:#37352f;font-weight:700;'>0.11</span> &nbsp;|&nbsp; 负 <span style='color:#37352f;font-weight:700;'>0.06</span><br/><span style='color:#6f6b63;font-size:12px;'>(≤0.04统一 / ≥0.15分歧)</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>必发买卖</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>主 <strong style='color:#1b7ea8;'>5.30</strong>/<span style='color:#c43c3c;'>5.40</span> &nbsp;|&nbsp; 平 <strong style='color:#1b7ea8;'>4.50</strong>/<span style='color:#c43c3c;'>4.60</span> &nbsp;|&nbsp; 客 <strong style='color:#1b7ea8;'>1.68</strong>/<span style='color:#c43c3c;'>1.69</span><br/><span style='color:#6f6b63;font-size:12px;'>(买Back / 卖Lay)</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>国际亚指</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;font-weight:600;'>平博：主(+0.75) 2.07 | 客 1.85</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>平博大小</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;font-weight:600;'>大3 1.95 | 小 1.93</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>Kalshi盘口</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#1b7ea8;font-weight:600;'>18.5% / 22.5% / 59.5%</span> <span style='color:#6f6b63;font-size:12px;'>(量47,217 · OI 41,409 · 30m净主动 主+486(稳) 平+1205(稳) 客+12031(稳))</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>Kalshi大小/进球</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#2b7a4b;font-weight:600;'>大1.5 82.5%<span style='color:#6f6b63;font-size:12px;'>(量18,794)</span> | 大2.5 60.5%<span style='color:#6f6b63;font-size:12px;'>(量16,775)</span> | 大3.5 37.5%<span style='color:#6f6b63;font-size:12px;'>(量29,048)</span> | 双方进球 59.5%<span style='color:#6f6b63;font-size:12px;'>(量2,512)</span></span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>Kalshi让球</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'><span style='color:#37352f;font-weight:600;'>客-1.5 35.0%<span style='color:#6f6b63;font-size:12px;'>(量4,051)</span> | 客-2.5 17.0%<span style='color:#6f6b63;font-size:12px;'>(量2,133)</span> | 主-1.5 6.5%<span style='color:#6f6b63;font-size:12px;'>(量960)</span></span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>热门总进球</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>3球:<strong>3.65</strong> &nbsp;|&nbsp; 2球:<strong>4.10</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#c43c3c;font-weight:600;\">初↑0.05</span>)</span> &nbsp;|&nbsp; 4球:<strong>4.60</strong> &nbsp;|&nbsp; 5球:<strong>6.90</strong></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;width:28%;color:#6f6b63;font-weight:700;font-size:12.5px;vertical-align:top;white-space:normal;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>比分Top5</td><td style='padding:7px 3px;color:#37352f;font-size:13px;line-height:1.65;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>1:2:<strong>6.80</strong> &nbsp;|&nbsp; 1:1:<strong>7.25</strong> &nbsp;|&nbsp; 0:2:<strong>8.00</strong> &nbsp;|&nbsp; 0:1:<strong>8.70</strong><span style=\"font-size:12px;margin-left:1px;\">(<span style=\"color:#c43c3c;font-weight:600;\">初↑0.70</span>)</span> &nbsp;|&nbsp; 1:3:<strong>10.50</strong></td></tr>\n            </table>\n            <div style='background:#f7f6f3;border:1px solid #e9e7e4;border-left:4px solid #1b7ea8;border-radius:8px;padding:9px 12px;margin:8px 0;font-size:12.5px;color:#37352f;line-height:1.65;'><div style='font-weight:700;color:#1b7ea8;font-size:13px;margin-bottom:4px;'>📐 赛前量化模型 <span style='font-weight:400;color:#6f6b63;font-size:12px;'>[基本面融合 · Pinnacle]</span><span style='display:inline-block;background:#f2f8f4;color:#2b7a4b;border:1px solid #e9e7e4;padding:1px 7px;border-radius:10px;font-size:12px;font-weight:700;margin-left:6px;max-width:100%;box-sizing:border-box;'>🟢 冷门指数 28分 · 低风险</span><span style='display:inline-block;background:#efedea;color:#37352f;border:1px solid #e9e7e4;padding:1px 6px;border-radius:10px;font-size:12px;font-weight:700;margin-left:5px;max-width:100%;box-sizing:border-box;'>证据B级</span></div><div><strong>融合1X2：</strong>主 <b>21.8%</b> / 平 <b>25.1%</b> / 客 <b>53.1%</b> <span style='color:#6f6b63;font-size:12px;'>（底模 24.8% / 27.7% / 47.5%）</span></div><div style='margin-top:4px;color:#37352f;'>预期进球 <b>1.10 - 1.96</b>（大3.0球 36.4%） &nbsp;|&nbsp; 亚盘(主+0.75) 全赢<b>43.2%</b>/半赢0.0%/半输23.2%/全输<b>33.6%</b> 公平2.05/1.96</div><div style='margin-top:4px;color:#37352f;font-size:12px;'><strong>🎯 条件推演比分</strong> <span style='color:#6f6b63;'>[双方进球(58%) · 热门正路]</span>：<b>1:2</b>(9.9%) / <b>1:3</b>(6.5%) / <b>1:1</b>(10.8%)</div><div>未加权比分前三 1:1 (10.8%) / 1:2 (9.9%) / 0:2 (9.0%)</div><div>PM 主胜 · 理论EV +17.8% · 一份卖一价毛EV +14.7% · 净EV未核验</div><div>PM 客胜 · 理论EV -10.8% · 一份卖一价毛EV -11.6% · 净EV未核验</div><div style='margin-top:4px;color:#37352f;font-size:12px;'><strong>⚽ 大小球与总进球</strong>：大1.5球 <b>81%</b> · 大2.5球 <b>58%</b> · 大3.5球 <b>36%</b> &nbsp;|&nbsp; 高概率档 <b>2球</b>(22%) / <b>3球</b>(22%) / <b>4球</b>(17%) &nbsp;|&nbsp; PM大小 大1.5球 <b>82%</b> / 大2.5球 <b>60%</b><span style='color:#6f6b63;font-size:12px;'> · 离散D=1.03</span><div style='font-size:12px;color:#6f6b63;margin-top:2px;'>盘口轨迹：主流13家(核7) 2.75→3球 [升12/降0] · 大均水0.95/小均水0.89 · 集体升大球线配低水</div></div><div style='margin-top:4px;color:#6f6b63;font-size:12px;'><strong>🧩 盘口画像：</strong>高总球开放局 · 总球预期分歧:底模2.58球 vs 市场反推3.15球</div><div style='margin-top:5px;'><span style='display:inline-block;background:#f2f8f4;color:#2b7a4b;border:1px solid #e9e7e4;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'>💎 价值信号：PM 主胜 EV +14.7%（建议仓位 0.5% · BM收缩×0.64）</span></div><div style='margin-top:6px;padding-top:5px;border-top:1px dashed #bae6fd;font-size:12px;color:#6f6b63;line-height:1.5;'>注：市场反演与原始赔率同源，风险分不是概率；亚盘=亚洲让球盘（主-0.25即主让平半，对应客+0.25受让）；Kaunitz=跨市错价EV，Franck=必发vs欧赔领先差，LOB=必发挂牌与大单失衡度。</div></div>\n            <div style=\"border:1px solid #e9e7e4;border-radius:10px;overflow:hidden;margin:12px 0;font-size:13px;\">\n              <div style=\"background:#f2f8fb;padding:8px 12px;font-weight:700;color:#1b7ea8;border-bottom:1px solid #e9e7e4;\">\n                💎 Polymarket 全玩法资金面 <span style=\"font-weight:500;color:#1b7ea8;font-size:12px;margin-left:6px;\">总成交 $69,924 <span style=\"color:#2b7a4b;font-size:12px;\">(+12,993)</span></span>\n              </div>\n              <table style='width:100%;border-collapse:collapse;font-size:13px;background:#ffffff;max-width:100%;box-sizing:border-box;table-layout:fixed;'><tr style='background:#f7f6f3;color:#1b7ea8;font-size:12px;'><th style='padding:7px 3px;text-align:left;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>胜平负方向</th><th style='padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>支持率 / 价格</th><th style='padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>成交额</th><th style='padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>买盘深度</th><th style='padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>OBI</th></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>Central Coast Mariners FC</td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>18.5%<div style='font-size:12px;color:#6f6b63;'>$0.185 (买0.18/卖0.19)</div></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>$7,063 <span style=\"color:#2b7a4b;font-size:12px;\">(+3,062)</span></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>$13,435 <span style=\"color:#2b7a4b;font-size:12px;\">(+336)</span></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#c43c3c;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>-0.31 <span style=\"color:#c43c3c;font-size:12px;\">(-0.02)</span></td></tr><tr style='background:#f7f6f3;'><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>平局</td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>22.5%<div style='font-size:12px;color:#6f6b63;'>$0.225 (买0.22/卖0.23) · 仅观察</div></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>$1,921 <span style=\"color:#2b7a4b;font-size:12px;\">(+176)</span></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>$13,184 <span style=\"color:#2b7a4b;font-size:12px;\">(+2,427)</span></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#c43c3c;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>-0.18 <span style=\"color:#2b7a4b;font-size:12px;\">(+0.09)</span></td></tr><tr style='background:#ffffff;'><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>Melbourne City FC</td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>59.5%<div style='font-size:12px;color:#6f6b63;'>$0.595 (买0.59/卖0.60)</div></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>$22,893 <span style=\"color:#2b7a4b;font-size:12px;\">(+800)</span></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>$31,203 <span style=\"color:#2b7a4b;font-size:12px;\">(+593)</span></td><td style='padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#c43c3c;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;'>-0.32</td></tr></table><div style='background:#f7f6f3;border-top:1px solid #e9e7e4;padding:8px 12px;font-size:12.5px;line-height:1.75;color:#37352f;'><div style='font-weight:700;color:#37352f;margin-bottom:3px;'>📌 让球与受让球支持率（≤2.5球）</div><div style='margin-bottom:3px;'>• <strong>Melbourne City FC (-1.5)</strong>：让球 35.5% / 对手受让(+1.5) <strong>64.5%</strong> &nbsp;|&nbsp; 成交 <strong>$1,134</strong></div><div style='margin-bottom:3px;'>• <strong>Melbourne City FC (-2.5)</strong>：让球 17.5% / 对手受让(+2.5) <strong>82.5%</strong> &nbsp;|&nbsp; 成交 <strong>$476</strong></div><div style='margin-bottom:3px;'>• <strong>Central Coast Mariners FC (-1.5)</strong>：让球 6.5% / 对手受让(+1.5) <strong>93.5%</strong> &nbsp;|&nbsp; 成交 <strong>$319</strong></div><div style='margin-bottom:3px;'>• <strong>Central Coast Mariners FC (-2.5)</strong>：让球 1.8% / 对手受让(+2.5) <strong>98.2%</strong> &nbsp;|&nbsp; 成交 <strong>$11</strong></div></div><div style='background:#f7f6f3;border-top:1px solid #e9e7e4;padding:8px 12px;font-size:12.5px;line-height:1.85;color:#2b7a4b;'><strong style='color:#2b7a4b;'>⚽ PM大小球：</strong><span style='display:inline-block;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 6px;border-radius:4px;'>0.5球</span> <strong style='color:#2b7a4b;'>$473</strong> <span style='color:#2b7a4b;'>(大<strong>95.5%</strong>/小<strong>4.5%</strong>)</span></span><span style='display:inline-block;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 6px;border-radius:4px;'>MelbourneCityFC 0.5球</span> <strong style='color:#2b7a4b;'>$0</strong> <span style='color:#2b7a4b;'>(大<strong>87.5%</strong>/小<strong>12.5%</strong>)</span></span><span style='display:inline-block;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 6px;border-radius:4px;'>1.5球</span> <strong style='color:#2b7a4b;'>$7,665</strong> <span style='color:#2b7a4b;'>(大<strong>82.0%</strong>/小<strong>18.0%</strong>)</span></span><span style='display:inline-block;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 6px;border-radius:4px;'>MelbourneCityFC 1.5球</span> <strong style='color:#2b7a4b;'>$5</strong> <span style='color:#2b7a4b;'>(大<strong>61.5%</strong>/小<strong>38.5%</strong>)</span></span><span style='display:inline-block;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 6px;border-radius:4px;'>2.5球</span> <strong style='color:#2b7a4b;'>$5,817</strong> <span style='color:#2b7a4b;'>(大<strong>60.5%</strong>/小<strong>39.5%</strong>)</span></span><span style='display:inline-block;margin:2px 6px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 6px;border-radius:4px;'>MelbourneCityFC 2.5球</span> <strong style='color:#2b7a4b;'>$5</strong> <span style='color:#2b7a4b;'>(大<strong>33.0%</strong>/小<strong>67.0%</strong>)</span></span></div><div style='background:#f7f6f3;border-top:1px solid #e9e7e4;padding:7px 12px;font-size:12.5px;line-height:1.7;color:#37352f;'><strong style='color:#37352f;'>🤝 PM双方进球(BTTS)：</strong>是 <strong>59.5%</strong> / 否 <strong>40.5%</strong> &nbsp;|&nbsp; 成交 <strong>$556</strong></div><div style='background:#f7f6f3;border-top:1px solid #e9e7e4;padding:8px 12px;font-size:12.5px;line-height:1.85;'><strong style='color:#c43c3c;'>🎯 PM比分支持率与买量：</strong><span style='display:inline-block;margin:2px 8px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#c43c3c;font-weight:700;padding:1px 6px;border-radius:4px;'>1:1</span> <strong style='color:#c43c3c;'>10.5%</strong><span style='color:#37352f;'>($323 <span style=\"color:#2b7a4b;font-size:12px;\">(+100)</span>)</span></span><span style='display:inline-block;margin:2px 8px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#c43c3c;font-weight:700;padding:1px 6px;border-radius:4px;'>1:2</span> <strong style='color:#c43c3c;'>10.5%</strong><span style='color:#37352f;'>($152 <span style=\"color:#2b7a4b;font-size:12px;\">(+20)</span>)</span></span><span style='display:inline-block;margin:2px 8px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#c43c3c;font-weight:700;padding:1px 6px;border-radius:4px;'>0:2</span> <strong style='color:#c43c3c;'>8.5%</strong><span style='color:#37352f;'>($490)</span></span><span style='display:inline-block;margin:2px 8px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#c43c3c;font-weight:700;padding:1px 6px;border-radius:4px;'>0:1</span> <strong style='color:#c43c3c;'>8.5%</strong><span style='color:#37352f;'>($196)</span></span><span style='display:inline-block;margin:2px 8px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#c43c3c;font-weight:700;padding:1px 6px;border-radius:4px;'>3:3</span> <strong style='color:#c43c3c;'>1.4% <span style=\"color:#c43c3c;font-size:12px;\">(-0.1%)</span></strong><span style='color:#37352f;'>($3,023)</span></span><span style='display:inline-block;margin:2px 8px 2px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#c43c3c;font-weight:700;padding:1px 6px;border-radius:4px;'>0:3</span> <strong style='color:#c43c3c;'>6.0% <span style=\"color:#2b7a4b;font-size:12px;\">(+0.1%)</span></strong><span style='color:#37352f;'>($2,119 <span style=\"color:#2b7a4b;font-size:12px;\">(+881)</span>)</span></span></div>\n            </div>\n    <div style=\"border:1px solid #e9e7e4;border-radius:8px;overflow:hidden;margin:8px 0;font-size:12px;\">\n      <div style=\"background:#f7f6f3;padding:5px 10px;font-weight:700;color:#b4690e;border-bottom:1px solid #e9e7e4;\">\n        🏦 500必发成交与大单分布 <span style=\"font-weight:400;color:#b4690e;\">(总成交：194,807 港币)</span>\n      </div>\n      <table style=\"width:100%;border-collapse:collapse;font-size:12px;background:#ffffff;max-width:100%;box-sizing:border-box;table-layout:fixed;\">\n        <tr style=\"background:#f7f6f3;color:#b4690e;font-size:12px;\">\n          <th style=\"padding:4px 3px;text-align:left;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">方向</th>\n          <th style=\"padding:4px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">必发比例</th>\n          <th style=\"padding:4px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">成交价</th>\n          <th style=\"padding:4px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">成交量</th>\n          <th style=\"padding:4px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">庄家盈亏</th>\n          <th style=\"padding:4px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">冷热</th>\n          <th style=\"padding:4px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">大单买/卖</th>\n        </tr>\n        \n        <tr>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">中央海岸水手</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">16.7%</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">5.3</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">32,487</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">22,626</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">-17</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-size:12px;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style='color:#2b7a4b;'>买783</span> / <span style='color:#c43c3c;'>卖129</span></td>\n        </tr>\n        <tr>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">平局</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">10.3%</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">4.5</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">20,051</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">104,578</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">-56</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-size:12px;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style='color:#2b7a4b;'>买290</span> / <span style='color:#c43c3c;'>卖293</span></td>\n        </tr>\n        <tr>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">墨尔本城</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:600;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">73.0%</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">1.69</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">142,269</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#c43c3c;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">-45,628</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">27</td>\n          <td style=\"padding:4px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-size:12px;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style='color:#2b7a4b;'>买2,018</span> / <span style='color:#c43c3c;'>卖9,630</span></td>\n        </tr>\n      </table>\n      <div style='padding:5px 8px;background:#f7f6f3;border-top:1px solid #e9e7e4;font-size:12px;color:#37352f;line-height:1.7;'><strong>🔥 最大单笔：</strong><span style='background:#fdf2f2;color:#c43c3c;font-weight:700;padding:1px 5px;border-radius:3px;'>客卖 5,695</span><span style='color:#6f6b63;font-size:12px;'>(14:45)</span> &nbsp;|&nbsp; <span style='background:#fdf2f2;color:#c43c3c;font-weight:700;padding:1px 5px;border-radius:3px;'>客卖 2,333</span><span style='color:#6f6b63;font-size:12px;'>(14:48)</span> &nbsp;|&nbsp; <span style='background:#fdf2f2;color:#c43c3c;font-weight:700;padding:1px 5px;border-radius:3px;'>客卖 1,346</span><span style='color:#6f6b63;font-size:12px;'>(14:35)</span> &nbsp;|&nbsp; <span style='background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 5px;border-radius:3px;'>客买 1,199</span><span style='color:#6f6b63;font-size:12px;'>(14:42)</span></div>\n    </div>\n    <div style=\"background:#ffffff;border:1px solid #e9e7e4;border-radius:10px;overflow:hidden;margin:12px 0;font-size:13px;\">\n      <div style=\"background:#f7f6f3;padding:8px 12px;font-weight:700;color:#37352f;border-bottom:1px solid #e9e7e4;\">\n        ⚖️ 三方概率与资金印证（竞彩 × 欧赔 × Polymarket）\n      </div>\n      <table style=\"width:100%;border-collapse:collapse;font-size:13px;background:#ffffff;max-width:100%;box-sizing:border-box;table-layout:fixed;\">\n        <tr style=\"background:#f7f6f3;color:#1b7ea8;font-size:12px;\">\n          <th style=\"padding:7px 3px;text-align:left;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">方向</th>\n          <th style=\"padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">竞彩隐含概率</th>\n          <th style=\"padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">欧赔隐含概率</th>\n          <th style=\"padding:7px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">PM 支持率 / OBI</th>\n        </tr>\n        \n        <tr style=\"background:#ffffff;\">\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">主胜 (中央海岸)</td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>19.6%</strong></td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#1b7ea8;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>19.2%</strong></td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>18.5%</strong> <span style='color:#c43c3c;font-size:12px;font-weight:600;'>(OBI -0.31)</span></td>\n        </tr>\n        <tr style=\"background:#f7f6f3;\">\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">平局</td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>23.7%</strong></td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#1b7ea8;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>22.8%</strong></td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style='color:#6f6b63;'>22.5% · 仅观察（未达有效门槛）</span></td>\n        </tr>\n        <tr style=\"background:#ffffff;\">\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">客胜 (墨尔本城)</td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>56.6%</strong></td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#1b7ea8;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>57.9%</strong></td>\n          <td style=\"padding:7px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><strong>59.5%</strong> <span style='color:#c43c3c;font-size:12px;font-weight:600;'>(OBI -0.32)</span></td>\n        </tr>\n      </table>\n      <div style='padding:8px 12px;background:#f7f6f3;color:#37352f;line-height:1.65;font-size:12.5px;border-top:1px solid #e9e7e4;'>ℹ️ <strong>常规格局</strong>：热门方向为客胜，概率差处于常规区间，结合亚指与临场水位判断。</div>\n    </div>\n    <div style=\"border:1px solid #e9e7e4;border-radius:8px;overflow:hidden;margin:8px 0;font-size:12.5px;\">\n      <div style=\"background:#f7f6f3;padding:6px 10px;font-weight:700;color:#37352f;font-size:13px;border-bottom:1px solid #e9e7e4;\">\n        👥 竞彩官方选号分布（胜平负 × 让球）&amp; 总进球/比分概率\n        <span style=\"font-weight:400;color:#1b7ea8;font-size:12px;margin-left:4px;\">(盈亏为负=庄家赔付压力)</span>\n      </div>\n      \n        <table style=\"width:100%;table-layout:fixed;border-collapse:collapse;font-size:12.5px;line-height:1.45;background:#ffffff;max-width:100%;box-sizing:border-box;\">\n          <tr style=\"background:#f7f6f3;color:#1b7ea8;font-size:12px;\">\n            <th style=\"width:26%;padding:5px 3px;text-align:left;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">胜平负</th>\n            <th style=\"width:17%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">概率</th>\n            <th style=\"width:17%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">支持率</th>\n            <th style=\"width:18%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">差异</th>\n            <th style=\"width:22%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">模拟盈亏</th>\n          </tr>\n          \n        <tr style=\"background:#ffffff;\">\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">主(中央海岸)</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#6f6b63;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">19.6%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">31.0%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style=\"background:#fdf2f2;color:#c43c3c;font-weight:700;padding:1px 5px;border-radius:3px;\">+11.4%</span></td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#c43c3c;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">-38.57%</td>\n        </tr>\n        <tr style=\"background:#f7f6f3;\">\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">平局</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#6f6b63;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">23.7%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">27.0%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style=\"background:transparent;color:#6f6b63;font-weight:700;padding:1px 5px;border-radius:3px;\">+3.3%</span></td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">+0.10%</td>\n        </tr>\n        <tr style=\"background:#ffffff;\">\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">客(墨尔本城)</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#6f6b63;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">56.6%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">42.0%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style=\"background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 5px;border-radius:3px;\">-14.6%</span></td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">+34.90%</td>\n        </tr>\n        </table>\n        <table style=\"width:100%;table-layout:fixed;border-collapse:collapse;font-size:12.5px;line-height:1.45;background:#ffffff;border-top:1.5px solid #e9e7e4;max-width:100%;box-sizing:border-box;\">\n          <tr style=\"background:#f7f6f3;color:#1b7ea8;font-size:12px;\">\n            <th style=\"width:26%;padding:5px 3px;text-align:left;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">让球(+1)</th>\n            <th style=\"width:17%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">概率</th>\n            <th style=\"width:17%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">支持率</th>\n            <th style=\"width:18%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">差异</th>\n            <th style=\"width:22%;padding:5px 3px;text-align:center;border-bottom:1px solid #e9e7e4;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">模拟盈亏</th>\n          </tr>\n          \n        <tr style=\"background:#ffffff;\">\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">让(+1)胜</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#6f6b63;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">41.8%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">36.0%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style=\"background:#f2f8f4;color:#2b7a4b;font-weight:700;padding:1px 5px;border-radius:3px;\">-5.8%</span></td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">+24.40%</td>\n        </tr>\n        <tr style=\"background:#f7f6f3;\">\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">让(+1)平</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#6f6b63;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">25.8%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">31.0%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style=\"background:#fdf2f2;color:#c43c3c;font-weight:700;padding:1px 5px;border-radius:3px;\">+5.2%</span></td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#c43c3c;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">-5.40%</td>\n        </tr>\n        <tr style=\"background:#ffffff;\">\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">让(+1)负</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#6f6b63;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">32.4%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;font-weight:700;color:#37352f;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">33.0%</td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\"><span style=\"background:transparent;color:#6f6b63;font-weight:700;padding:1px 5px;border-radius:3px;\">+0.6%</span></td>\n          <td style=\"padding:5px 3px;border-bottom:1px solid #e9e7e4;text-align:center;color:#2b7a4b;font-weight:700;box-sizing:border-box;overflow-wrap:anywhere;word-wrap:break-word;\">+10.57%</td>\n        </tr>\n        </table><div style='padding:6px 10px;background:#f7f6f3;border-top:1px solid #e9e7e4;font-size:12px;color:#37352f;line-height:1.6;'><strong style='color:#1b7ea8;'>⚽ 总进球Top5：</strong><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>3球</span> <b>21.8%</b><span style='color:#6f6b63;font-size:12px;'>(@3.65)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>2球</span> <b>19.4%</b><span style='color:#6f6b63;font-size:12px;'>(@4.10)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>4球</span> <b>17.3%</b><span style='color:#6f6b63;font-size:12px;'>(@4.60)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>5球</span> <b>11.6%</b><span style='color:#6f6b63;font-size:12px;'>(@6.90)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>1球</span> <b>11.4%</b><span style='color:#6f6b63;font-size:12px;'>(@7.00)</span></span></div><div style='padding:6px 10px;background:#f7f6f3;border-top:1px solid #e9e7e4;font-size:12px;color:#37352f;line-height:1.6;'><strong style='color:#1b7ea8;'>🎯 比分Top5：</strong><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>1:2</span> <b>10.5%</b><span style='color:#6f6b63;font-size:12px;'>(@6.80)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>1:1</span> <b>9.9%</b><span style='color:#6f6b63;font-size:12px;'>(@7.25)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>0:2</span> <b>9.0%</b><span style='color:#6f6b63;font-size:12px;'>(@8.00)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>0:1</span> <b>8.2%</b><span style='color:#6f6b63;font-size:12px;'>(@8.70)</span></span><span style='display:inline-block;margin:1px 6px 1px 0;max-width:100%;box-sizing:border-box;'><span style='background:#f7f6f3;color:#1b7ea8;font-weight:700;padding:1px 5px;border-radius:3px;'>1:3</span> <b>6.8%</b><span style='color:#6f6b63;font-size:12px;'>(@10.50)</span></span></div>\n    </div>\n          </div>\n        </div>"
       }
     }
   },
@@ -203211,42 +203209,67 @@
         ],
         "feeds": {
           "平博（The Odds API）": {
-            "time": 1798699009.3021088,
+            "time": 1798700155.6949127,
             "values": [
               19.237070101417896,
               22.82133552125755,
               57.941594377324556
             ],
             "quote": 1798698987.0,
-            "history": []
+            "history": [
+              {
+                "time": 1798699009.3021088,
+                "values": [
+                  19.237070101417896,
+                  22.82133552125755,
+                  57.941594377324556
+                ]
+              }
+            ]
           },
           "综合欧赔（The Odds API）": {
-            "time": 1798699009.3021088,
+            "time": 1798700155.6949127,
             "values": [
               19.79857945510442,
               22.77324287077282,
               57.42817767412275
             ],
             "quote": 1798698923.0,
-            "history": []
+            "history": [
+              {
+                "time": 1798699009.3021088,
+                "values": [
+                  19.79857945510442,
+                  22.77324287077282,
+                  57.42817767412275
+                ]
+              }
+            ]
           },
           "必发（The Odds API）": {
-            "time": 1798699009.3021088,
+            "time": 1798700155.6949127,
             "values": [
               18.75279059383837,
               22.086620032742967,
               59.16058937341867
             ],
             "quote": null,
-            "history": []
+            "history": [
+              {
+                "time": 1798699009.3021088,
+                "values": [
+                  18.75279059383837,
+                  22.086620032742967,
+                  59.16058937341867
+                ]
+              }
+            ]
           }
         }
       },
       "alert_v60": {
         "rank": 1,
         "keys": [
-          "500亚盘较上轮变盘-",
-          "500亚盘较上轮让方水-",
           "PM成交激增"
         ]
       },
@@ -203270,6 +203293,45 @@
             },
             "away": {
               "vol": 139468.0,
+              "price": 1.69,
+              "bid_vol": null,
+              "ask_vol": null
+            }
+          },
+          "had": [
+            4.47,
+            3.7,
+            1.55
+          ],
+          "asian": {
+            "company": "平博",
+            "home_handicap": 0.75,
+            "home_odds": 2.07,
+            "away_odds": 1.85,
+            "home_fair_prob": 0.47096,
+            "away_fair_prob": 0.52904,
+            "overround": 0.023632
+          }
+        },
+        {
+          "t": 1798700155,
+          "ko": 1798704000.0,
+          "source": "bf500",
+          "book": {
+            "home": {
+              "vol": 32487.0,
+              "price": 5.3,
+              "bid_vol": null,
+              "ask_vol": null
+            },
+            "draw": {
+              "vol": 20051.0,
+              "price": 4.5,
+              "bid_vol": null,
+              "ask_vol": null
+            },
+            "away": {
+              "vol": 142269.0,
               "price": 1.69,
               "bid_vol": null,
               "ask_vol": null
@@ -204033,16 +204095,16 @@
         "price_quality": {
           "valid_count": 2,
           "age_seconds": {
-            "euro_pin": 20.574389457702637,
-            "euro": 84.57438945770264
+            "euro_pin": 1166.051234960556,
+            "euro": 1230.051234960556
           },
           "warning": "",
           "transition": "变更",
           "pin_feed": "The Odds API",
           "euro_feed": "The Odds API",
           "verdict": {
-            "change": "观点微调",
-            "previous": "DRAW_AWAY",
+            "change": "观点延续",
+            "previous": "HOME_DRAW",
             "proposed": "HOME_DRAW",
             "cross_review": true,
             "reasons": [],
@@ -204136,15 +204198,15 @@
         "bf_snap": null,
         "bf_bm_snap": null,
         "bf500": {
-          "total_vol": 190933,
+          "total_vol": 194807,
           "sides": [
             {
               "key": "主",
               "name": "中央海岸水手",
-              "prop": "16.6%",
-              "price": "5.4",
-              "vol": 31704,
-              "pnl": "19,731",
+              "prop": "16.7%",
+              "price": "5.3",
+              "vol": 32487,
+              "pnl": "22,626",
               "hot": "-17",
               "hot_num": -17.0
             },
@@ -204153,8 +204215,8 @@
               "name": "平局",
               "prop": "10.3%",
               "price": "4.5",
-              "vol": 19761,
-              "pnl": "102,009",
+              "vol": 20051,
+              "pnl": "104,578",
               "hot": "-56",
               "hot_num": -56.0
             },
@@ -204163,100 +204225,100 @@
               "name": "墨尔本城",
               "prop": "73.0%",
               "price": "1.69",
-              "vol": 139468,
-              "pnl": "-44,768",
+              "vol": 142269,
+              "pnl": "-45,628",
               "hot": "27",
               "hot_num": 27.0
             }
           ],
           "euro_500": [
-            4.67,
-            4.06,
+            4.66,
+            4.05,
             1.63
           ],
           "big_summary": {
             "主": [
-              1505,
-              111
+              783,
+              129
             ],
             "平": [
-              190,
-              0
+              290,
+              293
             ],
             "客": [
-              226,
-              9052
+              2018,
+              9630
             ]
           },
           "big_trades": [
             {
               "dir": "客",
               "side": "卖",
-              "vol": 3556,
-              "time": "13:55",
-              "prop": "75.5%"
+              "vol": 5695,
+              "time": "14:45",
+              "prop": "76.3%"
             },
             {
               "dir": "客",
               "side": "卖",
-              "vol": 2666,
-              "time": "14:16",
-              "prop": "75.9%"
+              "vol": 2333,
+              "time": "14:48",
+              "prop": "76.5%"
             },
             {
               "dir": "客",
               "side": "卖",
-              "vol": 1626,
-              "time": "14:13",
-              "prop": "75.6%"
+              "vol": 1346,
+              "time": "14:35",
+              "prop": "76.0%"
             },
             {
               "dir": "客",
-              "side": "卖",
-              "vol": 1050,
-              "time": "14:06",
-              "prop": "75.7%"
+              "side": "买",
+              "vol": 1199,
+              "time": "14:42",
+              "prop": "75.8%"
+            },
+            {
+              "dir": "客",
+              "side": "买",
+              "vol": 819,
+              "time": "14:51",
+              "prop": "76.6%"
             },
             {
               "dir": "主",
               "side": "买",
-              "vol": 1004,
-              "time": "13:55",
-              "prop": "14.6%"
+              "vol": 783,
+              "time": "14:42",
+              "prop": "14.8%"
             },
             {
-              "dir": "主",
-              "side": "买",
-              "vol": 501,
-              "time": "14:13",
-              "prop": "14.6%"
-            },
-            {
-              "dir": "客",
-              "side": "买",
-              "vol": 226,
-              "time": "14:19",
-              "prop": "75.9%"
+              "dir": "平",
+              "side": "卖",
+              "vol": 293,
+              "time": "14:45",
+              "prop": "9.2%"
             },
             {
               "dir": "平",
               "side": "买",
-              "vol": 190,
-              "time": "14:10",
-              "prop": "9.9%"
+              "vol": 290,
+              "time": "14:42",
+              "prop": "9.3%"
             },
             {
               "dir": "客",
               "side": "卖",
-              "vol": 154,
-              "time": "14:00",
-              "prop": "75.6%"
+              "vol": 256,
+              "time": "14:39",
+              "prop": "76.1%"
             },
             {
               "dir": "主",
               "side": "卖",
-              "vol": 111,
-              "time": "14:10",
+              "vol": 129,
+              "time": "14:45",
               "prop": "14.5%"
             }
           ]
@@ -204264,10 +204326,10 @@
         "ah_500": {
           "company": "平博",
           "line": 0.75,
-          "home": 2.07,
+          "home": 2.06,
           "away": 1.85,
-          "text": "平博：主(+0.75) 2.070 | 客 1.850",
-          "display": "平博 初受半球/一球 0.910/0.910 → 即受半球/一球 1.070/0.850",
+          "text": "平博：主(+0.75) 2.060 | 客 1.850",
+          "display": "平博 初受半球/一球 0.910/0.910 → 即受半球/一球 1.060/0.850",
           "consensus": {
             "n_books": 16,
             "n_core": 7,
@@ -204276,12 +204338,12 @@
             "modal_live_line": 0.75,
             "deepen_cnt": 7,
             "shallow_cnt": 0,
-            "fav_water": 0.815,
-            "dog_water": 1.037,
+            "fav_water": 0.825,
+            "dog_water": 1.025,
             "signal": "让球方压低水(实盘防范)",
-            "summary": "主流16家(核7) 受半/一→受半/一 [升7/退0] · 客让核心均水0.81/受让1.04 · 让球方压低水(实盘防范)"
+            "summary": "主流16家(核7) 受半/一→受半/一 [升7/退0] · 客让核心均水0.82/受让1.02 · 让球方压低水(实盘防范)"
           },
-          "consensus_text": "主流16家(核7) 受半/一→受半/一 [升7/退0] · 客让核心均水0.81/受让1.04 · 让球方压低水(实盘防范)"
+          "consensus_text": "主流16家(核7) 受半/一→受半/一 [升7/退0] · 客让核心均水0.82/受让1.02 · 让球方压低水(实盘防范)"
         },
         "ou_500": {
           "company": "平博",
@@ -204296,12 +204358,12 @@
             "modal_live_line": 3.0,
             "up_cnt": 12,
             "down_cnt": 0,
-            "over_water": 0.934,
-            "under_water": 0.897,
+            "over_water": 0.946,
+            "under_water": 0.887,
             "signal": "集体升大球线配低水",
-            "summary": "主流13家(核7) 2.75→3球 [升12/降0] · 大均水0.93/小均水0.90 · 集体升大球线配低水"
+            "summary": "主流13家(核7) 2.75→3球 [升12/降0] · 大均水0.95/小均水0.89 · 集体升大球线配低水"
           },
-          "consensus_text": "主流13家(核7) 2.75→3球 [升12/降0] · 大均水0.93/小均水0.90 · 集体升大球线配低水"
+          "consensus_text": "主流13家(核7) 2.75→3球 [升12/降0] · 大均水0.95/小均水0.89 · 集体升大球线配低水"
         },
         "ouzhi_500": {
           "n_books": 28,
@@ -204311,47 +204373,47 @@
             1.76
           ],
           "live_avg": [
-            4.72,
-            4.06,
+            4.69,
+            4.05,
             1.62
           ],
           "delta": [
-            0.66,
-            0.35,
+            0.63,
+            0.34,
             -0.14
           ],
           "pin_live": [
-            5.03,
-            4.24,
-            1.67
+            5.0,
+            4.23,
+            1.68
           ],
           "fav_idx": 2,
           "fav_drop_cnt": 27,
           "fav_rise_cnt": 0,
           "prob_std": [
-            0.007,
-            0.0063,
-            0.0104
+            0.0073,
+            0.0062,
+            0.0106
           ],
           "kelly_avg": [
-            0.925,
-            0.924,
-            0.926
+            0.93,
+            0.926,
+            0.923
           ],
           "kelly_max": [
             1.0,
-            0.99,
+            1.0,
             0.96
           ],
           "kelly_warn": false,
           "key_books": {
-            "平博": "初4.34/4.05/1.71→即5.03/4.24/1.67",
+            "平博": "初4.34/4.05/1.71→即5.00/4.23/1.68",
             "皇冠": "初4.05/4.05/1.80→即4.75/4.35/1.64",
             "Bet365": "初3.90/3.70/1.83→即4.75/3.90/1.67",
-            "澳门": "初3.78/3.53/1.73→即4.20/3.91/1.59",
+            "澳门": "初3.78/3.53/1.73→即4.10/3.87/1.61",
             "威廉希尔": "初3.90/3.50/1.83→即4.60/3.90/1.62"
           },
-          "summary": "百家欧指28家 初4.06/3.71/1.76→即4.72/4.06/1.62 [客胜降27/升0] · 概率离散0.010 · 凯利均0.93/高0.96"
+          "summary": "百家欧指28家 初4.06/3.71/1.76→即4.69/4.05/1.62 [客胜降27/升0] · 概率离散0.011 · 凯利均0.92/高0.96"
         },
         "shuju_500": {
           "standings": "主排名10 | 客排名5",
@@ -204360,88 +204422,88 @@
           "future": "",
           "summary": "主排名10 | 客排名5 | 双方近6次交战，中央海岸水手2胜2平2负，进6球，失6球，大球3次，小球3次 | 近10场，1胜3平6负 进11球 失22球 胜率10% 赢盘率30% 大球率60%；近10场，5胜2平3负 进12球 失10球 胜率50% 赢盘率50% 大球率40%"
         },
-        "lines_500_ts": 1798699002,
+        "lines_500_ts": 1798700149,
         "pm": {
-          "total_vol": 56931.0,
+          "total_vol": 69924.0,
           "1x2": {
             "Central Coast Mariners FC": {
               "prob": 18.5,
               "price": 0.185,
               "best_bid": 0.18,
               "best_ask": 0.19,
-              "ask_size": 5509.53,
-              "vol": 4001.0,
-              "bid": 13099.0,
-              "obi": -0.29
+              "ask_size": 3821.497888,
+              "vol": 7063.0,
+              "bid": 13435.0,
+              "obi": -0.31
             },
             "平局": {
               "prob": 22.5,
               "price": 0.225,
               "best_bid": 0.22,
               "best_ask": 0.23,
-              "ask_size": 9581.256955,
-              "vol": 1745.0,
-              "bid": 10757.0,
-              "obi": -0.27
+              "ask_size": 6967.799562,
+              "vol": 1921.0,
+              "bid": 13184.0,
+              "obi": -0.18
             },
             "Melbourne City FC": {
               "prob": 59.5,
               "price": 0.595,
               "best_bid": 0.59,
               "best_ask": 0.6,
-              "ask_size": 3135.26,
-              "vol": 22093.0,
-              "bid": 30610.0,
+              "ask_size": 6407.350002,
+              "vol": 22893.0,
+              "bid": 31203.0,
               "obi": -0.32
             }
           },
           "totals": {
             "0.5球": {
-              "over_prob": 95.6,
-              "under_prob": 4.4,
-              "prob": 95.6,
+              "over_prob": 95.5,
+              "under_prob": 4.5,
+              "prob": 95.5,
               "vol": 473.0
             },
             "1.5球": {
-              "over_prob": 82.5,
-              "under_prob": 17.5,
-              "prob": 82.5,
-              "vol": 4501.0
+              "over_prob": 82.0,
+              "under_prob": 18.0,
+              "prob": 82.0,
+              "vol": 7665.0
             },
             "2.5球": {
-              "over_prob": 61.5,
-              "under_prob": 38.5,
-              "prob": 61.5,
-              "vol": 5067.0
+              "over_prob": 60.5,
+              "under_prob": 39.5,
+              "prob": 60.5,
+              "vol": 5817.0
             },
             "3.5球": {
               "over_prob": 38.5,
               "under_prob": 61.5,
               "prob": 61.5,
-              "vol": 1593.0
+              "vol": 1611.0
             },
             "4.5球": {
               "over_prob": 20.5,
               "under_prob": 79.5,
               "prob": 79.5,
-              "vol": 464.0
+              "vol": 1021.0
             },
             "5.5球": {
               "over_prob": 9.5,
               "under_prob": 90.5,
               "prob": 90.5,
-              "vol": 377.0
+              "vol": 504.0
             },
             "6.5球": {
-              "over_prob": 3.6,
-              "under_prob": 96.4,
-              "prob": 96.4,
-              "vol": 1070.0
+              "over_prob": 3.5,
+              "under_prob": 96.5,
+              "prob": 96.5,
+              "vol": 1541.0
             },
             "7.5球": {
-              "over_prob": 1.5,
-              "under_prob": 98.5,
-              "prob": 98.5,
+              "over_prob": 1.4,
+              "under_prob": 98.6,
+              "prob": 98.6,
               "vol": 1022.0
             },
             "半场 0.5球": {
@@ -204454,13 +204516,13 @@
               "over_prob": 40.5,
               "under_prob": 59.5,
               "prob": 59.5,
-              "vol": 58.0
+              "vol": 131.0
             },
             "半场 2.5球": {
               "over_prob": 16.5,
               "under_prob": 83.5,
               "prob": 83.5,
-              "vol": 30.0
+              "vol": 100.0
             },
             "半场 3.5球": {
               "over_prob": 4.6,
@@ -204475,9 +204537,9 @@
               "vol": 0.0
             },
             "MelbourneCityFC 0.5球": {
-              "over_prob": 88.5,
-              "under_prob": 11.5,
-              "prob": 88.5,
+              "over_prob": 87.5,
+              "under_prob": 12.5,
+              "prob": 87.5,
               "vol": 0.0
             },
             "MelbourneCityFC 1.5球": {
@@ -204517,9 +204579,9 @@
               "vol": 0.0
             },
             "半场 MelbourneCityFC 1.5球": {
-              "over_prob": 22.5,
-              "under_prob": 77.5,
-              "prob": 77.5,
+              "over_prob": 26.0,
+              "under_prob": 74.0,
+              "prob": 74.0,
               "vol": 0.0
             },
             "半场 MelbourneCityFC 2.5球": {
@@ -204529,9 +204591,9 @@
               "vol": 0.0
             },
             "半场 MelbourneCityFC 3.5球": {
-              "over_prob": 2.1,
-              "under_prob": 97.9,
-              "prob": 97.9,
+              "over_prob": 2.4,
+              "under_prob": 97.6,
+              "prob": 97.6,
               "vol": 0.0
             }
           },
@@ -204541,14 +204603,14 @@
               "opp_prob": 93.5,
               "price": 0.065,
               "line": -1.5,
-              "vol": 106.0
+              "vol": 319.0
             },
             "Melbourne City FC (-1.5)": {
               "prob": 35.5,
               "opp_prob": 64.5,
               "price": 0.355,
               "line": -1.5,
-              "vol": 939.0
+              "vol": 1134.0
             },
             "Central Coast Mariners FC (-2.5)": {
               "prob": 1.8,
@@ -204562,14 +204624,14 @@
               "opp_prob": 82.5,
               "price": 0.175,
               "line": -2.5,
-              "vol": 13.0
+              "vol": 476.0
             }
           },
           "scores": {
             "0:0": {
               "prob": 4.2,
-              "price": 0.042,
-              "vol": 358.0
+              "price": 0.043,
+              "vol": 1028.0
             },
             "0:1": {
               "prob": 8.5,
@@ -204579,7 +204641,7 @@
             "1:0": {
               "prob": 4.2,
               "price": 0.042,
-              "vol": 45.0
+              "vol": 145.0
             },
             "0:2": {
               "prob": 8.5,
@@ -204589,47 +204651,47 @@
             "1:1": {
               "prob": 10.5,
               "price": 0.105,
-              "vol": 223.0
+              "vol": 323.0
             },
             "2:0": {
-              "prob": 2.1,
-              "price": 0.021,
-              "vol": 178.0
+              "prob": 2.4,
+              "price": 0.024,
+              "vol": 191.0
             },
             "0:3": {
-              "prob": 5.9,
-              "price": 0.059,
-              "vol": 1238.0
+              "prob": 6.0,
+              "price": 0.06,
+              "vol": 2119.0
             },
             "1:2": {
               "prob": 10.5,
               "price": 0.105,
-              "vol": 132.0
+              "vol": 152.0
             },
             "2:1": {
               "prob": 5.5,
               "price": 0.055,
-              "vol": 233.0
+              "vol": 323.0
             },
             "3:0": {
               "prob": 0.9,
               "price": 0.009,
-              "vol": 0.0
+              "vol": 100.0
             },
             "0:4": {
-              "prob": 2.8,
-              "price": 0.028,
-              "vol": 129.0
+              "prob": 3.0,
+              "price": 0.03,
+              "vol": 563.0
             },
             "1:3": {
               "prob": 6.5,
               "price": 0.065,
-              "vol": 899.0
+              "vol": 940.0
             },
             "2:2": {
               "prob": 6.0,
               "price": 0.06,
-              "vol": 1119.0
+              "vol": 1477.0
             },
             "3:1": {
               "prob": 1.8,
@@ -204648,7 +204710,7 @@
             },
             "2:3": {
               "prob": 3.9,
-              "price": 0.039,
+              "price": 0.038,
               "vol": 791.0
             },
             "3:2": {
@@ -204667,8 +204729,8 @@
               "vol": 978.0
             },
             "3:3": {
-              "prob": 1.5,
-              "price": 0.015,
+              "prob": 1.4,
+              "price": 0.014,
               "vol": 3023.0
             },
             "4:2": {
@@ -204710,7 +204772,7 @@
           "btts": {
             "yes_prob": 59.5,
             "no_prob": 40.5,
-            "vol": 508.0
+            "vol": 556.0
           },
           "by_side": {
             "home": {
@@ -204718,34 +204780,34 @@
               "price": 0.185,
               "best_bid": 0.18,
               "best_ask": 0.19,
-              "ask_size": 5509.53,
-              "vol": 4001.0,
-              "bid": 13099.0,
-              "obi": -0.29
+              "ask_size": 3821.497888,
+              "vol": 7063.0,
+              "bid": 13435.0,
+              "obi": -0.31
             },
             "draw": {
               "prob": 22.5,
               "price": 0.225,
               "best_bid": 0.22,
               "best_ask": 0.23,
-              "ask_size": 9581.256955,
-              "vol": 1745.0,
-              "bid": 10757.0,
-              "obi": -0.27
+              "ask_size": 6967.799562,
+              "vol": 1921.0,
+              "bid": 13184.0,
+              "obi": -0.18
             },
             "away": {
               "prob": 59.5,
               "price": 0.595,
               "best_bid": 0.59,
               "best_ask": 0.6,
-              "ask_size": 3135.26,
-              "vol": 22093.0,
-              "bid": 30610.0,
+              "ask_size": 6407.350002,
+              "vol": 22893.0,
+              "bid": 31203.0,
               "obi": -0.32
             }
           }
         },
-        "ai_verdict": "【观点微调】★★防冷；竞彩让胜/让平；亚指：中央海岸水手 +0.75。\n周四001 大单未能唯一核对，请查看分盘口明细。PM客胜遭沉重卖压（OBI -0.32），竞彩主平负EV深负，机构借强队名气配低水升盘诱上意图未变。\n【实战策略与比分】防冷首选受让下盘（让胜），次选客胜赢球输盘（单挑让平）。综合底模高预期（3.05）及盘口升至3球，倾向大球。参考比分：1:1、1:2。\n【证据核对】主不败合成EV -4.97%(折合@2.02)；竞彩胜平负抽水偏深(单关负EV)，仅作方向研判；模型主/平/客 21.8% / 25.1% / 53.1%；替代价值参考：PMhome EV +14.7%"
+        "ai_verdict": "【观点延续】【评级与倾向】★★防冷；竞彩让胜/让平；亚指：中央海岸水手受让+0.75。周四001 大单未能唯一核对，请查看分盘口明细；主客近10场1胜3平6负、客5胜2平3负。亚盘客让半一低水，深盘防赢球输盘。参考1:1、1:2。\n【证据核对】主不败合成EV -4.97%(折合@2.02)；竞彩胜平负抽水偏深(单关负EV)，仅作方向研判；模型主/平/客 21.8% / 25.1% / 53.1%；替代价值参考：PMhome EV +14.7%"
       },
       "init_time": "2026-12-31 12:30",
       "history": [
@@ -204767,6 +204829,14 @@
         },
         {
           "t": "14:36",
+          "had": [
+            4.47,
+            3.7,
+            1.55
+          ]
+        },
+        {
+          "t": "14:55",
           "had": [
             4.47,
             3.7,
@@ -204897,6 +204967,48 @@
           ],
           "bf_vol": 190933,
           "pm_vol": 22093.0,
+          "pm_direction": "Melbourne City FC",
+          "pm_obi": -0.32,
+          "asian": "平博：主(+0.75) 2.07 | 客 1.85"
+        },
+        {
+          "t": "2026-12-31 14:55",
+          "phase": "临场",
+          "accepted": {
+            "side": "HOME_DRAW",
+            "source": "Pinnacle",
+            "feed": "The Odds API",
+            "model": [
+              21.7987,
+              25.1446,
+              53.0567
+            ],
+            "mode": "summary_stats(espn)",
+            "price": [
+              18.9,
+              22.6,
+              58.6
+            ],
+            "stars": 2,
+            "risk": "HIGH"
+          },
+          "change": "观点延续",
+          "stars": "★★",
+          "dir": "主不败",
+          "had": [
+            4.47,
+            3.7,
+            1.55
+          ],
+          "anchor_source": "Pinnacle",
+          "anchor_feed": "The Odds API",
+          "pin_probs": [
+            18.9,
+            22.6,
+            58.6
+          ],
+          "bf_vol": 194807,
+          "pm_vol": 22893.0,
           "pm_direction": "Melbourne City FC",
           "pm_obi": -0.32,
           "asian": "平博：主(+0.75) 2.07 | 客 1.85"
